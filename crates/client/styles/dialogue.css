@@ -246,24 +246,6 @@
 
 /* ===== M3 Task 15, in the look of that time: what other screens still take
    from the dialogue. Each goes with the task of its last screen. ===== */
-/* The gold name tag (the battle). */
-.ntag {
-  display: inline-block;
-  padding: 3px 8px 4px;
-  background: rgba(90, 62, 10, 0.9);
-  color: #ffe08a;
-  font: 800 14px/1.2 system-ui, sans-serif;
-  box-shadow: 0 -2px 0 0 #f2c14a, -2px 0 0 0 #f2c14a, 2px 0 0 0 #f2c14a,
-    0 2px 0 0 #f2c14a;
-  margin: 2px;
-}
-/* What the boss says (the battle). */
-.say {
-  margin: 8px 0 0;
-  font: 16px/1.5 system-ui, sans-serif;
-  color: #f4efe4;
-  min-height: 48px;
-}
 /* A link that leaves the game (the world map). */
 .alink {
   display: inline-flex;

@@ -1464,7 +1464,15 @@ impl Scene {
         }
     }
 
-    /// Whether it is night more than day now (the boss battle's stage
+    /// You as the world shows you: the name and the look (the boss battle's
+    /// plate and figure).
+    pub fn you(&self) -> Option<(String, Look)> {
+        let world = self.world.borrow();
+        let you = world.yourself()?;
+        Some((you.name.to_string(), you.look))
+    }
+
+    /// Whether it is night more than day now (the dock's world map
     /// follows the plaza's sky).
     pub fn is_night(&self, now: f64) -> bool {
         Fade::at(self.hour(now)).is_night()

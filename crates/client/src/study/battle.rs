@@ -280,7 +280,7 @@ impl BattlePlay {
         })
     }
 
-    /// "Question i of n" in phase 2: `(i, n)`, from the server's state.
+    /// "question i of n" in phase 2: `(i, n)`, from the server's state.
     pub fn question_of(&self) -> Option<(u32, u32)> {
         // The server's count wins when it sent one for this question.
         if let Some(count) = self.count.filter(|c| c.phase == 2) {

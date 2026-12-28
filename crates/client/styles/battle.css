@@ -1,986 +1,748 @@
-/* ===== M3 Task 19: the solo boss battle (approved reference
-   m3-boss-battle, battle.html). Same tokens as the IDE; the code
-   lines, the question card and its options are the IDE's own rules
-   (`:is(.ide, .battle)` in ide.css). ===== */
-.battle {
-  --ide-bar: #241e30;
-  --ed-bg: #17131f;
-  --gut: #5e566e;
-  --pxl: #5a5168;
-  --pxd: #120f18;
-  --acc: #ffd75e;
-  --ink: #f4efe4;
-  --muted: #cfc8dc;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --k: #ff8f6b;
-  --ty: #f2c14a;
-  --s: #9ad67a;
-  --n: #c9a7ff;
-  --f: #8fd0ff;
-  --an: #ff8fc0;
-  --c: #8b8299;
-  --ok: #7fe08a;
-  --err: #ff8a7a;
-  --info: #7fc8ff;
-  --line: #3a3346;
-  --st: env(safe-area-inset-top, 0px);
-  --sr: env(safe-area-inset-right, 0px);
-  --sb: env(safe-area-inset-bottom, 0px);
-  --sl: env(safe-area-inset-left, 0px);
-}
-.battle .vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
+/* The boss battle (M4.6 Task 16B, ADR 053): a screen of its own, with the
+   stage on top and the question panel below. src/ui/battle.rs builds the
+   HTML from the parts of styles/parts.css; src/ui/battle/stage.rs hangs the
+   plates on the stage and puts on the root how the stage is arranged:
+   `phone` (small plates), `low` (a short stage), `no-bub` (no room for the
+   balloon) and `no-tag` (no room for the player's name). Colours and sizes
+   come only from styles/tokens.css. */
 .battle {
   position: fixed;
+  inset: 0;
   z-index: 10;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(900px, calc(100vw - 40px));
-  max-height: calc(100vh - 16px);
   display: flex;
   flex-direction: column;
-  background: rgba(24, 20, 33, 0.97);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  overflow: hidden;
+  background: var(--bg-code);
+  color: var(--text);
+  font: 400 var(--fs-body) / var(--lh) var(--font-text);
+  font-variant-ligatures: none;
+  color-scheme: var(--scheme);
+  -webkit-tap-highlight-color: transparent;
+}
+/* The focus falls on these two only when a script puts it there. */
+.battle:focus,
+.bt-mid:focus {
+  outline: none;
+}
+.battle :is(h2, h3, h4, p, ul) {
+  margin: 0;
+}
+.battle :is([tabindex="0"], .bt-opt):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- The stage ----
+   It takes what the panel leaves. Its least height still shows a boss whole;
+   past that, the panel's middle scrolls. */
+.bt-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 300px;
   overflow: hidden;
 }
-.battle .bt-h {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 50px;
-  padding: 0 6px 0 16px;
-  border-bottom: 1px solid var(--line);
-  flex: none;
-}
-.battle .bt-name {
-  flex: none;
-  margin: 0;
-  font: 800 18px/1.2 system-ui, sans-serif;
-  color: #fff3c4;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.battle.wide .bt-h .icon-btn {
-  margin-left: auto;
-}
-.battle .bt-ph.p1 {
-  background: rgba(255, 154, 98, 0.16);
-  color: #ffcf8a;
-}
-.battle .bt-ph.p2 {
-  background: rgba(127, 200, 255, 0.14);
-  color: #cde8ff;
-}
-.battle .bt-main {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  padding: 8px 14px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.battle .bt-stage {
-  display: flex;
-  gap: 18px;
-  align-items: stretch;
-  flex: none;
-}
-.battle .bt-cvw {
-  flex: none;
-  align-self: flex-start;
-  line-height: 0;
-  margin: 2px;
-  box-shadow: 0 -2px 0 0 var(--pxl), -2px 0 0 0 var(--pxl), 2px 0 0 0 var(--pxd), 0 2px 0 0 var(--pxd);
-}
-.battle canvas.boss-cv,
-.battle canvas.boss-pt {
+.bt-stage > canvas {
+  position: absolute;
+  inset: 0;
   display: block;
+  width: 100%;
+  height: 100%;
   image-rendering: pixelated;
 }
-.battle .bt-side {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 18px;
-  padding: 4px 4px 4px 0;
+/* `--x`, `--y`, `--w` and `--h` are the area the stage found. */
+.bt-stage > :not(canvas) {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  box-sizing: border-box;
+  z-index: 2;
 }
-.battle .bt-side .ichip {
-  align-self: flex-start;
+.bt-plate {
+  width: var(--w);
+  max-height: var(--h);
+  padding: var(--s2) var(--s3);
+  filter: none;
 }
-.battle .bl-top {
+.bt-plate:empty {
+  visibility: hidden;
+}
+.bt-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 6px;
+  gap: var(--s2);
 }
-.battle .bl-l {
-  font: 700 13px/1.2 system-ui, sans-serif;
-  color: var(--muted);
-}
-.battle .bl-n,
-.battle .hp-n {
-  font: 800 15px/1 var(--mono);
-  color: #fff3c4;
-  white-space: nowrap;
-}
-.battle .lifebar {
-  display: flex;
-  gap: 3px;
-  height: 22px;
-}
-.battle .lifebar i {
-  flex: 1;
-  min-width: 3px;
-  background: #e8574a;
-  box-shadow: inset 0 3px 0 #ff8f7a, inset 0 -3px 0 #a0302a;
-}
-.battle .lifebar i.off {
-  background: #2a2335;
-  box-shadow: inset 0 3px 0 #1a1522, inset 0 -2px 0 #3a3346;
-}
-.battle .hpbar {
-  height: 16px;
-  background: #2a2335;
-  position: relative;
-  box-shadow: inset 0 3px 0 #1a1522;
-}
-.battle .hpbar i {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  background: #5fc46a;
-  box-shadow: inset 0 3px 0 #9fe8a6, inset 0 -3px 0 #2f7a38;
-}
-.battle .hpbar.low i {
-  background: #e8b83a;
-  box-shadow: inset 0 3px 0 #ffe07e, inset 0 -3px 0 #8a6d1c;
-}
-.battle .hpbar.crit i {
-  background: #e8574a;
-  box-shadow: inset 0 3px 0 #ff8f7a, inset 0 -3px 0 #a0302a;
-}
-.battle .cofrow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 10px;
-  flex-wrap: wrap;
-}
-.battle .cups {
-  display: inline-flex;
-  gap: 4px;
-  flex: none;
-}
-.battle .cofbtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 10px 0 8px;
-  margin: 2px;
-  border: 0;
-  background: #2a2335;
-  color: #fff3c4;
-  font: 700 14px/1 system-ui, sans-serif;
-  cursor: pointer;
-  box-shadow: 0 -2px 0 0 #7a6e8e, -2px 0 0 0 #7a6e8e, 2px 0 0 0 #3a3346, 0 2px 0 0 #3a3346;
-}
-.battle .cofbtn:hover:not(:disabled) {
-  box-shadow: 0 -2px 0 0 var(--acc), -2px 0 0 0 var(--acc), 2px 0 0 0 var(--acc), 0 2px 0 0 var(--acc);
-}
-.battle .cofbtn .ch {
-  color: var(--ok);
-  font: 800 13px/1 var(--mono);
-}
-.battle .cofbtn:disabled {
-  opacity: .45;
-  cursor: not-allowed;
-}
-.battle .cofwhy {
-  font: 600 12.5px/1.2 system-ui, sans-serif;
-  color: var(--muted);
-}
-.battle kbd.kc {
-  display: none;
-}
-.battle.wide kbd.kc {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 5px;
-  border: 1px solid rgba(244, 239, 228, 0.35);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--muted);
-  font: 600 11px/1 system-ui, sans-serif;
-  flex: none;
-}
-.battle .bt-say {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 14px;
-  padding: 8px 12px 8px 8px;
-  background: rgba(0, 0, 0, 0.22);
-  border: 2px solid var(--line);
-  border-radius: 10px;
-  flex: none;
-}
-.battle .bpf {
-  width: 76px;
-  height: 76px;
-  border-radius: 8px;
-  background: #1d1a24;
-  border: 2px solid var(--line);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  align-self: start;
-}
-.battle .say-b {
+.bt-name {
   min-width: 0;
-}
-.battle .say-top {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-}
-.battle .bt-say .ntag {
-  font-size: 13px;
-  padding: 2px 7px 3px;
-}
-.battle .bt-say .say {
-  grid-area: auto;
-  margin: 6px 0 0;
-  font: 15px/1.45 system-ui, sans-serif;
-  color: var(--ink);
-  min-height: 0;
-}
-.battle .say-s {
-  margin: 3px 0 0;
-  font: 600 13.5px/1.4 system-ui, sans-serif;
-  color: var(--muted);
-}
-.battle .rchip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font: 800 12.5px/1 system-ui, sans-serif;
-  padding: 4px 8px 4px 6px;
+  overflow: hidden;
+  color: var(--title);
+  font: 600 15px/1.3 var(--font-title);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.battle .rchip svg {
-  width: 15px;
-  height: 15px;
-}
-.battle .rchip.ok {
-  background: rgba(127, 224, 138, 0.16);
-  color: #b8f0be;
-}
-.battle .rchip.err {
-  background: rgba(217, 83, 79, 0.22);
-  color: #ffc2b8;
-}
-.battle .rchip.cost {
-  background: #d9534f;
-  color: #fff;
-  font-family: var(--mono);
-  padding: 4px 7px;
-}
-.battle .rchip.heal {
-  background: rgba(127, 224, 138, 0.16);
-  color: #b8f0be;
-  font-family: var(--mono);
-}
-.battle .say-go {
-  align-self: center;
-}
-.battle .say-go kbd.kc {
-  margin-left: 2px;
-  border-color: rgba(29, 26, 36, 0.45);
-  background: rgba(0, 0, 0, 0.06);
-  color: #5a4512;
-}
-.battle .bt-turn {
+.bt-num {
   flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  font: 400 14px/1.3 var(--font-mono);
 }
-.battle .acard {
-  margin: 2px;
-  background: var(--ed-bg);
-  box-shadow: 0 -2px 0 0 #6a6080, -2px 0 0 0 #6a6080, 2px 0 0 0 #3a3346, 0 2px 0 0 #3a3346;
-}
-.battle .ac-h {
+.bt-sub {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  background: #241e30;
-  border-bottom: 2px solid var(--pxd);
-}
-.battle .ac-k {
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
-  font: 700 12px/1 system-ui, sans-serif;
+  overflow: hidden;
   color: var(--muted);
+  font: 400 var(--fs-label) / 1.3 var(--font-mono);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.battle .ac-k svg {
+/* `.battle p` has more weight than one class. */
+.battle p.bt-sub {
+  margin-top: var(--s1);
+}
+.bt-sub .ui-ico {
   width: 16px;
   height: 16px;
 }
-.battle .f-stack .ac-k svg {
-  color: #ff7a6a;
+.bt-sub .used {
+  opacity: 0.3;
 }
-.battle .f-log .ac-k svg {
-  color: #ffc25e;
-}
-.battle .f-ticket .ac-k svg {
-  color: var(--info);
-}
-.battle .ac-n {
-  flex: 1;
-  min-width: 0;
-  font: 800 14px/1.2 system-ui, sans-serif;
-  color: #fff3c4;
-}
-.battle .ac-of {
-  font: 700 11.5px/1 system-ui, sans-serif;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.battle .ac-b {
-  padding: 7px 12px 8px;
-  font: 13px/18px var(--mono);
-  color: #e9e3f2;
-}
-.battle .sl {
-  padding-left: 2ch;
-  text-indent: -2ch;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-}
-.battle .sl.ex b {
-  color: #ff7a6a;
-}
-.battle .sl.at {
-  padding-left: 6ch;
-  color: #b8b0c8;
-}
-.battle .sl .kw {
-  color: var(--k);
-}
-.battle .sl .me {
-  color: var(--f);
-}
-.battle .sl .sf {
-  color: var(--n);
-}
-.battle .sl.cb {
-  padding-left: 2ch;
-}
-.battle .sl .kw2 {
-  color: #ffc25e;
-  font-weight: 700;
-}
-.battle .sl.mo {
-  color: var(--c);
-}
-.battle .lr {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  column-gap: 10px;
-  align-items: baseline;
-}
-.battle .lr .ts {
-  color: #8b8299;
-}
-.battle .lv {
-  font-weight: 700;
-  min-width: 5ch;
-}
-.battle .lv-error {
-  color: #ff7a6a;
-}
-.battle .lv-warn {
-  color: #ffc25e;
-}
-.battle .lv-info {
-  color: #7fd8c4;
-}
-.battle .lm {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.battle .tk-h {
+/* The boss's health, a piece for each blow it takes. */
+.seg {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-}
-.battle .sev {
-  font: 800 11.5px/1 var(--mono);
-  background: #d9534f;
-  color: #fff;
-  padding: 4px 6px;
-}
-.battle .svc {
-  font: 700 12.5px/1 var(--mono);
-  color: var(--f);
-}
-.battle .ago {
-  font: 12.5px/1 system-ui, sans-serif;
-  color: var(--muted);
-}
-.battle .tk-t {
-  margin: 6px 0 2px;
-  font: 700 15px/1.3 system-ui, sans-serif;
-  color: #fff3c4;
-}
-.battle .tk-p {
-  margin: 0;
-  font: 13.5px/1.45 system-ui, sans-serif;
-  color: #e6e0d4;
-}
-.battle .ask-t {
-  margin: 2px 0 0;
-  font: 800 14px/1.2 system-ui, sans-serif;
-  color: var(--acc);
-}
-.battle .tbs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px 8px;
-}
-.battle .tbs.n3,
-.battle .tbs.n2 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.battle .tb {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 46px;
-  margin: 2px;
-  padding: 3px 8px 3px 6px;
-  border: 0;
-  background: #2a2335;
-  color: var(--ink);
-  font: 600 13px/1.2 system-ui, sans-serif;
-  text-align: left;
-  cursor: pointer;
-  box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #4a4258, 0 2px 0 0 #4a4258;
-}
-.battle .tb:hover:not(:disabled) {
-  box-shadow: 0 -2px 0 0 var(--acc), -2px 0 0 0 var(--acc), 2px 0 0 0 var(--acc), 0 2px 0 0 var(--acc);
-}
-.battle .tb .tn {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.battle .tb .om,
-.battle .opt .om {
-  width: 18px;
-  height: 18px;
-  flex: none;
-}
-.battle .tb.right {
-  background: rgba(127, 224, 138, 0.16);
-  box-shadow: 0 -2px 0 0 #4fae5a, -2px 0 0 0 #4fae5a, 2px 0 0 0 #4fae5a, 0 2px 0 0 #4fae5a;
-}
-.battle .tb.right .om {
-  color: var(--ok);
-}
-.battle .tb.wrong {
-  background: rgba(217, 83, 79, 0.18);
-  box-shadow: 0 -2px 0 0 #d9534f, -2px 0 0 0 #d9534f, 2px 0 0 0 #d9534f, 0 2px 0 0 #d9534f;
-}
-.battle .tb.wrong .om {
-  color: #ff8a7a;
-}
-.battle .tb.dim,
-.battle .opt.dim {
-  opacity: .45;
-}
-.battle .tb:disabled {
-  cursor: default;
-}
-.battle .qz.bq {
-  margin: 2px;
-  padding: 10px 12px 12px;
-  box-shadow: 0 -2px 0 0 #6a6080, -2px 0 0 0 #6a6080, 2px 0 0 0 #3a3346, 0 2px 0 0 #3a3346;
-}
-.battle .qz.bq .ey {
-  margin-bottom: 6px;
-}
-.battle .qz.bq h4 {
-  margin: 0 0 8px;
-  font-size: 15.5px;
-}
-.battle .qz.bq .sub {
-  margin: -2px 0 6px;
-}
-.battle .qcode {
-  margin: 0;
-}
-.battle .qcode .l {
-  font-size: 13px;
-  line-height: 20px;
-  min-height: 20px;
-}
-.battle .opts.g2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.battle .opt .kc {
-  margin-right: -4px;
-}
-/* An option may be one line of code: its spaces stay, and a long name
-   breaks inside its button. */
-.battle .opt .ot {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.battle .opt.code .ot {
-  font: 600 13.5px/1.4 var(--mono);
-  white-space: pre-wrap;
-  overflow-wrap: normal;
-}
-.battle .opt.code .ot .cl {
-  display: block;
-  padding-left: 2ch;
-  text-indent: -2ch;
-}
-.battle .rules,
-.battle .endc,
-.battle .lockc {
-  margin: 2px;
-  padding: 12px 14px;
-  background: #211b2b;
-  box-shadow: 0 -2px 0 0 #6a6080, -2px 0 0 0 #6a6080, 2px 0 0 0 #3a3346, 0 2px 0 0 #3a3346;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.battle .rules h3 {
-  margin: 0;
-  font: 800 15px/1.2 system-ui, sans-serif;
-  color: #fff3c4;
-}
-.battle .rules ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.battle .rules li {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  font: 14px/1.4 system-ui, sans-serif;
-  color: #e6e0d4;
-}
-.battle .ri {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--acc);
-}
-.battle .ri svg {
-  width: 20px;
-  height: 20px;
-}
-.battle .ri.cupi .pxi {
-  width: 12px;
+  gap: 2px;
   height: 12px;
-  transform: none;
+  margin-top: var(--s1);
 }
-.battle .p2t {
-  margin: 0;
-  font: 700 15px/1.45 system-ui, sans-serif;
-  color: #cde8ff;
+.seg i {
+  flex: 1;
+  background: var(--bg-code);
+  box-shadow: inset 0 0 0 1px var(--off-edge);
 }
-.battle .end-acts {
+.seg i.on {
+  background: var(--danger);
+  box-shadow: none;
+}
+.seg i.lost {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--text) 0 2px,
+    var(--bg-code) 2px 4px
+  );
+}
+/* The player's health. `s` is what a wrong answer has just taken. */
+.hp {
+  display: flex;
+  height: 12px;
+  margin-top: var(--s1);
+  background: var(--bg-code);
+  box-shadow: inset 0 0 0 1px var(--off-edge);
+}
+.hp i {
+  background: var(--ok);
+}
+.hp.low i {
+  background: var(--warn);
+}
+.hp.crit i {
+  background: var(--danger);
+}
+.hp s {
+  width: 25%;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--danger) 0 3px,
+    var(--bg-code) 3px 5px
+  );
+}
+/* What the boss says: it ends at its area's right side, beside the boss. */
+.bt-stage > .bt-bub {
+  left: calc(var(--x) + var(--w));
+  width: max-content;
+  max-width: var(--w);
+  transform: translateX(-100%);
+  padding: var(--s2) var(--s3);
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.bt-bub b {
+  display: block;
+  color: var(--title);
+  font: 600 14px/1.35 var(--font-title);
+}
+/* The tail, on the name's line. */
+.bt-bub b::after {
+  content: "";
+  position: absolute;
+  top: 14px;
+  right: -9px;
+  width: 10px;
+  height: 12px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  background: var(--edge);
+}
+.bt-hit,
+.bt-hurt {
+  padding: 0 var(--s2);
+  border: 2px solid var(--danger-edge);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font: 700 30px/1.3 var(--font-text);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: bt-rise 0.4s steps(5, end);
+}
+.battle.phone :is(.bt-hit, .bt-hurt) {
+  font-size: 24px;
+}
+@keyframes bt-rise {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+}
+.battle.phone .bt-plate {
+  padding: 6px var(--s2);
+}
+.battle.phone .bt-name {
+  font-size: 13px;
+}
+.battle.phone .bt-num {
+  font-size: 12px;
+}
+.battle.phone .bt-sub {
+  font-size: 11px;
+}
+.battle.low .bt-phase {
+  display: none;
+}
+.battle.low .bt-near {
+  padding-block: 3px;
+}
+.battle.low .bt-near :is(.hp, .bt-sub) {
   margin-top: 0;
 }
-.battle .endc .end-top {
-  display: flex;
-  gap: 14px;
-  align-items: center;
-  margin: 0;
-}
-.battle .emark {
-  flex: none;
-  display: block;
-  line-height: 0;
-  filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, 0.35));
-}
-.battle .endc h3 {
-  margin: 0;
-  font: 800 20px/1.2 system-ui, sans-serif;
-}
-.battle .endc.win h3 {
-  color: var(--acc);
-}
-.battle .endc.lose h3 {
-  color: #ffcf8a;
-}
-.battle .endc .end-top p {
-  margin: 3px 0 0;
-  font: 14.5px/1.4 system-ui, sans-serif;
-  color: #e6e0d4;
-}
-.battle .stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.battle .chip.st {
-  background: rgba(255, 255, 255, 0.06);
-  color: #e6e0d4;
-  font-size: 12.5px;
-  padding: 5px 8px;
-}
-.battle .chip.st svg {
-  width: 14px;
-  height: 14px;
-}
-.battle .endc .banner {
-  align-items: center;
-}
-/* A guest's win: "Sign in to open <island>" and its button. */
-.battle .endc .banner.isl-in {
-  flex-wrap: wrap;
-}
-.battle .endc .banner.isl-in > span {
-  flex: 1 1 160px;
-}
-.battle .endc .banner.isl-in .btn.small {
-  flex: none;
-  width: auto;
-  min-height: 44px;
-  padding: 0 14px;
-  font-size: 13px;
-  box-shadow: none;
-}
-.battle .lk-h {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin: 0;
-  font: 700 14.5px/1.35 system-ui, sans-serif;
-  color: var(--ink);
-}
-.battle .lk-h svg {
-  width: 20px;
-  height: 20px;
-  color: var(--muted);
-  flex: none;
-}
-.battle .lkl {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.battle .bt-side.lk-side {
-  gap: 12px;
-}
-.battle .lockc.acts-only {
-  background: none;
-  box-shadow: none;
-  padding: 2px 0 0;
-}
-.battle .lkl li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 10px 6px 6px;
-  border: 2px solid var(--line);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-}
-.battle .lkt {
-  min-width: 0;
-}
-.battle .lkt b {
-  display: block;
-  font: 700 14px/1.25 system-ui, sans-serif;
-}
-.battle .lkt i {
-  display: block;
-  font-style: normal;
-  font: 12.5px/1.3 system-ui, sans-serif;
-  color: var(--muted);
-}
-.battle.ph {
-  left: 0;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  transform: none;
-  width: auto;
-  max-height: none;
-  border-radius: 0;
-  border-width: 0;
-  padding: var(--st) var(--sr) var(--sb) var(--sl);
-}
-.battle.ph .bt-h {
-  align-items: flex-start;
-  gap: 10px;
-  padding: 8px 4px 8px 10px;
-  min-height: 0;
-}
-.battle.ph .bt-hinfo {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 2px;
-}
-.battle.ph .bt-name {
-  font-size: 16px;
-  line-height: 1.2;
-}
-.battle .bt-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.battle.ph .lifebar {
-  height: 14px;
-  gap: 2px;
-}
-.battle.ph .lifeblk .bl-top {
-  margin-bottom: 4px;
-}
-.battle.ph .bl-l {
-  font-size: 12px;
-}
-.battle.ph .bl-n,
-.battle.ph .hp-n {
-  font-size: 13px;
-}
-.battle.ph .bt-main {
-  padding: 10px 10px 14px;
-  gap: 10px;
-}
-.battle.ph .youblk {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "top cups" "bar cups";
-  column-gap: 12px;
-  row-gap: 4px;
-  align-items: center;
-  padding: 0 2px;
-}
-.battle.ph .youblk .bl-top {
-  grid-area: top;
-  margin: 0;
-}
-.battle.ph .youblk .hpbar {
-  grid-area: bar;
-  height: 14px;
-}
-.battle.ph .youblk .cofrow {
-  grid-area: cups;
-  margin: 0;
-}
-.battle.ph .bt-say {
-  grid-template-columns: auto minmax(0, 1fr);
-  padding: 8px;
-  column-gap: 10px;
-}
-.battle.ph .bt-say .say {
-  font-size: 14.5px;
-}
-.battle.ph .tbs {
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-.battle.ph .tb {
-  min-height: 52px;
-  font-size: 13px;
-  padding: 4px 6px;
-}
-.battle.ph .tbs {
-  gap: 6px;
-}
-.battle.ph .opts.g2 {
-  grid-template-columns: 1fr;
-}
-.battle.ph .opt {
-  min-height: 48px;
-}
-.battle.ph .ac-h {
-  flex-wrap: wrap;
-  gap: 4px 10px;
-}
-.battle.ph .ac-n {
-  flex-basis: 100%;
-  order: 3;
-}
-.battle.ph .ac-b {
-  padding: 8px 10px 10px;
-  font-size: 12.5px;
-  line-height: 18px;
-}
-.battle.ph .sl.at {
-  padding-left: 4ch;
-}
-.battle.ph .lr {
-  column-gap: 8px;
-}
-.battle.ph .bt-stage.big {
-  justify-content: center;
-  padding: 4px 0 2px;
-}
-.battle.ph .bt-bars {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 0 2px;
-}
-.battle .bt-bar {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 8px 10px calc(8px + var(--sb));
-  background: var(--ide-bar);
-  border-top: 2px solid var(--pxd);
-  flex: none;
-}
-.battle .bt-bar .btn {
-  flex: 1;
-  min-width: 0;
-}
-.battle .bt-bar .pbtn {
-  flex: 1;
-  min-width: 0;
-  margin: 2px;
-  min-height: 48px;
-}
-.battle .bt-bar .cofbtn.big {
-  flex: none;
-  min-height: 48px;
-  padding: 0 12px 0 10px;
+.battle.low .bt-near .hp {
+  height: 8px;
 }
 
-/* Not in the reference: a card's title line, a DEBUG level, a log
-   line without a time (the whole row), the phone's code lines a
-   little smaller so a bug line wraps less (the reference's open
-   defect), the catalog's boss portraits and the locked rows. */
-.battle .ac-t {
-  margin: 0 0 4px;
-  font: 600 12px/1.3 system-ui, sans-serif;
-  color: var(--muted);
+/* ---- The question's panel ---- */
+.bt-pan {
+  z-index: 4;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--s2);
+  min-height: 0;
+  margin: -6px var(--s2) var(--s2);
+  padding: var(--s3) var(--s4);
 }
-.battle .lv-debug {
-  color: #8b8299;
+.bt-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
 }
-/* The battle covers the progress notices: its ending already says
-   what they say (the victory, the island opened, the guest note),
-   and they would sit on its buttons. Its panel is opaque, so no
-   notice shows through it, and the scrim (same layer) takes every
-   tap around it. */
-.battle {
-  z-index: 31;
-  background: rgb(24, 20, 33);
-}
-/* It takes the focus when it opens (for the keys), with no ring. */
-.battle:focus {
-  outline: none;
-}
-.scrim.bts {
-  z-index: 31;
-}
-.battle .opts.g2.code {
-  grid-template-columns: minmax(0, 1fr);
-}
-/* A code option wraps at spaces and at its token boundaries only
-   (`code_breaks`, which also breaks a quoted URL after `/` and `.`),
-   never inside a name; a token alone wider than a phone scrolls
-   sideways inside the option, and its right edge fades while there
-   is more to scroll. The fade follows the scroll position; when the
-   option does not overflow, the timeline is inactive and nothing
-   fades. */
-.battle .opt.code .ot {
+.bt-top h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
   min-width: 0;
-  overflow-wrap: normal;
-  word-break: normal;
+  color: var(--title);
+  font: 600 var(--fs-h3) / 1.3 var(--font-title);
+  overflow-wrap: anywhere;
+}
+.bt-top .ui-chip {
+  flex: none;
+}
+.bt-mid {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+}
+.bt-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+/* These two say what the stage has no room for. */
+.bt-who,
+.bt-line {
+  display: none;
+}
+.battle.no-tag .bt-who:not(:empty),
+.battle.no-bub .bt-line:not(:empty) {
+  display: block;
+  margin-bottom: var(--s1);
+}
+.bt-who {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.bt-line {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.bt-line b {
+  color: var(--title);
+  font: 600 14px/1.35 var(--font-title);
+}
+.bt-line b::after {
+  content: ": ";
+}
+.bt-foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
+.bt-foot:empty {
+  display: none;
+}
+.bt-cof {
+  margin-right: auto;
+}
+.bt-cof > .ui-tip.ui-above {
+  left: 0;
+  transform: none;
+}
+/* The arrow over the last line while there is more under it. It takes no
+   room, so showing it never changes the panel's height. */
+.bt-more {
+  position: relative;
+  display: none;
+  flex: none;
+  justify-content: center;
+  height: 0;
+  pointer-events: none;
+}
+.battle.has-more .bt-more {
+  display: flex;
+}
+.bt-more .ui-ico {
+  position: absolute;
+  bottom: 0;
+  box-sizing: border-box;
+  width: 44px;
+  height: 18px;
+  padding: 1px;
+  border: 1px solid var(--edge);
+  background: var(--bg-2);
+}
+.battle.phone .bt-pan {
+  gap: 6px;
+  margin: -6px var(--s1) var(--s1);
+  padding: 10px 10px var(--s2);
+}
+.battle.phone .bt-foot > .ui-btn {
+  flex: 1 0 auto;
+}
+.battle.low .bt-pan {
+  margin-top: 0;
+}
+
+/* ---- What the boss sent ---- */
+.bt-duo {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: var(--s3);
+}
+.bt-duo > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+}
+.battle.phone .bt-duo {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+}
+.battle :is(.ac-t, .tk-t, .bt-q) {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: var(--lh);
+  overflow-wrap: anywhere;
+}
+.bt-ticket {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  overflow-wrap: anywhere;
+}
+.tk-h {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  color: var(--muted);
+  font: 400 var(--fs-label) / 1.5 var(--font-mono);
+}
+.tk-h .sev {
+  padding: 0 6px;
+  border: 1px solid var(--danger-edge);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+/* Code never breaks inside a name: a long line scrolls sideways. */
+.bt-code,
+.battle .qcode {
   overflow-x: auto;
+  background: var(--bg-code);
+  font: 400 var(--fs-small) / 1.45 var(--font-mono);
 }
-@property --ofade {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
+.bt-code {
+  padding: 6px 10px;
 }
-@keyframes ofade {
-  0%,
-  90% {
-    --ofade: 3ch;
-  }
-  100% {
-    --ofade: 0px;
-  }
+.sl {
+  width: max-content;
+  min-width: 100%;
+  white-space: pre;
 }
-@supports (animation-timeline: scroll()) {
-  .battle .opt.code .ot {
-    -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--ofade));
-    mask-image: linear-gradient(to left, transparent, #000 var(--ofade));
-    animation: ofade linear both;
-    animation-timeline: scroll(self inline);
-  }
+.sl.ex b,
+.sl .kw2,
+.sl .lv-error,
+.battle .lv-e {
+  color: var(--lv-e);
 }
-.battle .lr.pl .lm {
-  grid-column: 1 / -1;
+.sl.at {
+  padding-left: 2ch;
 }
-.battle .qz.bq .ey {
+.sl.mo,
+.sl .ts {
+  color: var(--ts);
+}
+.sl .kw,
+.battle .k {
+  color: var(--syn-k);
+}
+.sl .me,
+.battle .f {
+  color: var(--syn-f);
+}
+.sl .sf,
+.battle .s {
+  color: var(--syn-s);
+}
+.sl .lv-warn,
+.battle .lv-w {
+  color: var(--lv-w);
+}
+.sl .lv-info,
+.battle .lv-i {
+  color: var(--lv-i);
+}
+.sl .lv-debug {
+  color: var(--ts);
+}
+.battle .ty {
+  color: var(--syn-ty);
+}
+.battle .n {
+  color: var(--syn-n);
+}
+.battle .v {
+  color: var(--syn-v);
+}
+.battle .an {
+  color: var(--syn-an);
+}
+.battle .c {
+  color: var(--syn-c);
+}
+.battle .mc {
+  padding: 1px var(--s1);
+  background: var(--bg-code);
+  color: var(--syn-f);
+  font: 400 0.92em var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.battle .qblank {
+  display: inline-block;
+  min-width: 3ch;
+  padding: 0 var(--s1);
+  box-shadow: inset 0 -2px 0 var(--teal);
+  background: var(--teal-bg);
+  color: var(--teal-text);
+  text-indent: 0;
+}
+.battle .qcode .l {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+}
+.battle .qcode .g {
+  position: sticky;
+  left: 0;
+  flex: none;
+  box-sizing: border-box;
+  width: 34px;
+  padding-right: 10px;
+  background: var(--bg-code);
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The HTML's indent counts two characters for a wrapped row; the first row
+   takes them back. */
+.battle .qcode .cx {
+  flex: 1;
+  padding-right: var(--s3);
+  text-indent: -2ch;
+  white-space: pre;
+}
+/* Lines to pick are as tall as a finger needs on a phone. */
+.battle .pick .l {
+  align-items: center;
+  min-height: 32px;
+  box-shadow: inset 0 -1px 0 var(--line);
+  cursor: pointer;
+}
+.battle.phone .pick .l {
+  min-height: var(--touch);
+}
+.battle .pick .g {
+  color: var(--teal-text);
+}
+.battle .pick .l:hover,
+.battle .pick .l:hover .g {
+  background: var(--bg-hover);
+}
+/* Inside the line, as the box that scrolls would cut it. */
+.battle .pick .l:focus-visible {
+  outline-offset: -2px;
+}
+.battle .l.bad,
+.battle .l.bad .g {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.battle .l.good,
+.battle .l.good .g {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.battle .l.bad .g {
+  box-shadow: inset 4px 0 0 var(--danger-edge);
+}
+.battle .l.good .g {
+  box-shadow: inset 4px 0 0 var(--ok);
+}
+
+/* ---- The answers ---- */
+.bt-ask {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.bt-opts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.bt-opts.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s2);
+}
+.battle.phone .bt-opts.two {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.bt-opt {
   display: flex;
   align-items: center;
   gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--touch);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--field-edge);
+  background: var(--bg);
+  color: var(--text);
+  font: 400 var(--fs-body) / 1.35 var(--font-text);
+  text-align: left;
+  cursor: pointer;
 }
-.battle.ph .qcode .l {
-  font-size: 12px;
+.bt-opt[aria-disabled="true"] {
+  cursor: default;
 }
-.battle.ph .qcode .l .g {
-  width: 32px;
-  padding-right: 8px;
+@media (hover: hover) {
+  .bt-opt:not([aria-disabled="true"]):hover {
+    border-color: var(--edge);
+    background: var(--bg-hover);
+  }
 }
-.battle.ph .qcode .l .cx {
-  padding-right: 8px;
+.bt-opt.sent {
+  border-color: var(--edge);
+  background: var(--bg-hover);
 }
+/* The padding gives back what the thicker border takes. */
+.bt-opt:is(.right, .wrong) {
+  padding: 7px 11px;
+  border: 2px solid var(--ok);
+  background: var(--ok-bg);
+}
+.bt-opt.wrong {
+  border-color: var(--danger-edge);
+  background: var(--danger-bg);
+}
+.bt-opt .tx {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bt-opt small {
+  display: block;
+  color: var(--muted);
+  font: 400 var(--fs-label) / 1.4 var(--font-mono);
+}
+.bt-opts.code .tx {
+  overflow-x: auto;
+  font: 400 var(--fs-small) / 1.45 var(--font-mono);
+}
+.bt-opt .cl {
+  display: block;
+  width: max-content;
+  white-space: pre;
+}
+
+/* ---- What came of it ---- */
+.bt-res {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s2) var(--s3);
+  border: 2px solid var(--ok);
+  background: var(--ok-bg);
+  overflow-wrap: anywhere;
+}
+.bt-res.bad {
+  border-color: var(--danger-edge);
+  background: var(--danger-bg);
+}
+.bt-res h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 var(--fs-h3) / 1.3 var(--font-title);
+}
+.bt-res p > .ui-ico {
+  display: inline-block;
+  vertical-align: -4px;
+}
+.battle .bt-rows {
+  padding: 0;
+  list-style: none;
+}
+.bt-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.bt-rows li > span {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bt-rows small {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font: 400 var(--fs-label) / 1.4 var(--font-mono);
+  text-align: right;
+}
+.bt-end {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  text-align: center;
+}
+.bt-end h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--title);
+  font: 600 var(--fs-h1) / 1.2 var(--font-title);
+}
+.bt-end h3 .ui-ico {
+  width: var(--icon-title);
+  height: var(--icon-title);
+}
+.bt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s2);
+}
+
+/* ---- The window's size ---- */
+@media (max-width: 699px) {
+  .bt-stage {
+    min-height: 256px;
+  }
+}
+@media (max-width: 699px) and (max-height: 819px) {
+  .bt-stage {
+    min-height: 236px;
+  }
+}
+@media (max-width: 699px) and (max-height: 599px) {
+  .bt-stage {
+    min-height: 221px;
+  }
+}
+/* A phone on its side, or a very short window: no height for a boss over a
+   question, so they stand side by side. */
+@media (min-width: 560px) and (max-height: 559px) {
+  .battle {
+    flex-direction: row;
+  }
+  .bt-stage {
+    flex: 0 0 max(320px, 46%);
+    min-height: 0;
+  }
+  /* Twice the class, to win over `phone` and `low` above. */
+  .battle.battle .bt-pan {
+    flex: 1;
+    min-width: 0;
+    margin: var(--s1) var(--s1) var(--s1) -6px;
+  }
+  .bt-mid {
+    flex: 1;
+  }
+}
+
+/* ---- Notices over the battle ----
+   Under the boss's plate, so they never cover an answer. */
+main:has(.battle) :is(.toast, .tsts) {
+  top: calc(104px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+  z-index: 11;
+}
+@media (min-width: 560px) and (max-height: 559px) {
+  main:has(.battle) :is(.toast, .tsts) {
+    left: max(160px, 23%);
+    max-width: max(296px, calc(46% - var(--s5)));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bt-hit,
+  .bt-hurt {
+    animation: none;
+  }
+}
+
+/* The debug sheet of the bosses (`?bossSheet`, `BossSheet` in
+   src/ui/battle.rs). */
 .bsheet {
   position: fixed;
   inset: 0;

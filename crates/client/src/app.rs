@@ -57,7 +57,7 @@ use crate::theme::{self, theme_for};
 use crate::ui::account_menu::{Account, AccountButton};
 use crate::ui::appeal::AppealState;
 use crate::ui::backpack::{Backpack, BackpackActions, Tab, island_of};
-use crate::ui::battle::{Battle, BattleActions, BattleInfo, BossArt, BossArtSlot};
+use crate::ui::battle::{Battle, BattleActions, BattleInfo};
 use crate::ui::build::{Build, Start as BuildStart};
 use crate::ui::catalog::{Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, has_focus, page_now_ms, unix_now};
@@ -361,8 +361,8 @@ enum Lessons {
     Backpack(Tab),
     /// A master's spaced review, in the IDE frame (M3 Task 18).
     Review(Box<MasterOutline>),
-    /// A boss battle (M3 Task 19), and whether its stage is at night.
-    Battle(Box<BattleInfo>, bool),
+    /// A boss battle (M3 Task 19).
+    Battle(Box<BattleInfo>),
     /// Build mode's panel (M4.5 Task 10), opening as `BuildStart` says.
     Build(Box<BuildStart>),
 }
@@ -777,7 +777,6 @@ pub fn App() -> impl IntoView {
     // The boss whose battle was closed before the server's `BossStarted`
     // came: that late answer opens nothing.
     let left_waiting = StoredValue::new(None::<BossId>);
-    let boss_art: BossArtSlot = StoredValue::new_local(BossArt::default());
     let welcomes = StoredValue::new(0_u32);
     let progress_seen = RwSignal::new(false);
     let guest_told = StoredValue::new(false);
@@ -2678,11 +2677,6 @@ pub fn App() -> impl IntoView {
         let Some(info) = info else {
             return;
         };
-        let night = scene_slot.with_value(|scene| {
-            scene
-                .as_ref()
-                .is_some_and(|scene| scene.is_night(page_now_ms()))
-        });
         let (mut play, msg) = match &started {
             Some(_) => (BattlePlay::following(boss), None),
             None => {
@@ -2699,7 +2693,8 @@ pub fn App() -> impl IntoView {
         left_waiting.set_value(None);
         battle_play.set(Some(play));
         battle_from.set_value(from);
-        lessons.set(Some(Lessons::Battle(Box::new(info), night)));
+        keep_opener();
+        lessons.set(Some(Lessons::Battle(Box::new(info))));
         load_techniques();
     };
     // A fight the server started that no screen waited for: its screen
@@ -2756,8 +2751,6 @@ pub fn App() -> impl IntoView {
             Back::Catalog => to_catalog.run(()),
         }),
         lessons: to_catalog,
-        draw: drawer,
-        art: boss_art,
     };
     // Opens chapter `index` of the lesson loaded, in the IDE.
     let open_chapter = Callback::new(move |index: u8| {
@@ -3278,12 +3271,17 @@ pub fn App() -> impl IntoView {
                 }
                 .into_any()
             }
-            Lessons::Battle(info, night) => {
+            Lessons::Battle(info) => {
                 let Load::Ready(outline) = outline.get_untracked() else {
                     return None;
                 };
+                let l = lang.get_untracked();
+                // You as you are in the world now, a new look included.
+                let you = scene_slot
+                    .with_value(|scene| scene.as_ref().and_then(Scene::you))
+                    .unwrap_or_else(|| (t(l, "battle-you"), portrait_look(None)));
                 view! {
-                    <Battle lang=lang.get_untracked() info=*info outline=outline
+                    <Battle lang=l info=*info you=you outline=outline
                         techniques=techniques play=battle_play send=send_study guest=guest
                         mine=mine night=night actions=battle_actions />
                 }
@@ -3657,7 +3655,7 @@ pub fn App() -> impl IntoView {
         .search()
         .unwrap_or_default()
         .contains("bossSheet")
-        .then(|| view! { <crate::ui::battle::BossSheet art=boss_art /> });
+        .then(|| view! { <crate::ui::battle::BossSheet /> });
     #[cfg(not(debug_assertions))]
     let boss_sheet = ();
 

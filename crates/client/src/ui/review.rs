@@ -1,7 +1,7 @@
 //! A spaced review inside the IDE frame (M3 Task 18), in the look of the
 //! approved interface (M4.6 Task 15): no explorer, tabs, terminal or notes;
 //! the question card where the editor goes (the master who asks, "Spaced
-//! review" and "Question i of 3"); the main button at the bottom. Then one
+//! review" and "question i of 3"); the main button at the bottom. Then one
 //! of its two endings: passed, with the next review and the 3 · 7 · 30 · 90
 //! ladder, or not, with the master's chapters to pick from and "due again
 //! tomorrow".

@@ -46,6 +46,7 @@ web-sys = { version = "0.3", features = [
   # The HUD panels' boxes, which speech bubbles stay clear of
   # (src/scene.rs).
   "DomRect",
+  "DomTokenList",
   "Element",
   # A workshop worker's script error (src/workshop/mod.rs).
   "ErrorEvent",
