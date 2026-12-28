@@ -346,18 +346,18 @@ pub fn app_and_duels(
     (router(state), duels)
 }
 
-/// [`app_with_content`], plus the [`GroupsHandle`] of its boss groups, for
-/// the tests to see that none is left behind.
+/// [`app_and_duels`], plus the [`GroupsHandle`] of its boss groups, for the
+/// tests to see that none is left behind and what a duel does to one.
 pub fn app_and_groups(
     settings: Settings,
     pool: Option<PgPool>,
     catalog: Option<Arc<Catalog>>,
-) -> (Router, GroupsHandle) {
-    let state = state(settings, pool, catalog);
+) -> (Router, DuelHandle, GroupsHandle) {
+    let (router, duels) = app_and_duels(settings, pool, catalog);
     let groups = GroupsHandle {
-        rooms: Arc::clone(&state.rooms),
+        rooms: Arc::clone(&duels.rooms),
     };
-    (router(state), groups)
+    (router, duels, groups)
 }
 
 /// The shared state of one server, saying in the log what is turned off.

@@ -3633,18 +3633,21 @@ impl Session {
         }
     }
 
-    /// Reads the account's stored look and hands it to the room. Door and
-    /// sail are awaited by this same loop, so the command reaches the room
-    /// the player is in, and later rooms get the look from there.
+    /// Reads the account's stored look and hands it to the room and to the
+    /// boss group. Door and sail are awaited by this same loop, so the
+    /// command reaches the room the player is in, and later rooms get the
+    /// look from there. The next group or circle gets it from the membership.
     async fn reload_look(&mut self) {
         let Some(writer) = &self.chat.writer else {
             return;
         };
         match look::stored(&writer.pool, writer.account).await {
-            Ok(Some(look)) => self.member.send(Command::SetLook {
-                id: self.member.id,
-                look,
-            }),
+            Ok(Some(look)) => {
+                self.member.look = look;
+                let id = self.member.id;
+                self.member.send(Command::SetLook { id, look });
+                self.group.set_look(look);
+            }
             // A deleted account: its connections are being closed.
             Ok(None) => {}
             // The room keeps the old look until the next connection.
@@ -3817,8 +3820,10 @@ impl Session {
         }
     }
 
-    /// A chapter, a review, a solo fight and a lesson circle end when their
-    /// player is in a group: nothing of them was saved yet.
+    /// Opening or joining a group ends a chapter, a review and a solo fight,
+    /// of which nothing was saved yet, and leaves the lesson circle, as a
+    /// solo fight does. A circle joined later does not leave the group: it
+    /// only follows a lesson, and it is the lesson that leaves.
     fn end_study_for_group(&mut self) {
         self.study.current = None;
         self.study.fight = None;

@@ -19,6 +19,7 @@ use lambdaria_shared::group::{HELPS, MAX_PLAYERS, MIN_PLAYERS};
 use lambdaria_shared::protocol::{
     BossId, GroupId, GroupMember, GroupRefusal, GroupSign, Look, PlayerId, ServerMsg,
 };
+use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::rooms::Rooms;
@@ -60,6 +61,10 @@ enum Command {
     Hides {
         id: PlayerId,
         hides: HashSet<Who>,
+    },
+    Look {
+        id: PlayerId,
+        look: Look,
     },
     /// `by` wants `player` out.
     Remove {
@@ -256,6 +261,12 @@ impl Lobby {
                     member.player.hides = hides;
                 }
             }
+            Command::Look { id, look } => {
+                if let Some(member) = self.members.iter_mut().find(|m| m.player.id == id) {
+                    member.player.look = look;
+                    self.tell();
+                }
+            }
             Command::Remove { by, player } => {
                 if let Err(reason) = self.remove(by, player) {
                     self.refuse(by, reason);
@@ -341,9 +352,9 @@ impl Lobby {
             return;
         };
         let refused = ServerMsg::GroupRefused { reason, line: None };
-        if member.events.try_send(refused).is_err() {
+        if let Err(lost) = member.events.try_send(refused) {
             self.take(id);
-            log_slow(1);
+            log_slow(usize::from(is_slow(&lost)));
             self.tell();
         }
     }
@@ -369,6 +380,7 @@ impl Lobby {
                 })
                 .collect();
             let before = self.members.len();
+            let mut slow = 0;
             // Book ch. 8 (vectors): `retain` keeps the members the message
             // reached. `try_send` never waits, so a slow one holds up nobody.
             self.members.retain(|m| {
@@ -380,14 +392,19 @@ impl Lobby {
                     members: members.clone(),
                     state: None,
                 };
-                m.events.try_send(state).is_ok()
+                match m.events.try_send(state) {
+                    Ok(()) => true,
+                    Err(lost) => {
+                        slow += usize::from(is_slow(&lost));
+                        false
+                    }
+                }
             });
-            let slow = before - self.members.len();
-            if slow == 0 {
+            log_slow(slow);
+            // Those who stay must hear that somebody went.
+            if self.members.len() == before {
                 break;
             }
-            // Those who stay must hear that somebody went.
-            log_slow(slow);
         }
         self.show_sign();
     }
@@ -411,8 +428,16 @@ impl Lobby {
     }
 }
 
+/// Whether the member did not read in time. Otherwise their connection had
+/// ended, or left, and its `Leave` is on the way.
+fn is_slow(lost: &TrySendError<ServerMsg>) -> bool {
+    matches!(lost, TrySendError::Full(_))
+}
+
 fn log_slow(members: usize) {
-    tracing::info!(members, "took slow members out of a boss group");
+    if members > 0 {
+        tracing::info!(members, "took slow members out of a boss group");
+    }
 }
 
 /// One connection's side of the groups: the one it is in, if any.
@@ -560,6 +585,16 @@ impl GroupLink {
             joined.tell(Command::Hides {
                 id: joined.id,
                 hides,
+            });
+        }
+    }
+
+    /// This player looks different now.
+    pub(crate) fn set_look(&self, look: Look) {
+        if let Some(joined) = &self.joined {
+            joined.tell(Command::Look {
+                id: joined.id,
+                look,
             });
         }
     }
