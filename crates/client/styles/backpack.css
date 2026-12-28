@@ -143,6 +143,9 @@
   display: grid;
   gap: 6px;
 }
+.rv-chl + h3 {
+  margin-top: 14px;
+}
 .rv-acts {
   display: flex;
   justify-content: flex-end;
