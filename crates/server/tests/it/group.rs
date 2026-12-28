@@ -286,7 +286,8 @@ async fn players_gather_and_the_arena_sees_their_sign(pool: PgPool) {
     enter(&mut bia, group).await;
     // The sign of two comes from the room, before or after this state from
     // the group: Caio, below, checks it.
-    members_are(&mut ana, &[ana.id, bia.id]).await;
+    let ids = [ana.id, bia.id];
+    members_are(&mut ana, &ids).await;
     assert_eq!(
         refused(&mut bia, ClientMsg::StartGroup).await,
         no(GroupRefusal::NotLeader)
@@ -299,7 +300,8 @@ async fn players_gather_and_the_arena_sees_their_sign(pool: PgPool) {
 
     // The leader leaves: the oldest member leads, and the sign moves.
     send(&mut ana, ClientMsg::LeaveGroup).await;
-    members_are(&mut bia, &[bia.id]).await;
+    let ids = [bia.id];
+    members_are(&mut bia, &ids).await;
     assert_eq!(sign(&mut caio).await, shown(bia.id, 1));
     assert_eq!(
         refused(&mut ana, ClientMsg::LeaveGroup).await,
@@ -345,7 +347,8 @@ async fn a_full_group_refuses_and_a_removed_player_stays_out(pool: PgPool) {
     );
     send(&mut ana, remove).await;
     assert_eq!(refusal(&mut caio).await, no(GroupRefusal::Removed));
-    members_are(&mut bia, &[ana.id, bia.id, davi.id]).await;
+    let ids = [ana.id, bia.id, davi.id];
+    members_are(&mut bia, &ids).await;
 
     // Their place is free, but not for them, and they are in no group.
     assert_eq!(
@@ -357,7 +360,8 @@ async fn a_full_group_refuses_and_a_removed_player_stays_out(pool: PgPool) {
         no(GroupRefusal::NoGroup)
     );
     enter(&mut eva, group).await;
-    members_are(&mut ana, &[ana.id, bia.id, davi.id, eva.id]).await;
+    let ids = [ana.id, bia.id, davi.id, eva.id];
+    members_are(&mut ana, &ids).await;
 
     for player in [&mut ana, &mut bia, &mut davi, &mut eva] {
         send(player, ClientMsg::LeaveGroup).await;
@@ -387,9 +391,11 @@ async fn whatever_a_member_starts_instead_leaves_the_group(pool: PgPool) {
     ];
     for msg in instead {
         enter(&mut bia, group).await;
-        members_are(&mut ana, &[ana.id, bia.id]).await;
+        let ids = [ana.id, bia.id];
+        members_are(&mut ana, &ids).await;
         send(&mut bia, msg).await;
-        members_are(&mut ana, &[ana.id]).await;
+        let ids = [ana.id];
+        members_are(&mut ana, &ids).await;
         assert_eq!(
             refused(&mut bia, ClientMsg::LeaveGroup).await,
             no(GroupRefusal::NoGroup)
@@ -402,7 +408,8 @@ async fn whatever_a_member_starts_instead_leaves_the_group(pool: PgPool) {
     send(&mut ana, ClientMsg::UseDoor).await;
     let room = welcomed(&mut ana).await;
     assert_eq!(room.key, RoomKind::Island);
-    members_are(&mut bia, &[bia.id]).await;
+    let ids = [bia.id];
+    members_are(&mut bia, &ids).await;
     // From outside, a group cannot be had.
     assert_eq!(
         refused(&mut ana, ClientMsg::JoinGroup { group }).await,
@@ -475,11 +482,13 @@ async fn an_accepted_invite_leaves_the_group(pool: PgPool) {
 
     let group = open(&mut ana, GOLEM).await;
     enter(&mut bia, group).await;
-    members_are(&mut ana, &[ana.id, bia.id]).await;
+    let ids = [ana.id, bia.id];
+    members_are(&mut ana, &ids).await;
     let invite = call(&mut davi, &mut bia, &handle).await;
     assert_eq!(accept(&mut bia, invite).await, davi.room);
 
-    members_are(&mut ana, &[ana.id]).await;
+    let ids = [ana.id];
+    members_are(&mut ana, &ids).await;
     signs_count(&mut caio, group, &[1, 2, 1]).await;
     assert_eq!(
         refused(&mut bia, ClientMsg::LeaveGroup).await,
@@ -506,10 +515,12 @@ async fn a_duel_takes_its_player_out_of_the_group(pool: PgPool) {
     let (mut ana, mut bia, mut caio) = (ana.player, bia.player, caio.player);
     let group = open(&mut ana, GOLEM).await;
     enter(&mut bia, group).await;
-    members_are(&mut ana, &[ana.id, bia.id]).await;
+    let ids = [ana.id, bia.id];
+    members_are(&mut ana, &ids).await;
 
     world.duels.start(accounts, true).await.expect("a duel");
-    members_are(&mut ana, &[ana.id]).await;
+    let ids = [ana.id];
+    members_are(&mut ana, &ids).await;
     signs_count(&mut caio, group, &[1, 2, 1]).await;
     assert_eq!(
         refused(&mut bia, ClientMsg::LeaveGroup).await,
@@ -567,7 +578,8 @@ async fn a_group_and_the_duel_queue_exclude_each_other(pool: PgPool) {
     assert_eq!(duel_news(&mut caio).await, found);
     send(&mut bia, ClientMsg::JoinGroup { group }).await;
     assert_eq!(duel_news(&mut bia).await, OUT);
-    members_are(&mut ana, &[ana.id, bia.id]).await;
+    let ids = [ana.id, bia.id];
+    members_are(&mut ana, &ids).await;
     assert_eq!(duel_news(&mut caio).await, WAITING);
     assert_eq!((world.duels.queued(), world.duels.players()), (1, 0));
 
@@ -631,7 +643,8 @@ async fn a_changed_look_reaches_the_group(pool: PgPool) {
     assert_eq!(look_of(&mut ana, bia.id).await, LAST);
 
     send(&mut bia, ClientMsg::LeaveGroup).await;
-    members_are(&mut ana, &[ana.id]).await;
+    let ids = [ana.id];
+    members_are(&mut ana, &ids).await;
     enter(&mut bia, group).await;
     assert_eq!(look_of(&mut ana, bia.id).await, LAST);
     drop((ana, bia));
@@ -683,11 +696,13 @@ async fn a_closed_tab_and_a_taken_seat_leave_the_group(pool: PgPool) {
     let group = open(&mut ana, GOLEM).await;
     enter(&mut bia, group).await;
     enter(&mut caio, group).await;
-    members_are(&mut ana, &[ana.id, bia.id, caio.id]).await;
+    let ids = [ana.id, bia.id, caio.id];
+    members_are(&mut ana, &ids).await;
 
     // Book ch. 15 (Drop): dropping the socket closes it with no goodbye.
     drop(bia);
-    members_are(&mut ana, &[ana.id, caio.id]).await;
+    let ids = [ana.id, caio.id];
+    members_are(&mut ana, &ids).await;
 
     // The leader's account opens the game again: its old place goes.
     let mut again = join(world.addr, Some(&ana_cookie), Lang::En).await;
@@ -695,7 +710,8 @@ async fn a_closed_tab_and_a_taken_seat_leave_the_group(pool: PgPool) {
     tokio::time::timeout(FRAME_WAIT, first_ends)
         .await
         .expect("the first connection ends");
-    members_are(&mut caio, &[caio.id]).await;
+    let ids = [caio.id];
+    members_are(&mut caio, &ids).await;
     assert_eq!(
         refused(&mut again, ClientMsg::LeaveGroup).await,
         no(GroupRefusal::NoGroup)
@@ -773,7 +789,8 @@ async fn a_guest_joins_on_a_first_island_only(pool: PgPool) {
     let group = open(&mut guest, GOLEM).await;
     enter(&mut ana, group).await;
     send(&mut guest, ClientMsg::LeaveGroup).await;
-    members_are(&mut ana, &[ana.id]).await;
+    let ids = [ana.id];
+    members_are(&mut ana, &ids).await;
     enter(&mut guest, group).await;
 
     drop((guest, ana));
