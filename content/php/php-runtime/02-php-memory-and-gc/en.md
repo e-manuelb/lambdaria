@@ -138,7 +138,7 @@ echo gc_status()['runs'], ' ', gc_status()['collected'], "\n";
 - The default is `128M`; each running script has its own count.
 - An array keeps all its items at the same time.
 - A generator produces the next item only when asked (the collections island).
-- See the PHP manual, "memory_limit".
+- See the PHP manual, "Description of core php.ini directives", entry `memory_limit`.
 ```
 
 ## overflow.php

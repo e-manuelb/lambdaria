@@ -138,7 +138,7 @@ echo gc_status()['runs'], ' ', gc_status()['collected'], "\n";
 - O padrão é `128M`; cada script em execução tem a sua conta.
 - Um array guarda todos os itens ao mesmo tempo.
 - Um gerador produz o próximo item só quando pedido (ilha das coleções).
-- Veja o manual do PHP, "memory_limit".
+- Veja o manual do PHP, "Description of core php.ini directives", entrada `memory_limit`.
 ```
 
 ## estouro.php
