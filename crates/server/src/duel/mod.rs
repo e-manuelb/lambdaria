@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use lambdaria_shared::content::{Lang, Track};
-use lambdaria_shared::duel::{Draft, Opening, opening};
+use lambdaria_shared::duel::{Draft, MIN_TOPICS, Opening, opening};
 use lambdaria_shared::progress::Progress;
 use lambdaria_shared::protocol::{DuelId, DuelPlayer, Gesture, Pick, ServerMsg};
 use sqlx::PgPool;
@@ -91,6 +91,8 @@ pub enum StartError {
     Database,
     /// The server is shutting down.
     ShuttingDown,
+    /// The invite being accepted stopped being open.
+    Withdrawn,
 }
 
 impl fmt::Display for StartError {
@@ -103,6 +105,7 @@ impl fmt::Display for StartError {
             StartError::NoQuestions => "the questions could not be dealt",
             StartError::Database => "the players could not be read",
             StartError::ShuttingDown => "the server is shutting down",
+            StartError::Withdrawn => "the invite is no longer open",
         })
     }
 }
@@ -416,6 +419,25 @@ async fn read(pool: &PgPool, account: i64) -> Result<Contender, StartError> {
     })
 }
 
+/// Whether the two accounts could duel, as far as the database says: both
+/// have a finished profile and there are topics enough in common. Returns how
+/// the first one looks to an opponent.
+pub(crate) async fn may_duel(
+    pool: &PgPool,
+    catalog: &Catalog,
+    [first, second]: [i64; 2],
+) -> Result<DuelPlayer, StartError> {
+    let (Some(outline), Some(bank)) = (catalog.rules_outline(), catalog.duel_bank()) else {
+        return Err(StartError::NoContent);
+    };
+    let a = read(pool, first).await?;
+    let b = read(pool, second).await?;
+    if topics(outline, bank, a.duelist(), b.duelist()).len() < MIN_TOPICS {
+        return Err(StartError::TooFewTopics);
+    }
+    Ok(a.card)
+}
+
 /// Starts a duel between two accounts and tells their connections. `rated`
 /// is whether it will count for the rating.
 pub(crate) async fn start(
@@ -425,10 +447,23 @@ pub(crate) async fn start(
     accounts: [i64; 2],
     rated: bool,
 ) -> Result<DuelId, StartError> {
-    start_as(rooms, pool, catalog, accounts, rated, None).await
+    start_as(rooms, pool, catalog, accounts, rated, None, || true).await
 }
 
-/// [`start`], under the id the queue offered it with.
+/// [`start`] for an accepted invite, which is never rated. `claim` takes the
+/// invite; `false` means it is no longer open, and no duel starts.
+pub(crate) async fn start_invited(
+    rooms: &Rooms,
+    pool: &PgPool,
+    catalog: &Catalog,
+    accounts: [i64; 2],
+    claim: impl FnOnce() -> bool,
+) -> Result<DuelId, StartError> {
+    start_as(rooms, pool, catalog, accounts, false, None, claim).await
+}
+
+/// [`start`], under the id the queue offered it with. `claim` is asked after
+/// the database was read and right before the duel is registered.
 async fn start_as(
     rooms: &Rooms,
     pool: &PgPool,
@@ -436,6 +471,9 @@ async fn start_as(
     accounts: [i64; 2],
     rated: bool,
     reserved: Option<DuelId>,
+    // Book ch. 13 (closures): `FnOnce` may use up what it captured, so it
+    // can be called only once.
+    claim: impl FnOnce() -> bool,
 ) -> Result<DuelId, StartError> {
     let [first, second] = accounts;
     if first == second {
@@ -472,10 +510,17 @@ async fn start_as(
         }
     };
 
+    // No `.await` from here on: the invite is still open when the duel is
+    // registered.
+    if !claim() {
+        return Err(StartError::Withdrawn);
+    }
     let (entry, inbox) = rooms.duels().open_as(reserved, accounts)?;
     let duel = entry.duel;
     // Nobody waits for an opponent while in a duel.
     rooms.duels().queue().remove_accounts(accounts);
+    // Nor can the invites they sent be accepted any more.
+    rooms.invites().withdraw_duels(&accounts);
     // Told after registering: a connection that joins from here on finds the
     // duel by itself, and an earlier one has its notice.
     let [here_a, here_b] = accounts.map(|account| rooms.notify(account, Notice::Duel));
@@ -494,8 +539,8 @@ async fn start_as(
     Ok(duel)
 }
 
-/// Starts duels and looks at them from outside a connection. Besides the
-/// queue, only the tests start one until the invite (M6 Task 8).
+/// Starts duels and looks at them from outside a connection. The game starts
+/// them from the queue and from an invite; this is how the tests do.
 #[derive(Debug, Clone)]
 pub struct DuelHandle {
     pub(crate) rooms: Arc<Rooms>,
