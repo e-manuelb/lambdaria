@@ -434,8 +434,7 @@
   gap: 10px;
 }
 .ide.ws .ide-f .where > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
 }
 .ide.ws .tg {
   width: auto;

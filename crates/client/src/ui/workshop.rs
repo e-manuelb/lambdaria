@@ -25,6 +25,7 @@ use crate::storage::{self, Browser};
 use crate::ui::build::{find, note};
 use crate::ui::focus::{focus_is_lost, keep_focus};
 use crate::ui::icon::{Glyph, Icon};
+use crate::ui::ide::question::second_click;
 use crate::ui::ide::wide;
 use crate::ui::parts::{
     Button, ButtonKind, Chip, EmptyState, Mark, Panel, ProgressBar, TitleBar, Tone,
@@ -562,7 +563,13 @@ pub(super) fn card_view(ws: Workshop, lang: Lang) -> AnyView {
         t(lang, key)
     };
     view! {
-        <div class="bm-veil" on:click=move |_| close.run(())></div>
+        // The second click of a double click on "Open" lands here, on the card
+        // the first one opened: it must not close it.
+        <div class="bm-veil" on:click=move |ev| {
+            if !second_click(&ev) {
+                close.run(());
+            }
+        }></div>
         <div class="bm-ask" role="dialog" aria-modal="true" aria-labelledby="bm-dl-t"
             tabindex="-1" node_ref=ask>
             <Panel>
@@ -580,7 +587,7 @@ pub(super) fn card_view(ws: Workshop, lang: Lang) -> AnyView {
                     {move || loading.get().then(|| view! {
                         <div class="bm-got">
                             <ProgressBar label=title value=Signal::derive(move || bar(got.get()))
-                                max=bar(RUNTIME_BYTES) />
+                                max=bar(RUNTIME_BYTES) words=Signal::derive(progress) />
                             <p class="bm-small">{progress}</p>
                         </div>
                     })}

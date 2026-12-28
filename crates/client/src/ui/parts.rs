@@ -686,19 +686,21 @@ pub fn Switch(
 }
 
 /// How much of something is done. The browser's own element, which already
-/// gives a screen reader the value and keeps it between 0 and `max`.
+/// gives a screen reader the value and keeps it between 0 and `max`. `words`
+/// is what it reads instead of a percentage, as "3 of 13.5 MB".
 #[component]
 pub fn ProgressBar(
     #[prop(into)] label: Signal<String>,
     #[prop(into)] value: Signal<u32>,
     #[prop(into)] max: Signal<u32>,
+    #[prop(optional, into)] words: MaybeProp<String>,
 ) -> impl IntoView {
     // `max="0"` is not valid (the browser would fill the bar at 1), so an
     // empty list is an empty bar.
     let value = move || if max.get() == 0 { 0 } else { value.get() };
     view! {
         <progress class="ui-progress" max=move || max.get().max(1) value=value
-            aria-label=move || label.get()></progress>
+            aria-label=move || label.get() aria-valuetext=move || words.get()></progress>
     }
 }
 
@@ -1158,6 +1160,17 @@ mod tests {
         };
         assert_eq!(bar(2, 5), ("2".to_string(), "5".to_string()));
         assert_eq!(bar(1, 0), ("0".to_string(), "1".to_string()));
+    }
+
+    #[test]
+    fn progress_is_read_out_in_its_own_words() {
+        let words = "3 of 13.5 MB".to_string();
+        let html =
+            view! { <ProgressBar label=text("Download") value=3_u32 max=13_u32 words=words /> }
+                .to_html();
+        assert!(html.contains(r#"aria-valuetext="3 of 13.5 MB""#), "{html}");
+        let html = view! { <ProgressBar label=text("Done") value=3_u32 max=13_u32 /> }.to_html();
+        assert!(!html.contains("aria-valuetext"), "{html}");
     }
 
     #[test]
