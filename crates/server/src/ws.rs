@@ -44,7 +44,7 @@ use tokio::task::JoinHandle;
 
 use crate::auth::{self, AuthError, look};
 use crate::chat::Stored;
-use crate::circle::CircleLink;
+use crate::circle::{CircleLink, CircleName};
 use crate::content::store::{Catalog, lang_of};
 use crate::direct_link::{self, DirectLink};
 use crate::duel::queue::{self, Accept, Joiner};
@@ -295,9 +295,29 @@ impl Check {
     }
 }
 
-/// A chat message that passed `Chat::judge`, and the room where it was said.
+/// Where a chat line was said: a room, or a lesson circle (M7 Task 6). Both
+/// are checked, stored and counted by the same code.
+// Book ch. 6 (enums) and ch. 10 (one code for several types of thing): the
+// two places differ only in their key and in who relays the line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Spot {
+    Room(RoomName),
+    Circle(CircleName),
+}
+
+impl Spot {
+    /// What `messages.room` holds.
+    fn key(&self) -> String {
+        match self {
+            Spot::Room(room) => chat::room_key(room),
+            Spot::Circle(circle) => circle.key(),
+        }
+    }
+}
+
+/// A chat message that passed `Chat::judge`, and where it was said.
 struct Line {
-    room: RoomName,
+    spot: Spot,
     text: ChatText,
 }
 
@@ -318,7 +338,7 @@ struct Lines {
 /// A message on its way to the database.
 struct Storing {
     /// Where it was said.
-    room: RoomName,
+    spot: Spot,
     /// Gives the text back with what the database made of it; `None` for a
     /// message a sanction keeps out (`chat::store`).
     task: JoinHandle<Result<Option<(Stored, ChatText)>, sqlx::Error>>,
@@ -326,7 +346,7 @@ struct Storing {
 
 /// What became of the message that was being stored.
 struct Answer {
-    room: RoomName,
+    spot: Spot,
     stored: Result<Option<(Stored, ChatText)>, sqlx::Error>,
 }
 
@@ -353,9 +373,9 @@ impl Lines {
 
     /// Starts to store `line`.
     fn store(&mut self, writer: &Writer, line: Line) {
-        let Line { room, text } = line;
+        let Line { spot, text } = line;
         let (pool, account) = (writer.pool.clone(), writer.account);
-        let key = chat::room_key(&room);
+        let key = spot.key();
         // Book ch. 17 (tasks): the task may outlive this connection, so it
         // must own all it uses, which is what `move` does. It ends by itself:
         // `chat::store` has a time limit.
@@ -363,7 +383,16 @@ impl Lines {
             let stored = chat::store(&pool, &key, account, &text).await?;
             Ok(stored.map(|stored| (stored, text)))
         });
-        self.storing = Some(Storing { room, task });
+        self.storing = Some(Storing { spot, task });
+    }
+
+    /// Whether a line for a lesson circle is still on its way.
+    fn has_circle_line(&self) -> bool {
+        // Book ch. 13 (iterators): the one being stored, then the waiting.
+        let storing = self.storing.iter().map(|storing| &storing.spot);
+        storing
+            .chain(self.waiting.iter().map(|line| &line.spot))
+            .any(|spot| matches!(spot, Spot::Circle(_)))
     }
 
     /// Completes once the message being stored has its answer; never while
@@ -372,15 +401,15 @@ impl Lines {
     // as with `Check::next`. The task stays in `self` until it has answered,
     // so no answer is lost.
     async fn next(&mut self) -> Answer {
-        let Some(Storing { room, task }) = &mut self.storing else {
+        let Some(Storing { spot, task }) = &mut self.storing else {
             return std::future::pending().await;
         };
         // The outer error is a task that panicked: nobody knows whether the
         // message is stored, as after any other error.
         let stored = task.await.unwrap_or(Err(sqlx::Error::WorkerCrashed));
-        let room = room.clone();
+        let spot = spot.clone();
         self.storing = None;
-        Answer { room, stored }
+        Answer { spot, stored }
     }
 }
 
@@ -1561,7 +1590,11 @@ async fn handle(
     }
     // Out of the lesson circle, the boss group and the duel queue before
     // anything else waits: a player who is gone must not be offered a duel.
-    session.circle.leave();
+    // The circle is left later if a line for it is still on its way, so it
+    // gets it first.
+    if !session.lines.has_circle_line() {
+        session.circle.leave();
+    }
     session.group.leave();
     session.queue = None;
     // Whoever the server closes is done talking. A player who left is not: a
@@ -1569,6 +1602,7 @@ async fn handle(
     if !session.closing {
         session.finish_lines().await;
     }
+    session.circle.leave();
     // What is left nobody hears. The task of the one being stored goes on
     // alone, within its time limit.
     session.chat.counts.not_sent += session.lines.len() as u64;
@@ -1672,7 +1706,10 @@ impl Session {
             Ok(ClientMsg::Gesture { gesture }) => {
                 (Request::Room(Command::Gesture { id, gesture }), true)
             }
-            Ok(ClientMsg::Say { text }) => return self.on_say(&text).await,
+            Ok(ClientMsg::Say { text }) => {
+                let spot = Spot::Room(self.member.room().clone());
+                return self.on_say(Some(spot), &text).await;
+            }
             // Typing counts as a move for the rate limit, so a client that
             // floods it is dropped and then closed with 1008 like any
             // other flood.
@@ -1833,9 +1870,9 @@ impl Session {
             Ok(ClientMsg::LeaveCircle) => return self.on_leave_circle().await,
             Ok(ClientMsg::AskForHelp) => return self.on_ask_for_help().await,
             Ok(ClientMsg::HelpDone) => return self.on_help_done().await,
-            // Chat in a circle is not served yet (M7 Task 6).
-            Ok(ClientMsg::SayInCircle { .. }) => {
-                return self.reply_error(ErrorCode::BadMessage).await;
+            Ok(ClientMsg::SayInCircle { text }) => {
+                let spot = self.circle.name().map(Spot::Circle);
+                return self.on_say(spot, &text).await;
             }
             // Group messages share the study limit too (ADR 062).
             Ok(ClientMsg::OpenGroup { boss }) => {
@@ -2285,18 +2322,27 @@ impl Session {
         world::may_enter(outline, progress, visitor, place)
     }
 
+    /// Who the player `id` is: in this room, or else in the lesson circle.
+    // `&mut self` for the same reason as `store_question_report`.
+    async fn identify(&mut self, id: PlayerId) -> Option<Who> {
+        match self.member.identify(id).await {
+            Some(who) => Some(who),
+            None => self.circle.identify(id).await,
+        }
+    }
+
     /// A mute, unmute, block or unblock of the player `target` in this
-    /// room (ADR 027). Between two accounts it is stored, and every live
+    /// room or lesson circle (ADR 027). Between two accounts it is stored, and every live
     /// connection of the accounts involved reads its list again (this one
     /// too, through `next_change`). A mute with a guest on either side is
     /// kept in this connection only. After an error this account reads it too,
     /// and the player is shown only what the list says; the other account
     /// hears of the change only once it is known to be stored
     /// (`safety::apply_and_tell`). Anything else is ignored with no answer: a
-    /// block with a guest on either side, an id not in the room, or the
+    /// block with a guest on either side, an id in neither place, or the
     /// player's own account.
     async fn on_hide(&mut self, change: Change, target: PlayerId) {
-        let Some(them) = self.member.identify(target).await else {
+        let Some(them) = self.identify(target).await else {
             return;
         };
         let me = self.member.who;
@@ -2705,9 +2751,9 @@ impl Session {
     /// messages (ADR 027). Answers `Reported` once stored, before the mute
     /// that may come with it, or `ChatRefused`: `Guest` from a guest,
     /// `SlowDown` over the hourly limit, and `Invalid` for anything else (a
-    /// target that is a guest, not in the room, or the reporter's own
-    /// account; a message that is not theirs in this room; details too
-    /// long). The details, the
+    /// target that is a guest, not in the room or the lesson circle, or
+    /// the reporter's own account; a message that is not theirs in either;
+    /// details too long). The details, the
     /// category and the messages are never logged.
     async fn on_report(
         &mut self,
@@ -2724,24 +2770,52 @@ impl Session {
         let Some(details) = clean_details(details) else {
             return self.refuse_report(ChatRefusal::Invalid).await;
         };
-        // Book ch. 6 (`let ... else`): only an account in this room, other
-        // than the reporter's own, can be reported.
-        let Some(Who::Account(reported)) = self.member.identify(target).await else {
+        let in_room = self.member.identify(target).await;
+        let in_circle = self.circle.identify(target).await;
+        // Book ch. 6 (`let ... else`): only an account in this room or
+        // lesson circle, other than the reporter's own, can be reported.
+        let Some(Who::Account(reported)) = in_room.or(in_circle) else {
             return self.refuse_report(ChatRefusal::Invalid).await;
         };
         if reported == reporter {
             return self.refuse_report(ChatRefusal::Invalid).await;
         }
-        let room = chat::room_key(self.member.room());
-        let new = safety::NewReport {
-            reporter,
-            reported,
-            room: &room,
-            msg,
-            category,
-            details: details.as_ref(),
-        };
-        match safety::report(&pool, &new).await {
+        // Where the reported player can have written to this one. A player
+        // may be in both; the message says which. With no message, it is the
+        // one with their newest recent line, or else the room.
+        let room = in_room.map(|_| Spot::Room(self.member.room().clone()));
+        let circle = in_circle.and(self.circle.name()).map(Spot::Circle);
+        let mut spots: Vec<Spot> = room.into_iter().chain(circle).collect();
+        if msg.is_none() && spots.len() > 1 {
+            let keys: Vec<String> = spots.iter().map(Spot::key).collect();
+            match safety::latest_place(&pool, reported, &keys).await {
+                // Book ch. 8 (vectors): the sort is stable and `false` comes
+                // before `true`, so with no recent line the room stays first.
+                Ok(latest) => spots.sort_by_key(|spot| Some(spot.key()) != latest),
+                Err(error) => {
+                    tracing::error!("{error}");
+                    return Next::Continue;
+                }
+            }
+        }
+        let mut outcome = Err(safety::ReportError::ForeignMessage);
+        for spot in spots {
+            let key = spot.key();
+            let new = safety::NewReport {
+                reporter,
+                reported,
+                room: &key,
+                msg,
+                category,
+                details: details.as_ref(),
+            };
+            outcome = safety::report(&pool, &new).await;
+            // Not said there: look in the other place.
+            if !matches!(outcome, Err(safety::ReportError::ForeignMessage)) {
+                break;
+            }
+        }
+        match outcome {
             Ok(()) => {}
             Err(safety::ReportError::OverLimit { retry_after_secs }) => {
                 return self
@@ -2889,25 +2963,28 @@ impl Session {
     /// While the connection lasts, every message gets one answer: it is heard
     /// ([`Self::on_stored`]) or refused. The refusals given here do not wait for the row, so they may
     /// come before the answers to earlier messages.
-    async fn on_say(&mut self, raw: &str) -> Next {
+    async fn on_say(&mut self, spot: Option<Spot>, raw: &str) -> Next {
         let now = tokio::time::Instant::now();
         let text = match self.chat.judge(raw, now) {
             Ok(text) => text,
             Err(reason) => return self.refuse_say(reason).await,
+        };
+        // A line for a lesson circle from a player who is in none.
+        let Some(spot) = spot else {
+            return self.refuse_line(ChatRefusal::NotSent).await;
         };
         if self.lines.waiting.len() >= self.lines.most {
             // The player kept to the limit; it is the database that does not
             // keep up. So it is the same refusal as when it fails.
             return self.refuse_line(ChatRefusal::NotSent).await;
         }
-        let room = self.member.room().clone();
-        self.lines.waiting.push_back(Line { room, text });
+        self.lines.waiting.push_back(Line { spot, text });
         self.store_next().await
     }
 
     /// Starts to store the message whose turn it is, if none is being stored.
     /// What changed while the messages waited is seen here: after a mute, or
-    /// in another room, they are refused, each one, and not stored.
+    /// in another room or circle, they are refused, each one, and not stored.
     async fn store_next(&mut self) -> Next {
         // Book ch. 19 (`while let`): it goes on until a message is being
         // stored or none is left.
@@ -2916,7 +2993,7 @@ impl Session {
         {
             let reason = match (self.chat.access().refusal(), &self.chat.writer) {
                 (Some(reason), _) => reason,
-                (None, Some(writer)) if line.room == *self.member.room() => {
+                (None, Some(writer)) if self.is_at(&line.spot) => {
                     self.lines.store(writer, line);
                     break;
                 }
@@ -2929,24 +3006,36 @@ impl Session {
         Next::Continue
     }
 
-    /// The database answered about a message: the room hears it, or the sender
-    /// is told why not. Then the next one goes.
+    /// Whether the player is still where a line was said.
+    fn is_at(&self, spot: &Spot) -> bool {
+        match spot {
+            Spot::Room(room) => room == self.member.room(),
+            Spot::Circle(circle) => self.circle.name().as_ref() == Some(circle),
+        }
+    }
+
+    /// The database answered about a message: the room or the circle hears
+    /// it, or the sender is told why not. Then the next one goes.
     async fn on_stored(&mut self, answer: Answer) -> Next {
         let next = match answer.stored {
-            Ok(Some((stored, text))) if answer.room == *self.member.room() => {
+            Ok(Some((stored, text))) if self.is_at(&answer.spot) => {
                 self.chat.counts.sent += 1;
-                self.member.send(Command::Say {
-                    id: self.member.id,
-                    msg: stored.id,
-                    // Book ch. 4 (ownership): the text moves into the
-                    // command, with no copy.
-                    text: text.into_string(),
-                    at: stored.at,
-                });
+                // Book ch. 4 (ownership): the text moves into the command,
+                // with no copy.
+                let text = text.into_string();
+                match answer.spot {
+                    Spot::Room(_) => self.member.send(Command::Say {
+                        id: self.member.id,
+                        msg: stored.id,
+                        text,
+                        at: stored.at,
+                    }),
+                    Spot::Circle(_) => self.circle.say(stored.id, text, stored.at),
+                }
                 Next::Continue
             }
-            // The player went through a door or sailed meanwhile, and is not
-            // back. The room where it was said no longer knows them, and to
+            // The player went through a door, sailed or left the circle
+            // meanwhile, and is not back. The room where it was said no longer knows them, and to
             // the new one they said nothing. It is stored although nobody heard it, as may
             // happen after an error too.
             Ok(Some(_)) => self.refuse_line(ChatRefusal::NotSent).await,
@@ -3002,6 +3091,8 @@ impl Session {
                         Some(_) => continue,
                         None => return,
                     },
+                    // As the outbox: the circle drops whoever does not read.
+                    _ = self.circle.next() => continue,
                     answer = self.lines.next() => answer,
                 };
                 // A sanction keeps out the ones behind it too, and there is
@@ -6332,9 +6423,15 @@ mod tests {
     type ByHand = oneshot::Sender<Result<Option<(Stored, ChatText)>, sqlx::Error>>;
 
     fn store_by_hand(session: &mut Session) -> ByHand {
+        let spot = Spot::Room(session.member.room().clone());
+        store_by_hand_at(session, spot)
+    }
+
+    /// [`store_by_hand`], for a line said at `spot`.
+    fn store_by_hand_at(session: &mut Session, spot: Spot) -> ByHand {
         let (answer, answered) = oneshot::channel();
         session.lines.storing = Some(Storing {
-            room: session.member.room().clone(),
+            spot,
             task: tokio::spawn(async { answered.await.unwrap() }),
         });
         answer
@@ -6367,7 +6464,7 @@ mod tests {
     /// Puts a message behind the one being stored.
     fn say_behind(session: &mut Session, text: &str) {
         session.lines.waiting.push_back(Line {
-            room: session.member.room().clone(),
+            spot: Spot::Room(session.member.room().clone()),
             text: ChatText::parse(text).unwrap(),
         });
     }
@@ -6478,6 +6575,111 @@ mod tests {
         assert_eq!(said_so_far(&mut other), ["bye"]);
     }
 
+    /// Puts `link` in the circle of a made-up lesson.
+    fn enter_circle(link: &mut CircleLink, master: &str, id: PlayerId, chapter: u8) {
+        let view = lambdaria_shared::protocol::CircleMember {
+            id,
+            name: "Ana".to_string(),
+            look: crate::guest::look(),
+            chapter: Some(chapter),
+            help: None,
+        };
+        let master = lambdaria_shared::protocol::MasterId::new(master).unwrap();
+        link.join(Lang::Pt, master, view, Who::Guest(id), HashSet::new());
+    }
+
+    /// A line for a lesson circle is for that circle. A player who left it,
+    /// or is in another by the time it is stored, is told it was not sent.
+    #[tokio::test]
+    async fn a_lesson_line_stays_behind_when_its_circle_is_left() {
+        for next in [None, Some("glass-kites")] {
+            let rooms = Arc::new(Rooms::new(Settings::default()));
+            let (socket, mut client) = socket_pair().await;
+            let mut session = session(socket, Arc::clone(&rooms), rooms.join(Lang::Pt));
+            let id = session.member.id;
+            enter_circle(&mut session.circle, "paper-boats", id, 1);
+            let spot = Spot::Circle(session.circle.name().unwrap());
+            let answer = store_by_hand_at(&mut session, spot);
+            match next {
+                Some(master) => enter_circle(&mut session.circle, master, id, 1),
+                None => session.circle.leave(),
+            }
+            answer.send(stored("late")).unwrap();
+            let answer = session.lines.next().await;
+            session.on_stored(answer).await;
+            assert_eq!(session.chat.counts.sent, 0, "{next:?}");
+            assert_eq!(
+                next_answer(&mut client).await,
+                refused(ChatRefusal::NotSent)
+            );
+        }
+    }
+
+    /// While the last lesson line of a player who left is being stored, the
+    /// circle goes on talking to them. It must not take them for too slow,
+    /// or nobody would hear that line.
+    #[tokio::test]
+    async fn a_busy_circle_hears_the_last_line_of_a_player_who_left() {
+        let rooms = Arc::new(Rooms::new(Settings {
+            last_lines: 2 * LIMIT,
+            ..Settings::default()
+        }));
+        let (socket, _client) = socket_pair().await;
+        let mut session = session(socket, Arc::clone(&rooms), rooms.join(Lang::Pt));
+        let id = session.member.id;
+        enter_circle(&mut session.circle, "paper-boats", id, 1);
+        let mut other = CircleLink::new(rooms.circles(), rooms.settings());
+        let other_id = PlayerId(u32::MAX);
+        enter_circle(&mut other, "paper-boats", other_id, 1);
+        let spot = Spot::Circle(session.circle.name().unwrap());
+        let answer = store_by_hand_at(&mut session, spot);
+        let busy = async {
+            let first = other.next().await;
+            assert!(matches!(first, ServerMsg::Circle { .. }), "{first:?}");
+            // Twice what the circle holds for one member.
+            for i in 0..64 {
+                let chapter = if i % 2 == 0 { 2 } else { 1 };
+                enter_circle(&mut other, "paper-boats", other_id, chapter);
+                let msg = other.next().await;
+                assert!(matches!(msg, ServerMsg::CircleMoved { .. }), "{msg:?}");
+            }
+            answer.send(stored("bye")).unwrap();
+        };
+        // Book ch. 17 (`join!`): both run in this one task, in turns.
+        tokio::join!(session.finish_lines(), busy);
+        let heard = tokio::time::timeout(LIMIT, other.next()).await.unwrap();
+        assert!(
+            matches!(&heard, ServerMsg::CircleSaid { text, .. } if text == "bye"),
+            "{heard:?}"
+        );
+    }
+
+    /// The connection stays in its circle after the player left only for a
+    /// lesson line, whether it is being stored or still waits its turn.
+    #[tokio::test]
+    async fn only_a_lesson_line_on_its_way_keeps_the_circle() {
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let room = Spot::Room(rooms.join(Lang::Pt).room().clone());
+        let mut link = CircleLink::new(rooms.circles(), rooms.settings());
+        enter_circle(&mut link, "paper-boats", PlayerId(1), 1);
+        let circle = Spot::Circle(link.name().unwrap());
+        let line = |spot: &Spot| Line {
+            spot: spot.clone(),
+            text: ChatText::parse("hi").unwrap(),
+        };
+        let mut lines = Lines::new(3);
+        lines.storing = Some(Storing {
+            spot: room.clone(),
+            // Book ch. 17 (futures): a task that never ends.
+            task: tokio::spawn(std::future::pending()),
+        });
+        assert!(!lines.has_circle_line());
+        lines.waiting.push_back(line(&room));
+        assert!(!lines.has_circle_line());
+        lines.waiting.push_back(line(&circle));
+        assert!(lines.has_circle_line());
+    }
+
     /// Walks `member` to `to` and waits until they stand there.
     async fn walk(member: &mut Membership, to: TilePos) {
         member.send(Command::MoveTo { id: member.id, to });
@@ -6572,7 +6774,7 @@ mod tests {
         let mut lines = Lines::new(1);
         let rooms = Arc::new(Rooms::new(Settings::default()));
         lines.storing = Some(Storing {
-            room: rooms.join(Lang::Pt).room().clone(),
+            spot: Spot::Room(rooms.join(Lang::Pt).room().clone()),
             task: tokio::spawn(async { panic!("a panic of the test") }),
         });
         let answer = lines.next().await;

@@ -213,7 +213,7 @@ Each takes the next free ADR number at merge time. Task 1 writes both.
 
 **Files:** modify `crates/server/src/{chat,circle,safety,ws}.rs`, `tests/{circle,circle_logs}.rs`.
 
-- [ ] A line is checked and stored exactly like a room line, then the circle relays it. The `room` column holds `lesson:<master>:<lang>:<n>`; it is text, so there is no migration. The hourly purge and the export already cover it.
+- [ ] A line is checked and stored exactly like a room line, then the circle relays it. The `room` column holds `lesson:<master>:<lang>:<n>:<instance>` (`<instance>` is random per opening of the circle, so a reused number shares no lines); it is text, so there is no migration. The hourly purge and the export already cover it.
 - [ ] Chat lines can fill a member's channel: that member leaves the circle as in Task 4, and the client joins again by itself (note under Task 9).
 - [ ] Mute, block and report find the player in the circle when they are not in the room. A report of a circle line copies earlier lines of that circle only.
 - [ ] Tests: guest, new account, filter, the shared rate limit, a muted sender, a report across two plazas with the right 20 lines, a forged line id from another circle, the export and the deletion of an account.
