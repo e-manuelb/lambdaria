@@ -328,6 +328,53 @@ hmac: usr_aa94d3de92 (same token)
 28 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
 ```
 
+```csharp name=Pseudonym.cs
+using System.Security.Cryptography;
+using System.Text;
+
+string[] known = ["bia@example.com",
+    "ana@example.com", "caio@example.com"];
+var vault = "secret-in-vault";
+
+var h = Sha("ana@example.com");
+foreach (var e in known)
+    if (Sha(e) == h)
+        Console.WriteLine($"sha256: re-identified {e}");
+
+var t = Pseudonym("ana@example.com", vault);
+var found = known.FirstOrDefault(
+    e => Pseudonym(e, "guess") == t) ?? "none";
+Console.WriteLine($"hmac without secret: {found}");
+var same = t == Pseudonym("ANA@example.com", vault);
+Console.WriteLine($"hmac: {t}"
+    + (same ? " (same token)" : ""));
+
+static string Sha(string email) => Short(
+    SHA256.HashData(Encoding.UTF8.GetBytes(email)));
+
+// same email, same token; without the secret,
+// you can't get back to the email. Still personal.
+static string Pseudonym(string email, string secret) =>
+    "usr_" + Short(HMACSHA256.HashData(
+        Encoding.UTF8.GetBytes(secret),
+        Encoding.UTF8.GetBytes(email.ToLowerInvariant())));
+
+static string Short(byte[] hash) =>
+    Convert.ToHexStringLower(hash, 0, 5);
+```
+
+```output
+sha256: re-identified ana@example.com
+hmac without secret: none
+hmac: usr_aa94d3de92 (same token)
+```
+
+```notes
+21 = "With a list of emails, anyone recomputes the hash."
+26 = "Still personal data: the controller has the secret."
+14 = "Without the secret, no email on the list matches. ANA@ and ana@ give the same token."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -429,8 +476,8 @@ order 2 stays: R$ 55, anon-42@invalid
 ```
 
 ```notes
-28 = "The deadline comes from the retention policy, not from the dev's taste: 90 days after delivery."
-38 = "A customer inactive for 2 years becomes anon-42@invalid. The order and the amount stay for accounting."
+28 = "The policy sets the deadline: 90 days after delivery."
+38 = "After 2 idle years: anon-42@invalid. The order stays."
 ```
 
 ```python name=retention.py
@@ -672,6 +719,63 @@ order 2 stays: R$ 55, anon-42@invalid
 32 = "A customer inactive for 2 years becomes anon-42@invalid. The order and the amount stay for accounting."
 ```
 
+```csharp name=Retention.cs
+var today = new DateOnly(2026, 11, 12);
+List<Order> orders =
+[
+    new(1, 41, 80, "A Street, 10", "1199-0001",
+        new DateOnly(2026, 11, 1)),
+    new(2, 42, 55, "B Street, 20", "1199-0002",
+        new DateOnly(2024, 3, 9)),
+];
+List<Customer> customers =
+[
+    new(41, "ana@example.com", new DateOnly(2026, 10, 1)),
+    new(42, "bia@example.com", new DateOnly(2024, 3, 9)),
+];
+
+int addresses = 0, accounts = 0;
+for (var i = 0; i < orders.Count; i++)
+{
+    var o = orders[i];
+    if (o.Address is not null
+        && o.Delivery < today.AddDays(-90))
+    {
+        orders[i] = o with { Address = null, Phone = null };
+        addresses++;
+    }
+}
+for (var i = 0; i < customers.Count; i++)
+{
+    var c = customers[i];
+    if (c.LastAccess < today.AddYears(-2))
+    {
+        customers[i] = c with { Email = $"anon-{c.Id}@invalid" };
+        accounts++;
+    }
+}
+
+Console.WriteLine(
+    $"retention: {addresses} address, {accounts} account");
+Console.WriteLine($"order 2 stays: R$ {orders[1].Amount}, "
+    + customers[1].Email);
+
+record Order(int Id, int CustomerId, int Amount,
+    string? Address, string? Phone, DateOnly Delivery);
+
+record Customer(int Id, string Email, DateOnly LastAccess);
+```
+
+```output
+retention: 1 address, 1 account
+order 2 stays: R$ 55, anon-42@invalid
+```
+
+```notes
+20 = "The deadline comes from the retention policy, not from the dev's taste: 90 days after delivery."
+31 = "A customer inactive for 2 years becomes anon-42@invalid. The order and the amount stay for accounting."
+```
+
 ```panel
 kind = "list"
 title = "In Spring Boot"
@@ -679,6 +783,17 @@ items = [
   "`@Scheduled(cron = \"0 0 3 * * *\")` on a method of a `@Component`, and `@EnableScheduling` on a `@Configuration`.",
   "Inside `@Transactional`, the policy's SQL (Structured Query Language): `UPDATE orders SET delivery_address = NULL ...`.",
   "The inventory lives in the database: `COMMENT ON COLUMN customers.email IS 'personal; basis: contract; retention: 2 years'`.",
+]
+```
+
+```panel
+kind = "list"
+track = "csharp"
+title = "In ASP.NET Core"
+items = [
+  "A `BackgroundService`, registered with `AddHostedService`, runs the policy on each tick of a `PeriodicTimer`. It opens a scope per round to get the `DbContext`.",
+  "In EF Core (Entity Framework Core), `ExecuteUpdateAsync` writes the policy as one `UPDATE`, without loading the rows.",
+  "`HasComment(\"personal; basis: contract; retention: 2 years\")` on a column takes the inventory to the database, through the migration.",
 ]
 ```
 
@@ -1082,6 +1197,70 @@ bytes in backup: 41
 44 = "It removes the key, leaving the backup alone. The copies become meaningless bytes."
 ```
 
+```csharp name=KeyErasure.cs
+using System.Security.Cryptography;
+using System.Text;
+
+// one key per data subject; in production, in the KMS,
+// away from the database and the backups
+var keys = new Dictionary<string, byte[]>();
+
+var db = Encrypt("customer-42",
+    "Ana Souza, 123.456.789-09");
+var backup = db with
+{
+    Data = [.. db.Data],
+};
+Console.WriteLine("before, backup: "
+    + Decrypt("customer-42", backup));
+keys.Remove("customer-42");
+Console.WriteLine("after, database: "
+    + Decrypt("customer-42", db));
+Console.WriteLine("after, backup: "
+    + Decrypt("customer-42", backup));
+Console.WriteLine("bytes in backup: "
+    + (backup.Data.Length + backup.Tag.Length));
+
+Encrypted Encrypt(string id, string text)
+{
+    if (!keys.TryGetValue(id, out var key))
+        keys[id] = key = RandomNumberGenerator.GetBytes(32);
+    // fresh nonce for each encryption
+    var nonce = RandomNumberGenerator.GetBytes(12);
+    var plain = Encoding.UTF8.GetBytes(text);
+    var data = new byte[plain.Length];
+    var tag = new byte[16];
+    using var aes = new AesGcm(key, tag.Length);
+    aes.Encrypt(nonce, plain, data, tag);
+    return new(nonce, data, tag);
+}
+
+string Decrypt(string id, Encrypted x)
+{
+    if (!keys.TryGetValue(id, out var key))
+        return "(unreadable: no key)";
+    var plain = new byte[x.Data.Length];
+    using var aes = new AesGcm(key, x.Tag.Length);
+    aes.Decrypt(x.Nonce, x.Data, x.Tag, plain);
+    return Encoding.UTF8.GetString(plain);
+}
+
+record Encrypted(byte[] Nonce, byte[] Data, byte[] Tag);
+```
+
+```output
+before, backup: Ana Souza, 123.456.789-09
+after, database: (unreadable: no key)
+after, backup: (unreadable: no key)
+bytes in backup: 41
+```
+
+```notes
+6 = "The data subject's key stays in the KMS, apart from the database and backups."
+29 = "Fresh nonce for each encryption: AES (Advanced Encryption Standard) with GCM (Galois/Counter Mode) requires it."
+16 = "It removes the key, leaving the backup alone. The copies become meaningless bytes."
+```
+
 # It leaked: the clock and the border
 
 - A leak with risk: notify the authority within 72 h of awareness, weekends included.
@@ -1366,6 +1545,61 @@ exposed data subjects: 3 [cust-12, cust-7, cust-9]
 ```notes
 17 = "When possible: if late, you notify with the reasons for the delay."
 30 = "This count decides whether the risk is high and whether the data subjects are notified too."
+```
+
+```csharp name=Deadline.cs
+using System.Globalization;
+
+var lisbon = TimeZoneInfo.FindSystemTimeZoneById(
+    "Europe/Lisbon");
+var local = new DateTime(2026, 11, 13, 22, 0, 0);
+var awareness = new DateTimeOffset(
+    local, lisbon.GetUtcOffset(local));
+
+var due = TimeZoneInfo.ConvertTime(
+    awareness.AddHours(72), lisbon);
+Console.WriteLine("GDPR 72 h: " + Format(due.DateTime));
+Console.WriteLine("ANPD 3 business days: "
+    + Format(BusinessDays(local, 3)));
+
+// external IP and data subject of each GET in the bucket
+string[] log = ["203.0.113.9 cust-7",
+    "10.0.0.5 cust-7", "203.0.113.9 cust-9",
+    "198.51.100.2 cust-7", "198.51.100.2 cust-12"];
+var subjects = new SortedSet<string>(StringComparer.Ordinal);
+foreach (var entry in log)
+{
+    var p = entry.Split(' ');
+    if (!p[0].StartsWith("10."))
+        subjects.Add(p[1]);
+}
+Console.WriteLine($"exposed data subjects: {subjects.Count} "
+    + $"[{string.Join(", ", subjects)}]");
+
+static DateTime BusinessDays(DateTime t, int n)
+{
+    while (n > 0)
+    {
+        t = t.AddDays(1);
+        if (t.DayOfWeek is not (DayOfWeek.Saturday
+            or DayOfWeek.Sunday)) n--;
+    }
+    return t;
+}
+
+static string Format(DateTime t) => t.ToString(
+    "yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
+```
+
+```output
+GDPR 72 h: 2026-11-16T22:00
+ANPD 3 business days: 2026-11-18T22:00
+exposed data subjects: 3 [cust-12, cust-7, cust-9]
+```
+
+```notes
+10 = "When possible: if late, you notify with the reasons for the delay."
+24 = "This count decides whether the risk is high and whether the data subjects are notified too."
 ```
 
 # Going deeper: what the interviewer digs into
