@@ -29,6 +29,10 @@ name = "ideia.md"
 track = "go"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "CapacidadePsp.java"
 role = "example"
@@ -54,6 +58,11 @@ command = "kotlinc capacidadePsp.kt -include-runtime -d capacidadePsp.jar && jav
 track = "go"
 name = "capacidade_psp.go"
 command = "go run capacidade_psp.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "capacidade_psp.rb"
+command = "ruby capacidade_psp.rb"
 
 [[chapters.files]]
 name = "incidente-blackfriday.log"
@@ -100,6 +109,12 @@ command = "kotlinc chaveNoPsp.kt -include-runtime -d chaveNoPsp.jar && java -jar
 track = "go"
 name = "chave_no_psp.go"
 command = "go run chave_no_psp.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "chave_no_psp.rb"
+command = "ruby chave_no_psp.rb"
+deps = ["concurrent"]
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -151,6 +166,11 @@ track = "go"
 name = "desfecho.go"
 command = "go run desfecho.go"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "desfecho.rb"
+command = "ruby desfecho.rb"
+
 [[chapters.files]]
 name = "incidente-pool.log"
 role = "incident"
@@ -196,6 +216,12 @@ command = "kotlinc recuperacao.kt -include-runtime -d recuperacao.jar && java -j
 track = "go"
 name = "recuperacao.go"
 command = "go run recuperacao.go"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "recuperacao.rb"
+command = "ruby recuperacao.rb"
+deps = ["concurrent"]
 
 [[chapters]]
 index = 5

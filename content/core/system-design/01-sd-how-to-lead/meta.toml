@@ -52,6 +52,11 @@ track = "ruby"
 name = "noves.rb"
 command = "ruby noves.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "noves.cs"
+command = "dotnet run noves.cs"
+
 [[chapters.files]]
 name = "incidente-entrevista.txt"
 role = "incident"
@@ -97,6 +102,11 @@ track = "ruby"
 name = "estimativa.rb"
 command = "ruby estimativa.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "estimativa.cs"
+command = "dotnet run estimativa.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -141,6 +151,11 @@ command = "node gargalo.ts"
 track = "ruby"
 name = "gargalo.rb"
 command = "ruby gargalo.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "gargalo.cs"
+command = "dotnet run gargalo.cs"
 
 [[chapters.files]]
 name = "incidente-black-friday.log"
@@ -207,3 +222,8 @@ command = "node quorum.ts"
 track = "ruby"
 name = "quorum.rb"
 command = "ruby quorum.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "quorum.cs"
+command = "dotnet run quorum.cs"

@@ -298,42 +298,6 @@
   }
 }
 
-/* ===== M3 Task 15, in the look of that time: the panel that the workshop
-   still uses (`.cat`). ===== */
-.cat {
-  position: fixed;
-  z-index: 10;
-  box-sizing: border-box;
-  background: rgba(24, 20, 33, 0.97);
-  border: 2px solid #3a3346;
-  border-radius: 12px;
-  color: #f4efe4;
-  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-}
-.cat * {
-  box-sizing: border-box;
-}
-/* `:where` keeps this reset weaker than any class below. */
-:where(.cat) button {
-  font: inherit;
-  color: inherit;
-  -webkit-tap-highlight-color: transparent;
-}
-.cat button:focus {
-  outline: none;
-}
-.cat button:focus-visible {
-  outline: 3px solid #ffd75e;
-  outline-offset: 2px;
-}
-.cat .btn.small {
-  width: auto;
-  min-height: 44px;
-  font-size: 13px;
-  padding: 0 12px;
-  box-shadow: none;
-}
 .sec-h {
   display: flex;
   align-items: center;
@@ -343,88 +307,8 @@
   color: #cfc8dc;
   letter-spacing: 0.2px;
 }
-/* The panel. */
-.cat {
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(880px, calc(100vw - 48px));
-  height: calc(100vh - 56px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.cat-b {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 14px 16px 20px;
-}
-.cat-b > .banner {
-  margin-bottom: 12px;
-}
-.cat-msg {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 0;
-  padding: 20px 16px;
-  font: 600 14px/1.4 system-ui, sans-serif;
-  color: #cfc8dc;
-}
-.cat-msg p {
-  margin: 0;
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font: 700 11.5px/1 system-ui, sans-serif;
-  padding: 4px 7px;
-  border-radius: 5px;
-  white-space: nowrap;
-}
-.chip svg {
-  width: 13px;
-  height: 13px;
-}
-.chip.locked {
-  background: #3a3346;
-  color: #cfc8dc;
-}
-/* The master's portrait: the character at 1:1 on the light card
-   background of the player card. */
-.pf1 {
-  flex: none;
-  width: 40px;
-  height: 54px;
-  border-radius: 6px;
-  background: #cfc7b8;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  overflow: hidden;
-  border: 2px solid #3a3346;
-}
 .npc {
   display: block;
   flex: none;
   image-rendering: pixelated;
-}
-@media (max-width: 699px) {
-  .cat {
-    inset: 0;
-    transform: none;
-    width: auto;
-    height: auto;
-    border-radius: 0;
-    border-width: 0;
-    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
-      env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-  }
-  .cat-b {
-    padding: 12px 12px 20px;
-  }
 }

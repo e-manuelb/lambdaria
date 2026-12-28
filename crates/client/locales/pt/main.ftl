@@ -670,8 +670,8 @@ build-unlink = Desvincular
 # XP on the own profile and on a player card.
 insignia-stage = Insígnia da etapa { $n }: { $title }
 insignia-portfolio = Insígnia de portfólio de { $track }
-insignia-incident = Insígnia de incidente: { $title }
-insignia-incident-untitled = Insígnia de incidente
+insignia-incident = Insígnia de chamado: { $title }
+insignia-incident-untitled = Insígnia de chamado
 insignia-unearned = { $name } (ainda não ganha)
 profile-build-xp-short = XP de projeto: { $xp }
 profile-build-repo-hidden = O link do repositório está escondido.
