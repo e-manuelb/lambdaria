@@ -105,7 +105,8 @@ impl Groups {
     }
 
     /// Opens a group against `boss` in `arena`, led by `player`, and starts
-    /// its task.
+    /// its task. A group that `player` is about to leave for this one still
+    /// counts to the limit, even if they are alone in it.
     fn open(
         self: &Arc<Self>,
         boss: BossId,

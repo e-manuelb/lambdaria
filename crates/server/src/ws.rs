@@ -3176,10 +3176,10 @@ impl Session {
     /// Starts the spaced review of `master`, ending the chapter or review
     /// going on (if any), refused or not. Accounts only (the plan's open
     /// question 3), and only when the review is due by the server's clock.
+    /// A boss group is left only once the review starts.
     async fn start_review(&mut self, master: &MasterId) -> Result<ServerMsg, StudyRefusal> {
         self.study.current = None;
         self.study.fight = None;
-        self.group.leave();
         let Some(writer) = &self.chat.writer else {
             return Err(StudyRefusal::SignInToPlay);
         };
@@ -3225,6 +3225,7 @@ impl Session {
         )?;
         let started = session.started();
         self.study.current = Some(session);
+        self.group.leave();
         self.study.counts.reviews_started += 1;
         Ok(started)
     }
@@ -3300,6 +3301,7 @@ impl Session {
     }
 
     /// Starts a chapter, ending the one going on (if any), refused or not.
+    /// A boss group is left only once the chapter starts.
     async fn start_chapter(
         &mut self,
         master: &MasterId,
@@ -3307,7 +3309,6 @@ impl Session {
     ) -> Result<ServerMsg, StudyRefusal> {
         self.study.current = None;
         self.study.fight = None;
-        self.group.leave();
         // The `Arc` is cloned so the catalog stays borrowed while the
         // session (part of `self`) changes below.
         let catalog = self
@@ -3342,6 +3343,7 @@ impl Session {
         )?;
         let started = session.started();
         self.study.current = Some(session);
+        self.group.leave();
         self.study.counts.started += 1;
         Ok(started)
     }
@@ -3570,11 +3572,11 @@ impl Session {
     /// ends first: a refused `StartBoss` also ends a running fight. This
     /// is intentional (ADR 033): `StartBoss` means "leave what I am doing
     /// for this boss", so the connection never keeps a half-finished
-    /// fight the client has already left behind.
+    /// fight the client has already left behind. A boss group has other
+    /// players in it, so only a fight that starts leaves it (ADR 062).
     async fn start_boss(&mut self, boss: &BossId) -> Result<Vec<ServerMsg>, BossRefusal> {
         self.study.current = None;
         self.study.fight = None;
-        self.group.leave();
         // No content id is this long: refuse it before reading the
         // catalog or the database, so a huge id costs no work.
         if boss.as_str().len() > boss::MAX_BOSS_ID_LEN {
@@ -3613,6 +3615,7 @@ impl Session {
         // turn; `chain` adds it when it is `Some`.
         let msgs = std::iter::once(started).chain(fight.turn()).collect();
         self.study.fight = Some(fight);
+        self.group.leave();
         self.study.counts.bosses_started += 1;
         Ok(msgs)
     }
