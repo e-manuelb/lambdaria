@@ -44,6 +44,11 @@ track = "kotlin"
 name = "orcamento_rodada.kt"
 command = "kotlinc orcamento_rodada.kt -include-runtime -d orcamento_rodada.jar && java -jar orcamento_rodada.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "OrcamentoRodada.cs"
+command = "dotnet run OrcamentoRodada.cs"
+
 [[chapters.files]]
 name = "incidente-passos.log"
 role = "incident"
@@ -84,6 +89,11 @@ command = "node memoria.ts"
 track = "kotlin"
 name = "memoria.kt"
 command = "kotlinc memoria.kt -include-runtime -d memoria.jar && java -jar memoria.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Memoria.cs"
+command = "dotnet run Memoria.cs"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -132,6 +142,11 @@ track = "kotlin"
 name = "fusao.kt"
 command = "kotlinc fusao.kt -include-runtime -d fusao.jar && java -jar fusao.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Fusao.cs"
+command = "dotnet run Fusao.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -172,6 +187,11 @@ command = "node cache_semantico.ts"
 track = "kotlin"
 name = "cache_semantico.kt"
 command = "kotlinc cache_semantico.kt -include-runtime -d cache_semantico.jar && java -jar cache_semantico.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "CacheSemantico.cs"
+command = "dotnet run CacheSemantico.cs"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -219,6 +239,11 @@ command = "node casos_de_feedback.ts"
 track = "kotlin"
 name = "casos_de_feedback.kt"
 command = "kotlinc casos_de_feedback.kt -include-runtime -d casos_de_feedback.jar && java -jar casos_de_feedback.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "CasosDeFeedback.cs"
+command = "dotnet run CasosDeFeedback.cs"
 
 [[chapters.files]]
 name = "incidente-painel.log"

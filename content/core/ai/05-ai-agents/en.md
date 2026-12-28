@@ -344,6 +344,56 @@ wandering: stopped: step cap
 12 = "The key is tool plus arguments: other arguments make a new call."
 ```
 
+```csharp name=RunBudget.cs
+const int MaxSteps = 5, MaxTokens = 900;
+
+Call[] steady = [new("search", "warranty", 200), new("read", "doc-7", 300)];
+Call[] looping = [.. Enumerable.Repeat(new Call("search", "part", 150), 3)];
+Call[] heavy =
+[
+    new("search", "terms", 300),
+    new("read", "doc-1", 400),
+    new("read", "doc-2", 500),
+];
+Call[] wandering =
+    [.. Enumerable.Range(1, 6).Select(i => new Call("a", $"{i}", 50))];
+
+Console.WriteLine($"steady:    {Run(steady)}");
+Console.WriteLine($"looping:   {Run(looping)}");
+Console.WriteLine($"heavy:     {Run(heavy)}");
+Console.WriteLine($"wandering: {Run(wandering)}");
+
+static string Run(Call[] script)
+{
+    HashSet<(string, string)> seen = [];
+    var spent = 0;
+    foreach (var (step, call) in script.Index())
+    {
+        if (step == MaxSteps) return "stopped: step cap";
+        if (!seen.Add((call.Tool, call.Arg)))
+            return $"stopped at step {step + 1}: repeated call";
+        spent += call.Tokens;
+        if (spent > MaxTokens)
+            return $"stopped at step {step + 1}: "
+                + $"token budget, spent {spent}";
+    }
+    return $"finished, spent {spent}";
+}
+
+record Call(string Tool, string Arg, int Tokens);
+```
+
+```output
+steady:    finished, spent 500
+looping:   stopped at step 2: repeated call
+heavy:     stopped at step 3: token budget, spent 1200
+wandering: stopped: step cap
+```
+
+```notes
+26 = "The key is tool plus arguments: other arguments make a new call."
+```
+
 ## incidente-passos.log
 
 {{quiz:c1-incident-1}}
@@ -600,6 +650,43 @@ ana, post: []
 12 = "The owner filter runs on every read, not only on write."
 ```
 
+```csharp name=Memory.cs
+const int TtlDays = 30;
+List<Note> store = [];
+
+Remember("ana", "prefers invoices by email", day: 10);
+Remember("ana", "prefers short answers", day: 70);
+Remember("bia", "prefers invoices by post", day: 75);
+Print("ana, prefers", Recall("ana", "prefers", today: 80));
+Print("bia, invoices", Recall("bia", "invoices", today: 80));
+Print("ana, post", Recall("ana", "post", today: 80));
+
+void Remember(string owner, string text, int day) =>
+    store.Add(new(owner, text, day));
+
+IEnumerable<string> Recall(string owner, string word, int today) =>
+    store
+        .Where(note => note.Owner == owner
+            && today - note.Day <= TtlDays
+            && note.Text.Contains(word))
+        .Select(note => note.Text);
+
+void Print(string label, IEnumerable<string> found) =>
+    Console.WriteLine($"{label}: [{string.Join(", ", found)}]");
+
+record Note(string Owner, string Text, int Day);
+```
+
+```output
+ana, prefers: [prefers short answers]
+bia, invoices: [prefers invoices by post]
+ana, post: []
+```
+
+```notes
+16 = "The owner filter runs on every read, not only on write."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -846,6 +933,41 @@ kb-05 0.0159
 
 ```notes
 9 = "kb-17 wins by being high in both lists, not by topping one."
+```
+
+```csharp name=Fusion.cs
+using System.Globalization;
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+const int K = 60;
+string[] vector = ["kb-02", "kb-17", "kb-05"];
+string[] keyword = ["kb-17", "kb-31", "kb-02"];
+Console.WriteLine($"vector first:  {vector[0]}");
+Console.WriteLine($"keyword first: {keyword[0]}");
+
+// each list adds 1 / (K + position) to the passages it has
+var fused = new[] { vector, keyword }
+    .SelectMany(list => list.Index())
+    .GroupBy(hit => hit.Item,
+        hit => 1.0 / (K + hit.Index + 1))
+    .Select(group => (Id: group.Key, Score: group.Sum()))
+    .OrderByDescending(entry => entry.Score);
+
+foreach (var (id, score) in fused)
+    Console.WriteLine(string.Create(culture, $"{id} {score:F4}"));
+```
+
+```output
+vector first:  kb-02
+keyword first: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+15 = "kb-17 wins by being high in both lists, not by topping one."
 ```
 
 ## armadilha.java
@@ -1187,6 +1309,57 @@ new prompt version: miss
 29 = "Different intent, similar words: the vectors sit close, as real ones can."
 ```
 
+```csharp name=SemanticCache.cs
+using System.Globalization;
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+List<Entry> cache =
+    [new("acme", 3, [0.90, 0.40, 0.10], "cancel an order")];
+double[] same = [0.88, 0.42, 0.12];  // cancel an order
+double[] other = [0.90, 0.10, 0.40]; // cancel a plan
+
+Console.WriteLine(string.Create(culture,
+    $"similarity same={Cosine(cache[0].Vector, same):F3} "
+    + $"other={Cosine(cache[0].Vector, other):F3}"));
+foreach (var t in (double[])[0.85, 0.95])
+    Console.WriteLine(string.Create(culture, $"threshold {t}: ")
+        + $"same {Lookup("acme", 3, same, t)}, "
+        + $"other {Lookup("acme", 3, other, t)}");
+Console.WriteLine($"another tenant: {Lookup("zeta", 3, same, 0.95)}");
+Console.WriteLine(
+    $"new prompt version: {Lookup("acme", 4, same, 0.95)}");
+
+string Lookup(
+    string tenant, int version, double[] query, double threshold) =>
+    cache.Any(entry => entry.Tenant == tenant
+        && entry.Version == version
+        && Cosine(entry.Vector, query) >= threshold)
+        ? "hit"
+        : "miss";
+
+static double Cosine(double[] a, double[] b)
+{
+    static double Dot(double[] x, double[] y) =>
+        x.Zip(y, (i, j) => i * j).Sum();
+    return Dot(a, b) / Math.Sqrt(Dot(a, a) * Dot(b, b));
+}
+
+record Entry(
+    string Tenant, int Version, double[] Vector, string Answer);
+```
+
+```output
+similarity same=0.999 other=0.908
+threshold 0.85: same hit, other hit
+threshold 0.95: same hit, other miss
+another tenant: miss
+new prompt version: miss
+```
+
+```notes
+7 = "Different intent, similar words: the vectors sit close, as real ones can."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1448,6 +1621,44 @@ eval case from t4: change delivery address
 
 ```notes
 22 = "Normalizing merges one complaint written two ways into one case."
+```
+
+```csharp name=FeedbackCases.cs
+using System.Text.RegularExpressions;
+
+Trace[] traces =
+[
+    new("t1", "Where is my invoice?", false, false, false),
+    new("t2", "How do I export the report?", true, false, false),
+    new("t3", "how do I export the report ?", false, true, false),
+    new("t4", "Change delivery address", false, false, true),
+    new("t5", "Opening hours?", false, false, false),
+];
+
+HashSet<string> seen = [];
+foreach (var trace in traces)
+{
+    var bad = trace.ThumbsDown || trace.ReAsked || trace.Escalated;
+    var key = Regex.Replace(
+        trace.Question.ToLowerInvariant(), "[^a-z0-9]+", " ").Trim();
+    if (bad && seen.Add(key))
+        Console.WriteLine($"eval case from {trace.Id}: {key}");
+}
+Console.WriteLine(
+    $"{seen.Count} new cases from {traces.Length} traces");
+
+record Trace(string Id, string Question,
+    bool ThumbsDown, bool ReAsked, bool Escalated);
+```
+
+```output
+eval case from t2: how do i export the report
+eval case from t4: change delivery address
+2 new cases from 5 traces
+```
+
+```notes
+16 = "Normalizing merges one complaint written two ways into one case."
 ```
 
 ## incidente-painel.log
