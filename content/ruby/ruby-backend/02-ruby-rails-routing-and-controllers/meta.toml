@@ -1,0 +1,113 @@
+id = "ruby-rails-routing-and-controllers"
+order = 2
+techniques = ["ruby-resources-routes", "ruby-strong-parameters", "ruby-rescue-from"]
+topic = "backend"
+
+[npc_look]
+skin = "#c99a6b"
+hair = "#6b6b6b"
+shirt = "#2f5d46"
+pants = "#3a2e28"
+hat = "#2e5c8a"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-rack"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mini.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "rack"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rotas.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails"]
+
+[[chapters.files]]
+name = "incidente-rota.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pedidos.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "rack"]
+
+[[chapters.files]]
+name = "armadilha-cadastro.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-admin.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["ruby-exceptions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "erros.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "rack"]
+
+[[chapters.files]]
+name = "incidente-500.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "arvore.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "nomes.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails"]

@@ -1,0 +1,106 @@
+id = "ruby-active-record"
+order = 3
+techniques = ["ruby-unique-index-behind-validation", "ruby-bind-values-in-sql", "ruby-raise-to-roll-back"]
+topic = "backend"
+
+[npc_look]
+skin = "#c58a5e"
+hair = "#4a2a1a"
+shirt = "#8a3b2e"
+pants = "#2b2a33"
+
+[[chapters]]
+index = 1
+prerequisites = ["ruby-rails-routing-and-controllers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pousada.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "pg"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cadastro.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "pg"]
+
+[[chapters.files]]
+name = "incidente-cadastro.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "busca.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "pg"]
+
+[[chapters.files]]
+name = "armadilha-reservas.rb"
+role = "trap"
+lang = "ruby"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-boas-vindas.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "transferencia.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "pg"]
+
+[[chapters.files]]
+name = "incidente-saldo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "telefone.rb"
+role = "example"
+lang = "ruby"
+deps = ["rails", "pg"]
