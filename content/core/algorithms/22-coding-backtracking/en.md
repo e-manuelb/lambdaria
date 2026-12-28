@@ -204,6 +204,43 @@ n=4: 16 = 2^4
 17 = "Undo: the path goes back to what it was, ready for the next choice."
 ```
 
+```kotlin name=subsets.kt
+fun subsets(nums: IntArray): List<List<Int>> {
+    val out = mutableListOf<List<Int>>()
+    val path = ArrayDeque<Int>()
+
+    fun walk(start: Int) {
+        out.add(path.toList()) // copy
+        for (i in start until nums.size) {
+            path.addLast(nums[i]) // choose
+            walk(i + 1)           // explore
+            path.removeLast()     // undo
+        }
+    }
+
+    walk(0)
+    return out
+}
+
+fun main() {
+    println(subsets(intArrayOf(1, 2, 3)))
+    val n4 = subsets(intArrayOf(1, 2, 3, 4)).size
+    println("n=4: $n4 = 2^4")
+}
+```
+
+```output
+[[], [1], [1, 2], [1, 2, 3], [1, 3], [2], [2, 3], [3]]
+n=4: 16 = 2^4
+```
+
+```notes
+6 = "Copy: `toList()` creates a new list with what the path holds now."
+8 = "Choose: the element enters the path."
+9 = "Explore: i + 1 only looks forward."
+10 = "Undo: the path goes back to what it was, ready for the next choice."
+```
+
 ```panel
 kind = "flow"
 title = "The loop"
@@ -480,6 +517,60 @@ calls: 17 with break, 47 without
 29 = "reuse: i keeps the candidate."
 ```
 
+```kotlin name=combinations.kt
+fun combinationSum(
+    nums: IntArray, target: Int,
+    reuse: Boolean, prune: Boolean = true,
+): Pair<List<List<Int>>, Int> {
+    val a = nums.sortedArray()
+    val out = mutableListOf<List<Int>>()
+    val path = ArrayDeque<Int>()
+    var calls = 0
+
+    fun walk(start: Int, remaining: Int) {
+        calls++
+        if (remaining < 0) return
+        if (remaining == 0) {
+            out.add(path.toList())
+            return
+        }
+        for (i in start until a.size) {
+            if (prune && a[i] > remaining) break
+            if (!reuse && i > start && a[i] == a[i - 1]) continue
+            path.addLast(a[i])
+            walk(if (reuse) i else i + 1, remaining - a[i])
+            path.removeLast()
+        }
+    }
+
+    walk(0, target)
+    return out to calls
+}
+
+fun main() {
+    val b = intArrayOf(2, 3, 6, 7)
+    println(combinationSum(b, 7, reuse = true).first)
+    val c = intArrayOf(10, 1, 2, 7, 6, 1, 5)
+    val (found, withB) = combinationSum(c, 8, reuse = false)
+    println(found)
+    val without = combinationSum(c, 8, reuse = false, prune = false)
+    println("calls: $withB with break, ${without.second} without")
+}
+```
+
+```output
+[[2, 2, 3], [7]]
+[[1, 1, 6], [1, 2, 5], [1, 7], [2, 6]]
+calls: 17 with break, 47 without
+```
+
+```notes
+5 = "`sortedArray` returns a new array: the caller's input stays as it was."
+18 = "Sorted: the rest is even bigger."
+19 = "Only skips an equal one at the same level: i > start."
+21 = "reuse: i keeps the candidate. Without reuse: i + 1, each one enters once."
+```
+
 ```panel
 kind = "text"
 title = "Where the cut shows"
@@ -674,6 +765,51 @@ n=8: 92 solutions, 2057 nodes
 13 = "Each diagonal has a constant row + column or row − column: that number is the bit index."
 15 = "Prune: attacked square, it doesn't even go down."
 19 = "Undo for free: the state goes by value in the parameters."
+```
+
+```kotlin name=queens.kt
+// returns solutions and nodes visited
+fun place(
+    n: Int, row: Int = 0,
+    cols: Int = 0, d1: Int = 0, d2: Int = 0,
+): Pair<Int, Int> {
+    if (row == n) return 1 to 1
+    var total = 0
+    var nodes = 1
+    for (c in 0 until n) {
+        val col = 1 shl c
+        val dg1 = 1 shl (row + c)
+        val dg2 = 1 shl (row - c + n - 1)
+        if (cols and col != 0 || d1 and dg1 != 0 || d2 and dg2 != 0)
+            continue
+        val (found, seen) = place(
+            n, row + 1, cols or col, d1 or dg1, d2 or dg2)
+        total += found
+        nodes += seen
+    }
+    return total to nodes
+}
+
+fun main() {
+    for (n in 4..8) {
+        val (solutions, nodes) = place(n)
+        println("n=$n: $solutions solutions, $nodes nodes")
+    }
+}
+```
+
+```output
+n=4: 2 solutions, 17 nodes
+n=5: 10 solutions, 54 nodes
+n=6: 4 solutions, 153 nodes
+n=7: 40 solutions, 552 nodes
+n=8: 92 solutions, 2057 nodes
+```
+
+```notes
+11 = "Each diagonal has a constant row + column or row − column: that number is the bit index."
+13 = "Prune: attacked square, it doesn't even go down."
+16 = "Nothing to undo: `or` creates a new Int."
 ```
 
 ```panel
@@ -899,6 +1035,49 @@ ABCB=false
 35 = "A string is read-only: each row becomes a `[]byte`, one byte per ASCII letter."
 ```
 
+```kotlin name=wordingrid.kt
+fun exists(grid: Array<CharArray>, word: String): Boolean {
+    fun dfs(r: Int, c: Int, k: Int): Boolean {
+        if (k == word.length) return true
+        if (r !in grid.indices || c !in grid[0].indices) return false
+        if (grid[r][c] != word[k]) return false
+        val letter = grid[r][c]
+        grid[r][c] = '#'
+        val ok = dfs(r + 1, c, k + 1) ||
+            dfs(r - 1, c, k + 1) ||
+            dfs(r, c + 1, k + 1) ||
+            dfs(r, c - 1, k + 1)
+        grid[r][c] = letter
+        return ok
+    }
+
+    return grid.indices.any { r ->
+        grid[r].indices.any { c -> dfs(r, c, 0) }
+    }
+}
+
+fun main() {
+    val grid = arrayOf("ABCE", "SFCS", "ADEE")
+        .map { it.toCharArray() }
+        .toTypedArray()
+    for (w in listOf("ABCCED", "SEE", "ABCB")) {
+        println("$w=${exists(grid, w)}")
+    }
+}
+```
+
+```output
+ABCCED=true
+SEE=true
+ABCB=false
+```
+
+```notes
+7 = "Mark: the square is on the path."
+12 = "Without unmarking, a square used in a failed branch would stay forbidden in the following ones."
+16 = "`any` stops at the first starting point that works."
+```
+
 ```panel
 kind = "table"
 title = "Word Search versus Word Search II"
@@ -1080,6 +1259,42 @@ func main() {
 ```notes
 8 = "Candidates outside: each multiset once."
 19 = "Totals outside: order now counts, so {2, 2, 3} is worth 3."
+```
+
+```kotlin name=counting.kt
+fun candidatesOutside(cand: IntArray, target: Int): Int {
+    val ways = IntArray(target + 1)
+    ways[0] = 1
+    for (x in cand) {
+        for (t in x..target) ways[t] += ways[t - x]
+    }
+    return ways[target]
+}
+
+fun totalsOutside(cand: IntArray, target: Int): Int {
+    val ways = IntArray(target + 1)
+    ways[0] = 1
+    for (t in 1..target) {
+        for (x in cand) if (x <= t) ways[t] += ways[t - x]
+    }
+    return ways[target]
+}
+
+fun main() {
+    val c = intArrayOf(2, 3, 6, 7)
+    println(candidatesOutside(c, 7))
+    println(totalsOutside(c, 7))
+}
+```
+
+```output
+2
+4
+```
+
+```notes
+4 = "Candidates outside: each multiset once."
+13 = "Totals outside: order now counts, so {2, 2, 3} is worth 3."
 ```
 
 ```panel

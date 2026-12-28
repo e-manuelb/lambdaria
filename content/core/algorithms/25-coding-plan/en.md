@@ -280,6 +280,45 @@ reviews on days 3 and 10
 6 = "One review at 3 days and another at 10."
 ```
 
+```kotlin name=plan.kt
+import java.util.Locale
+import kotlin.math.ceil
+
+const val MIN_NEW = 40    // estimate
+const val MIN_REVIEW = 15 // estimate
+
+fun plan(name: String, problems: Int, weeks: Int) {
+    val fresh = ceil(problems / weeks.toDouble())
+        .toInt()               // per week
+    val reviews = fresh * 2    // 3 and 10 days
+    val min = fresh * MIN_NEW + reviews * MIN_REVIEW
+    val line = "%-9s %d new + %d rev = %.1f h/week"
+    println(line.format(Locale.US,
+        name, fresh, reviews, min / 60.0))
+}
+
+fun main() {
+    // weeks of new problems (+1 of review)
+    plan("core", 78, 9)
+    plan("full", 122, 14)
+    plan("light", 78, 14)
+    val day = 0 // solved today
+    println("reviews on days ${day + 3} and ${day + 10}")
+}
+```
+
+```output
+core      9 new + 18 rev = 10.5 h/week
+full      9 new + 18 rev = 10.5 h/week
+light     6 new + 12 rev = 7.0 h/week
+reviews on days 3 and 10
+```
+
+```notes
+8 = "`ceil` rounds up: 78 in 9 weeks gives 9 per week, not 8."
+10 = "One review at 3 days and another at 10."
+```
+
 ## incidente-semana.log
 
 {{quiz:c3-incident-1}}
