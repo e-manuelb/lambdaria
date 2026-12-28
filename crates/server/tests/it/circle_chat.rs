@@ -115,24 +115,38 @@ async fn report(player: &mut Player, id: PlayerId, msg: Option<MessageId>) -> Se
     }
 }
 
-/// `(room, text)` of every stored message, oldest first.
-async fn lines(pool: &PgPool) -> Vec<(String, String)> {
-    sqlx::query_as("SELECT room, text FROM messages ORDER BY id")
-        .fetch_all(pool)
-        .await
-        .unwrap()
+/// A stored key without the random instance of a lesson circle.
+fn place(key: String) -> String {
+    match key.rsplit_once(':') {
+        Some((place, _)) if key.starts_with("lesson:") => place.to_string(),
+        _ => key,
+    }
 }
 
-/// The room of every report, and the ids in its copy, oldest first.
+/// `(place, text)` of every stored message, oldest first.
+async fn lines(pool: &PgPool) -> Vec<(String, String)> {
+    let rows: Vec<(String, String)> = sqlx::query_as("SELECT room, text FROM messages ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    rows.into_iter()
+        .map(|(room, text)| (place(room), text))
+        .collect()
+}
+
+/// The place of every report, and the ids in its copy, oldest first.
 async fn reports(pool: &PgPool) -> Vec<(String, Vec<i64>)> {
-    sqlx::query_as(
+    let rows: Vec<(String, Vec<i64>)> = sqlx::query_as(
         "SELECT r.room, array_agg(c.message_id ORDER BY c.message_id)
          FROM reports r JOIN report_messages c ON c.report_id = r.id
          GROUP BY r.id ORDER BY r.id",
     )
     .fetch_all(pool)
     .await
-    .unwrap()
+    .unwrap();
+    rows.into_iter()
+        .map(|(room, ids)| (place(room), ids))
+        .collect()
 }
 
 #[sqlx::test]
@@ -486,4 +500,108 @@ async fn lesson_lines_are_exported_and_deleted_with_the_account(pool: PgPool) {
     let response = app.oneshot(delete).await.unwrap();
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
     assert_eq!(stored(&pool).await, 0);
+}
+
+/// A circle that closes frees its number. The next circle of the lesson has
+/// that number again, and none of the earlier lines.
+#[sqlx::test]
+async fn a_report_copies_nothing_of_an_earlier_circle(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::En, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::En, 0).await;
+    let (_, caio) = account(&pool, "Caio", Lang::En, 0).await;
+    let (_, duda) = account(&pool, "Duda", Lang::En, 0).await;
+    let addr = server(&pool, apart()).await;
+    let mut a = join(addr, Some(&ana), Lang::En).await;
+    let mut b = join(addr, Some(&bia), Lang::En).await;
+    assert_eq!(enter(&mut a, JVM_MASTER).await, 1);
+    enter(&mut b, JVM_MASTER).await;
+    speak(&mut a, "words of ana").await;
+    speak(&mut b, "words of bia").await;
+    for player in [&mut a, &mut b] {
+        send(player, ClientMsg::LeaveCircle).await;
+        // The refusal shows that the server has seen the player leave.
+        say_lesson(player, "gone").await;
+        while next_line(player).await != refused(ChatRefusal::NotSent) {}
+    }
+
+    let mut c = join(addr, Some(&caio), Lang::En).await;
+    let mut d = join(addr, Some(&duda), Lang::En).await;
+    assert_eq!(enter(&mut c, JVM_MASTER).await, 1);
+    enter(&mut d, JVM_MASTER).await;
+    let line = speak(&mut d, "duda speaks").await;
+    for picked in [None, Some(line)] {
+        assert_eq!(report(&mut c, d.id, picked).await, ServerMsg::Reported);
+    }
+    let key = format!("lesson:{JVM_MASTER}:en:1");
+    let copy = (key, vec![line.0]);
+    assert_eq!(reports(&pool).await, [copy.clone(), copy]);
+}
+
+/// Two accounts in one plaza and one circle, for the reports with no line.
+async fn neighbours(pool: &PgPool) -> (Player, Player) {
+    let (_, ana) = account(pool, "Ana", Lang::En, 0).await;
+    let (_, bia) = account(pool, "Bia", Lang::En, 0).await;
+    let addr = server(pool, study_settings()).await;
+    let mut a = join(addr, Some(&ana), Lang::En).await;
+    let mut b = join(addr, Some(&bia), Lang::En).await;
+    assert_eq!(a.room, b.room);
+    enter(&mut a, JVM_MASTER).await;
+    enter(&mut b, JVM_MASTER).await;
+    (a, b)
+}
+
+/// Says `text` in the plaza and returns the id of the line.
+async fn speak_in_plaza(player: &mut Player, text: &str) -> MessageId {
+    match say_and_read(player, text).await {
+        ServerMsg::Said { msg, .. } => msg,
+        other => panic!("expected {text:?} in the plaza, got {other:?}"),
+    }
+}
+
+#[sqlx::test]
+async fn a_report_with_no_line_follows_a_newer_room_line(pool: PgPool) {
+    let (mut a, mut b) = neighbours(&pool).await;
+    speak(&mut b, "first in the lesson").await;
+    let line = speak_in_plaza(&mut b, "then in the plaza").await;
+    assert_eq!(report(&mut a, b.id, None).await, ServerMsg::Reported);
+    let expected = [("plaza:en:1".to_string(), vec![line.0])];
+    assert_eq!(reports(&pool).await, expected);
+}
+
+#[sqlx::test]
+async fn a_report_with_no_line_follows_a_newer_lesson_line(pool: PgPool) {
+    let (mut a, mut b) = neighbours(&pool).await;
+    speak_in_plaza(&mut b, "first in the plaza").await;
+    let line = speak(&mut b, "then in the lesson").await;
+    assert_eq!(report(&mut a, b.id, None).await, ServerMsg::Reported);
+    let key = format!("lesson:{JVM_MASTER}:en:1");
+    assert_eq!(reports(&pool).await, [(key, vec![line.0])]);
+}
+
+/// Only the reported player's lines say where to look.
+#[sqlx::test]
+async fn a_newer_line_of_someone_else_does_not_move_the_report(pool: PgPool) {
+    let (mut a, mut b) = neighbours(&pool).await;
+    let line = speak(&mut b, "in the lesson").await;
+    speak_in_plaza(&mut a, "someone else, later").await;
+    assert_eq!(report(&mut a, b.id, None).await, ServerMsg::Reported);
+    let key = format!("lesson:{JVM_MASTER}:en:1");
+    assert_eq!(reports(&pool).await, [(key, vec![line.0])]);
+}
+
+/// A line older than a copy reaches back does not say where to look: the
+/// room is the one reported.
+#[sqlx::test]
+async fn an_old_lesson_line_does_not_move_the_report(pool: PgPool) {
+    let (mut a, mut b) = neighbours(&pool).await;
+    let old = speak(&mut b, "long ago").await;
+    sqlx::query("UPDATE messages SET created_at = now() - interval '31 minutes' WHERE id = $1")
+        .bind(old.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let recent = speak_in_plaza(&mut a, "just now").await;
+    assert_eq!(report(&mut a, b.id, None).await, ServerMsg::Reported);
+    let expected = [("plaza:en:1".to_string(), vec![recent.0])];
+    assert_eq!(reports(&pool).await, expected);
 }

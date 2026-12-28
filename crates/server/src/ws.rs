@@ -6196,9 +6196,15 @@ mod tests {
     type ByHand = oneshot::Sender<Result<Option<(Stored, ChatText)>, sqlx::Error>>;
 
     fn store_by_hand(session: &mut Session) -> ByHand {
+        let spot = Spot::Room(session.member.room().clone());
+        store_by_hand_at(session, spot)
+    }
+
+    /// [`store_by_hand`], for a line said at `spot`.
+    fn store_by_hand_at(session: &mut Session, spot: Spot) -> ByHand {
         let (answer, answered) = oneshot::channel();
         session.lines.storing = Some(Storing {
-            spot: Spot::Room(session.member.room().clone()),
+            spot,
             task: tokio::spawn(async { answered.await.unwrap() }),
         });
         answer
@@ -6340,6 +6346,111 @@ mod tests {
         tokio::join!(session.finish_lines(), busy);
         other.identify(other.id).await;
         assert_eq!(said_so_far(&mut other), ["bye"]);
+    }
+
+    /// Puts `link` in the circle of a made-up lesson.
+    fn enter_circle(link: &mut CircleLink, master: &str, id: PlayerId, chapter: u8) {
+        let view = lambdaria_shared::protocol::CircleMember {
+            id,
+            name: "Ana".to_string(),
+            look: crate::guest::look(),
+            chapter: Some(chapter),
+            help: None,
+        };
+        let master = lambdaria_shared::protocol::MasterId::new(master).unwrap();
+        link.join(Lang::Pt, master, view, Who::Guest(id), HashSet::new());
+    }
+
+    /// A line for a lesson circle is for that circle. A player who left it,
+    /// or is in another by the time it is stored, is told it was not sent.
+    #[tokio::test]
+    async fn a_lesson_line_stays_behind_when_its_circle_is_left() {
+        for next in [None, Some("glass-kites")] {
+            let rooms = Arc::new(Rooms::new(Settings::default()));
+            let (socket, mut client) = socket_pair().await;
+            let mut session = session(socket, Arc::clone(&rooms), rooms.join(Lang::Pt));
+            let id = session.member.id;
+            enter_circle(&mut session.circle, "paper-boats", id, 1);
+            let spot = Spot::Circle(session.circle.name().unwrap());
+            let answer = store_by_hand_at(&mut session, spot);
+            match next {
+                Some(master) => enter_circle(&mut session.circle, master, id, 1),
+                None => session.circle.leave(),
+            }
+            answer.send(stored("late")).unwrap();
+            let answer = session.lines.next().await;
+            session.on_stored(answer).await;
+            assert_eq!(session.chat.counts.sent, 0, "{next:?}");
+            assert_eq!(
+                next_answer(&mut client).await,
+                refused(ChatRefusal::NotSent)
+            );
+        }
+    }
+
+    /// While the last lesson line of a player who left is being stored, the
+    /// circle goes on talking to them. It must not take them for too slow,
+    /// or nobody would hear that line.
+    #[tokio::test]
+    async fn a_busy_circle_hears_the_last_line_of_a_player_who_left() {
+        let rooms = Arc::new(Rooms::new(Settings {
+            last_lines: 2 * LIMIT,
+            ..Settings::default()
+        }));
+        let (socket, _client) = socket_pair().await;
+        let mut session = session(socket, Arc::clone(&rooms), rooms.join(Lang::Pt));
+        let id = session.member.id;
+        enter_circle(&mut session.circle, "paper-boats", id, 1);
+        let mut other = CircleLink::new(rooms.circles(), rooms.settings());
+        let other_id = PlayerId(u32::MAX);
+        enter_circle(&mut other, "paper-boats", other_id, 1);
+        let spot = Spot::Circle(session.circle.name().unwrap());
+        let answer = store_by_hand_at(&mut session, spot);
+        let busy = async {
+            let first = other.next().await;
+            assert!(matches!(first, ServerMsg::Circle { .. }), "{first:?}");
+            // Twice what the circle holds for one member.
+            for i in 0..64 {
+                let chapter = if i % 2 == 0 { 2 } else { 1 };
+                enter_circle(&mut other, "paper-boats", other_id, chapter);
+                let msg = other.next().await;
+                assert!(matches!(msg, ServerMsg::CircleMoved { .. }), "{msg:?}");
+            }
+            answer.send(stored("bye")).unwrap();
+        };
+        // Book ch. 17 (`join!`): both run in this one task, in turns.
+        tokio::join!(session.finish_lines(), busy);
+        let heard = tokio::time::timeout(LIMIT, other.next()).await.unwrap();
+        assert!(
+            matches!(&heard, ServerMsg::CircleSaid { text, .. } if text == "bye"),
+            "{heard:?}"
+        );
+    }
+
+    /// The connection stays in its circle after the player left only for a
+    /// lesson line, whether it is being stored or still waits its turn.
+    #[tokio::test]
+    async fn only_a_lesson_line_on_its_way_keeps_the_circle() {
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let room = Spot::Room(rooms.join(Lang::Pt).room().clone());
+        let mut link = CircleLink::new(rooms.circles(), rooms.settings());
+        enter_circle(&mut link, "paper-boats", PlayerId(1), 1);
+        let circle = Spot::Circle(link.name().unwrap());
+        let line = |spot: &Spot| Line {
+            spot: spot.clone(),
+            text: ChatText::parse("hi").unwrap(),
+        };
+        let mut lines = Lines::new(3);
+        lines.storing = Some(Storing {
+            spot: room.clone(),
+            // Book ch. 17 (futures): a task that never ends.
+            task: tokio::spawn(std::future::pending()),
+        });
+        assert!(!lines.has_circle_line());
+        lines.waiting.push_back(line(&room));
+        assert!(!lines.has_circle_line());
+        lines.waiting.push_back(line(&circle));
+        assert!(lines.has_circle_line());
     }
 
     /// Walks `member` to `to` and waits until they stand there.
