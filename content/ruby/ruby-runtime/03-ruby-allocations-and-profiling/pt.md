@@ -250,7 +250,7 @@ nomes = Array.new(1_000) { "barco" }
 segundos = Benchmark.realtime do
   100.times { nomes.map(&:upcase).map { |nome| nome + "!" } }
 end
-puts "100 execucoes: #{segundos.round(3)} s"
+puts "100 execuções: #{segundos.round(3)} s"
 
 Benchmark.ips do |x|
   x.report("duas passadas") do
@@ -267,7 +267,7 @@ end
 
 ```text
 # Uma execução num notebook. A sua será diferente.
-100 execucoes: 0.012 s
+100 execuções: 0.012 s
 ruby 4.0.10 (2026-11-19 revision a704b7cd95) +PRISM [arm64-darwin27]
 Warming up --------------------------------------
        duas passadas   965.000 i/100ms
@@ -322,7 +322,7 @@ bundle exec stackprof perfil.dump --text
 bundle exec stackprof --d3-flamegraph perfil.dump > flame.html
 
 # de fora, num processo em execução
-rbspy record --pid 4321
+sudo rbspy record --pid 4321
 ```
 
 ## incidente-cache.log

@@ -239,7 +239,7 @@ pool of 2: 2
 ```md
 # Restarts without dropped requests
 - On `SIGTERM`, Puma stops accepting work, lets the workers finish their requests and exits. `worker_shutdown_timeout` (30 s by default) bounds the wait.
-- `SIGKILL` cannot be caught: the request in progress is lost. Platforms send it when your shutdown takes longer than their own stop timeout, so that one must be the larger.
+- `SIGKILL` cannot be caught: the request in progress is lost. Platforms have a stop timeout of their own, and send it when your shutdown is still running at the end of it.
 - A worker whose memory keeps growing can be replaced: give it a limit (a container or service manager limit, or a worker-killer gem) and let the master start a new one.
 - A restart hides a leak; it does not fix it.
 - `worker_timeout` replaces a worker that stops checking in.
@@ -321,7 +321,7 @@ worker_timeout 60
 - Memory per worker times workers, plus the master and everything else on the machine, must fit in RAM.
 - More threads are cheap in memory but share one GVL, and with little waiting they raise latency.
 - More workers use the cores and cost memory. More machines cost money and add connections to the database.
-- Rails applies production guidance in its guide, \"Tuning Performance for Deployment\".
+- Rails collects production guidance in its guide, \"Tuning Performance for Deployment\".
 ```
 
 ## production.sh
@@ -331,7 +331,7 @@ worker_timeout 60
 RUBY_YJIT_ENABLE=1 WEB_CONCURRENCY=3 RAILS_MAX_THREADS=3 bundle exec puma
 
 # memory of each process, in KB
-ps -o pid,rss,command | grep puma
+ps -A -o pid,rss,command | grep '[p]uma'
 ```
 
 ## incident-memory.log

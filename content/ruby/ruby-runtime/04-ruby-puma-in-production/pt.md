@@ -105,13 +105,13 @@ workers 3
 preload_app!
 
 before_fork do
-  # fecha as conexoes que o mestre abriu
+  # fecha as conexões que o mestre abriu
   ActiveRecord::Base.connection_handler.clear_all_connections!
 end
 
 before_worker_boot do
-  # cada worker abre a propria
-  $events = EventClient.connect(ENV.fetch("EVENTS_URL"))
+  # cada worker abre a própria
+  $eventos = ClienteDeEventos.connect(ENV.fetch("EVENTOS_URL"))
 end
 ```
 
@@ -126,17 +126,17 @@ arquivo.write("abcdef")
 arquivo.rewind
 
 filho = fork do
-  puts "filho ve a tarifa #{tarifas.fetch("kg")}"
-  puts "filho le #{arquivo.sysread(3)}"
+  puts "filho vê a tarifa #{tarifas.fetch("kg")}"
+  puts "filho lê #{arquivo.sysread(3)}"
 end
 Process.wait(filho)
-puts "pai le #{arquivo.sysread(3)}"
+puts "pai lê #{arquivo.sysread(3)}"
 ```
 
 ```output
-filho ve a tarifa 3
-filho le abc
-pai le def
+filho vê a tarifa 3
+filho lê abc
+pai lê def
 ```
 
 ```notes
@@ -239,7 +239,7 @@ pool de 2: 2
 ```md
 # Reinícios sem perder requisições
 - Ao receber `SIGTERM`, o Puma para de aceitar trabalho, deixa os workers terminarem as requisições e sai. `worker_shutdown_timeout` (30 s por padrão) limita a espera.
-- `SIGKILL` não pode ser capturado: a requisição em andamento se perde. As plataformas o enviam quando a parada passa do tempo limite delas, então esse limite precisa ser o maior.
+- `SIGKILL` não pode ser capturado: a requisição em andamento se perde. As plataformas têm um tempo limite de parada próprio e o enviam quando a sua parada ainda não acabou no fim dele.
 - Um worker cuja memória só cresce pode ser trocado: dê um limite (do contêiner ou do gerenciador de serviços, ou uma gem que mata workers) e o mestre sobe outro.
 - Reiniciar esconde o vazamento; não o conserta.
 - `worker_timeout` troca um worker que para de dar sinal.
@@ -300,7 +300,7 @@ KILL: sem resposta
 # config/puma.rb
 # quanto um worker parando pode levar
 worker_shutdown_timeout 30
-# um worker calado por mais tempo e trocado
+# um worker calado por mais tempo é trocado
 worker_timeout 60
 ```
 
@@ -327,11 +327,11 @@ worker_timeout 60
 ## producao.sh
 
 ```bash
-# YJIT ligado, tres workers de tres threads
+# YJIT ligado, três workers de três threads
 RUBY_YJIT_ENABLE=1 WEB_CONCURRENCY=3 RAILS_MAX_THREADS=3 bundle exec puma
 
-# memoria de cada processo, em KB
-ps -o pid,rss,command | grep puma
+# memória de cada processo, em KB
+ps -A -o pid,rss,command | grep '[p]uma'
 ```
 
 ## incidente-memoria.log

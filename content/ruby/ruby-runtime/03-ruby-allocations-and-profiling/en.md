@@ -322,7 +322,7 @@ bundle exec stackprof profile.dump --text
 bundle exec stackprof --d3-flamegraph profile.dump > flame.html
 
 # from outside, on a running process
-rbspy record --pid 4321
+sudo rbspy record --pid 4321
 ```
 
 ## incident-cache.log
