@@ -459,15 +459,15 @@ void build(const std::string& nome, const std::vector<Passo>& df, const std::str
 }
 
 int main() {
-    std::vector<Passo> tudoJunto{{"FROM cpp-build:1", "base"},
-                                 {"COPY . .", "vcpkg.json src"},
-                                 {"RUN vcpkg install && cmake --build b", ""}};
+    std::vector<Passo> tudo_junto{{"FROM cpp-build:1", "base"},
+                                  {"COPY . .", "vcpkg.json src"},
+                                  {"RUN vcpkg install && cmake --build b", ""}};
     std::vector<Passo> camadas{{"FROM cpp-build:1", "base"},
                                {"COPY vcpkg.json .", "vcpkg.json"},
                                {"RUN vcpkg install", ""},
                                {"COPY CMakeLists.txt src/ .", "src"},
                                {"RUN cmake --build b", ""}};
-    build("COPY . . primeiro", tudoJunto, "src");
+    build("COPY . . primeiro", tudo_junto, "src");
     build("deps primeiro", camadas, "src");
     build("deps primeiro", camadas, "vcpkg.json");
 }

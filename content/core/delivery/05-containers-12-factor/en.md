@@ -459,15 +459,15 @@ void build(const std::string& name, const std::vector<Step>& df, const std::stri
 }
 
 int main() {
-    std::vector<Step> allTogether{{"FROM cpp-build:1", "base"},
-                                  {"COPY . .", "vcpkg.json src"},
-                                  {"RUN vcpkg install && cmake --build b", ""}};
+    std::vector<Step> all_together{{"FROM cpp-build:1", "base"},
+                                   {"COPY . .", "vcpkg.json src"},
+                                   {"RUN vcpkg install && cmake --build b", ""}};
     std::vector<Step> layers{{"FROM cpp-build:1", "base"},
                              {"COPY vcpkg.json .", "vcpkg.json"},
                              {"RUN vcpkg install", ""},
                              {"COPY CMakeLists.txt src/ .", "src"},
                              {"RUN cmake --build b", ""}};
-    build("COPY . . first", allTogether, "src");
+    build("COPY . . first", all_together, "src");
     build("deps first", layers, "src");
     build("deps first", layers, "vcpkg.json");
 }

@@ -813,7 +813,7 @@ PROMOVIDO
 
 struct Janela {
     int peso;
-    long reqS, errS, reqC, errC;
+    long req_s, err_s, req_c, err_c;
 };
 
 const long AMOSTRA_MINIMA = 500;
@@ -823,10 +823,10 @@ const int FALHAS_TOLERADAS = 1;
 double taxa(long err, long req) { return static_cast<double>(err) / req; }
 
 std::string avaliar(const Janela& w) {
-    if (w.reqC < AMOSTRA_MINIMA)
+    if (w.req_c < AMOSTRA_MINIMA)
         return "INCONCLUSIVO";
-    double estavel = taxa(w.errS, w.reqS);
-    double canary = taxa(w.errC, w.reqC);
+    double estavel = taxa(w.err_s, w.req_s);
+    double canary = taxa(w.err_c, w.req_c);
     return canary <= estavel + MARGEM ? "PASSOU" : "FALHOU";
 }
 
@@ -836,7 +836,7 @@ void executar(const std::string& nome, const std::vector<Janela>& janelas) {
     for (const auto& w : janelas) {
         std::string v = avaliar(w);
         std::println("peso {:2}% | estavel {:.2f}% | canary {:.2f}% ({} req) -> {}", w.peso,
-                     100 * taxa(w.errS, w.reqS), 100 * taxa(w.errC, w.reqC), w.reqC, v);
+                     100 * taxa(w.err_s, w.req_s), 100 * taxa(w.err_c, w.req_c), w.req_c, v);
         if (v == "FALHOU" && ++falhas > FALHAS_TOLERADAS) {
             std::println("ROLLBACK: peso 0%");
             return;
@@ -1925,16 +1925,16 @@ diferenças: 1
 #include <print>
 #include <vector>
 
-int freteAntigo(int gramas) { return gramas <= 1000 ? 1500 : 2500; }
+int frete_antigo(int gramas) { return gramas <= 1000 ? 1500 : 2500; }
 
-int freteNovo(int gramas) { return gramas < 1000 ? 1500 : 2500; }
+int frete_novo(int gramas) { return gramas < 1000 ? 1500 : 2500; }
 
 int main() {
     int diferencas = 0;
     std::vector<int> exibidos;
     for (int gramas : {300, 1000, 1800}) {
-        int frete = freteAntigo(gramas);
-        int escuro = freteNovo(gramas); // ninguem ve
+        int frete = frete_antigo(gramas);
+        int escuro = frete_novo(gramas); // ninguem ve
         if (escuro != frete) {
             diferencas++;
             std::println("difere em {} g: antigo {}, novo {}", gramas, frete, escuro);

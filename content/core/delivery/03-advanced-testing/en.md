@@ -978,7 +978,7 @@ Fee fee(int k) {
     };
 }
 
-bool throwsError(const Fee& t) {
+bool throws_error(const Fee& t) {
     try {
         t(0);
         return false;
@@ -1012,7 +1012,7 @@ int main() {
     auto strong = weak;
     strong.push_back({"R$ 100.00", [](const Fee& t) { return t(10'000) == 0; }});
     strong.push_back({"cap", [](const Fee& t) { return t(100'000) == 500; }});
-    strong.push_back({"zero", throwsError});
+    strong.push_back({"zero", throws_error});
     run("weak suite", weak);
     run("strong suite", strong);
 }

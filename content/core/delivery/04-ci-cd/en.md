@@ -813,7 +813,7 @@ PROMOTED
 
 struct Window {
     int weight;
-    long reqS, errS, reqC, errC;
+    long req_s, err_s, req_c, err_c;
 };
 
 const long MIN_SAMPLE = 500;
@@ -823,10 +823,10 @@ const int TOLERATED_FAILURES = 1;
 double rate(long err, long req) { return static_cast<double>(err) / req; }
 
 std::string evaluate(const Window& w) {
-    if (w.reqC < MIN_SAMPLE)
+    if (w.req_c < MIN_SAMPLE)
         return "INCONCLUSIVE";
-    double stable = rate(w.errS, w.reqS);
-    double canary = rate(w.errC, w.reqC);
+    double stable = rate(w.err_s, w.req_s);
+    double canary = rate(w.err_c, w.req_c);
     return canary <= stable + MARGIN ? "PASSED" : "FAILED";
 }
 
@@ -836,7 +836,7 @@ void execute(const std::string& name, const std::vector<Window>& windows) {
     for (const auto& w : windows) {
         std::string v = evaluate(w);
         std::println("weight {:2}% | stable {:.2f}% | canary {:.2f}% ({} req) -> {}", w.weight,
-                     100 * rate(w.errS, w.reqS), 100 * rate(w.errC, w.reqC), w.reqC, v);
+                     100 * rate(w.err_s, w.req_s), 100 * rate(w.err_c, w.req_c), w.req_c, v);
         if (v == "FAILED" && ++failures > TOLERATED_FAILURES) {
             std::println("ROLLBACK: weight 0%");
             return;
@@ -1251,7 +1251,7 @@ struct Step {
     std::string name;
     Columns schema;
     std::vector<std::string> running;
-    std::string rollbackTo;
+    std::string rollback_to;
 };
 
 bool serves(const Step& p, const std::string& v) {
@@ -1265,8 +1265,8 @@ void run(const std::string& name, const std::vector<Step>& steps) {
         for (const auto& v : p.running)
             if (!serves(p, v))
                 breaking.push_back(v);
-        std::println("  {}: breaks {::} | back to {}: {}", p.name, breaking, p.rollbackTo,
-                     serves(p, p.rollbackTo) ? "ok" : "BREAKS");
+        std::println("  {}: breaks {::} | back to {}: {}", p.name, breaking, p.rollback_to,
+                     serves(p, p.rollback_to) ? "ok" : "BREAKS");
     }
 }
 
@@ -1652,7 +1652,7 @@ bool enabled(const std::string& flag, const std::string& cust) {
     return bucket(flag, cust) < p;
 }
 
-int enabledCount(const std::string& flag) {
+int enabled_count(const std::string& flag) {
     int n = 0;
     for (int i = 1; i <= 10'000; i++)
         if (enabled(flag, "customer-" + std::to_string(i)))
@@ -1663,7 +1663,7 @@ int enabledCount(const std::string& flag) {
 int main() {
     std::string f = "pix-installments"; // Pix: Brazil's instant payment system
     pct[f] = 10;
-    std::println("10%: {} of 10000", enabledCount(f));
+    std::println("10%: {} of 10000", enabled_count(f));
     std::vector<bool> before(10'001);
     for (int i = 1; i <= 10'000; i++)
         before[i] = enabled(f, "customer-" + std::to_string(i));
@@ -1672,11 +1672,11 @@ int main() {
     for (int i = 1; i <= 10'000; i++)
         if (before[i] && !enabled(f, "customer-" + std::to_string(i)))
             lost++;
-    std::println("50%: {} of 10000, lost: {}", enabledCount(f), lost);
+    std::println("50%: {} of 10000, lost: {}", enabled_count(f), lost);
     std::string c = "customer-42";
     std::println("{} in bucket {}: {}", c, bucket(f, c), enabled(f, c));
     pct[f] = 0;
-    std::println("kill switch: {}", enabledCount(f));
+    std::println("kill switch: {}", enabled_count(f));
     std::println("flag that doesn't exist: {}", enabled("forgotten-flag", c));
 }
 ```
@@ -1925,16 +1925,16 @@ mismatches: 1
 #include <print>
 #include <vector>
 
-int oldFee(int grams) { return grams <= 1000 ? 1500 : 2500; }
+int old_fee(int grams) { return grams <= 1000 ? 1500 : 2500; }
 
-int newFee(int grams) { return grams < 1000 ? 1500 : 2500; }
+int new_fee(int grams) { return grams < 1000 ? 1500 : 2500; }
 
 int main() {
     int mismatches = 0;
     std::vector<int> shown;
     for (int grams : {300, 1000, 1800}) {
-        int fee = oldFee(grams);
-        int dark = newFee(grams); // never shown
+        int fee = old_fee(grams);
+        int dark = new_fee(grams); // never shown
         if (dark != fee) {
             mismatches++;
             std::println("differs at {} g: old {}, new {}", grams, fee, dark);

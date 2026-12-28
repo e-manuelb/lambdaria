@@ -1560,12 +1560,12 @@ byType=true
 using Value = std::variant<int, double, std::string>;
 using Fields = std::map<std::string, Value>;
 
-std::vector<std::string> broken(const Fields& want, const Fields& got, bool byType) {
+std::vector<std::string> broken(const Fields& want, const Fields& got, bool by_type) {
     std::vector<std::string> out;
     for (const auto& [key, expected] : want) {
         auto it = got.find(key);
         bool ok = it != got.end() &&
-                  (byType ? it->second.index() == expected.index() : it->second == expected);
+                  (by_type ? it->second.index() == expected.index() : it->second == expected);
         if (!ok)
             out.push_back(key);
     }
@@ -1576,19 +1576,19 @@ int main() {
     Fields want{{"price", 12.5}, {"days", 3}};
     Fields dearer{{"price", 19.9}, {"days", 3}, {"carrier", "Sul"}};
     Fields renamed{{"price", 12.5}, {"eta", 3}};
-    for (bool byType : {false, true}) {
-        std::println("byType={}", byType);
-        std::println("  dearer: {::}", broken(want, dearer, byType));
-        std::println("  renamed: {::}", broken(want, renamed, byType));
+    for (bool by_type : {false, true}) {
+        std::println("by_type={}", by_type);
+        std::println("  dearer: {::}", broken(want, dearer, by_type));
+        std::println("  renamed: {::}", broken(want, renamed, by_type));
     }
 }
 ```
 
 ```output
-byType=false
+by_type=false
   dearer: [price]
   renamed: [days]
-byType=true
+by_type=true
   dearer: []
   renamed: [days]
 ```

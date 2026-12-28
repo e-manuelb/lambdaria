@@ -1560,12 +1560,12 @@ porTipo=true
 using Valor = std::variant<int, double, std::string>;
 using Campos = std::map<std::string, Valor>;
 
-std::vector<std::string> quebrou(const Campos& quer, const Campos& veio, bool porTipo) {
+std::vector<std::string> quebrou(const Campos& quer, const Campos& veio, bool por_tipo) {
     std::vector<std::string> fora;
     for (const auto& [chave, esperado] : quer) {
         auto it = veio.find(chave);
         bool ok = it != veio.end() &&
-                  (porTipo ? it->second.index() == esperado.index() : it->second == esperado);
+                  (por_tipo ? it->second.index() == esperado.index() : it->second == esperado);
         if (!ok)
             fora.push_back(chave);
     }
@@ -1574,21 +1574,21 @@ std::vector<std::string> quebrou(const Campos& quer, const Campos& veio, bool po
 
 int main() {
     Campos quer{{"preco", 12.5}, {"dias", 3}};
-    Campos maisCaro{{"preco", 19.9}, {"dias", 3}, {"transportadora", "Sul"}};
+    Campos mais_caro{{"preco", 19.9}, {"dias", 3}, {"transportadora", "Sul"}};
     Campos renomeado{{"preco", 12.5}, {"prazo", 3}};
-    for (bool porTipo : {false, true}) {
-        std::println("porTipo={}", porTipo);
-        std::println("  mais caro: {::}", quebrou(quer, maisCaro, porTipo));
-        std::println("  renomeado: {::}", quebrou(quer, renomeado, porTipo));
+    for (bool por_tipo : {false, true}) {
+        std::println("por_tipo={}", por_tipo);
+        std::println("  mais caro: {::}", quebrou(quer, mais_caro, por_tipo));
+        std::println("  renomeado: {::}", quebrou(quer, renomeado, por_tipo));
     }
 }
 ```
 
 ```output
-porTipo=false
+por_tipo=false
   mais caro: [preco]
   renomeado: [dias]
-porTipo=true
+por_tipo=true
   mais caro: []
   renomeado: [dias]
 ```
