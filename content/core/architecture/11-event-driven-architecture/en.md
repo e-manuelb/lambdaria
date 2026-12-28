@@ -1513,7 +1513,7 @@ FORWARD + remove coupon without default: rejected
 
 ```notes
 9 = "Simplified: the real registry also checks types."
-23 = "Run it in CI (Continuous Integration), with `auto.register.schemas: false` in the application: incompatible breaks the build."
+23 = "Run it in CI (Continuous Integration), with schema auto-registration off in the application: incompatible breaks the build."
 ```
 
 ## incidente-cupom.log
