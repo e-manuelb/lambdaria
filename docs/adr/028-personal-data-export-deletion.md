@@ -167,6 +167,8 @@ Alternatives that lost:
   from `accounts`, and `build_results` cascades from `build_projects`, so
   deleting the account removes both with no new code, and unlinking a
   project removes its results. No code is stored.
+- **Duel rating (2026-12-28, M6 Task 13, ADR 058).** The export gains
+  `duel_rating` (rating, won, drawn, lost), and `duel_ratings` cascades.
 - The code: `crates/server/src/privacy.rs` (`export`, `delete`,
   `PrivacyError`), `crates/server/src/auth/routes.rs` (`export`,
   `delete`), `crates/server/src/rooms.rs` (`close_account`,

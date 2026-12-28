@@ -408,6 +408,86 @@ FULL: 5 linhas
 20 = "A sobra entra uma vez, com NULL no outro lado."
 ```
 
+```php name=join_na_mao.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Cliente
+{
+    public function __construct(
+        public int $id, public string $nome) {}
+}
+
+final readonly class Pedido
+{
+    public function __construct(
+        public int $id, public ?int $clienteId) {}
+}
+
+/** @return list<string> */
+function nestedLoop(string $tipo): array
+{
+    $clientes = [new Cliente(1, "Ana"),
+        new Cliente(2, "Bruno"), new Cliente(3, "Carla")];
+    $pedidos = [new Pedido(10, 1), new Pedido(11, 1),
+        new Pedido(12, 2), new Pedido(13, null)];
+    $saida = [];
+    $casados = [];
+    foreach ($clientes as $c) {
+        $casou = false;
+        foreach ($pedidos as $p) {
+            if ($p->clienteId === $c->id) {
+                $saida[] = "{$c->nome} | {$p->id}";
+                $casados[$p->id] = true;
+                $casou = true;
+            }
+        }
+        if (!$casou && $tipo !== "INNER") {
+            $saida[] = "{$c->nome} | NULL";
+        }
+    }
+    if ($tipo === "FULL") {
+        foreach ($pedidos as $p) {
+            if (!isset($casados[$p->id])) {
+                $saida[] = "NULL | {$p->id}";
+            }
+        }
+    }
+    return $saida;
+}
+
+foreach (["INNER", "LEFT", "FULL"] as $tipo) {
+    $linhas = nestedLoop($tipo);
+    echo $tipo, ": ", count($linhas), " linhas\n";
+    foreach ($linhas as $linha) {
+        echo "  ", $linha, "\n";
+    }
+}
+```
+
+```output
+INNER: 3 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+LEFT: 4 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+FULL: 5 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+  NULL | 13
+```
+
+```notes
+29 = "`===` compara tipo e valor: um cliente nulo não casa com id nenhum, já `null == 0` daria `true`. Em SQL, `o.customer_id = c.id` nunca casa com NULL."
+```
+
 ```panel
 kind = "table"
 title = "Quem aparece"
@@ -723,6 +803,71 @@ WHERE valor > 50:
 ```notes
 16 = "O `ON` filtra antes daqui: sem pedido que case, ainda sai linha."
 23 = "O `pedido` da Carla é nulo: `null == true` é falso."
+```
+
+```php name=join_fichas.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Pedido
+{
+    public function __construct(public int $id,
+        public ?int $cliente, public int $valor) {}
+}
+
+final readonly class Linha
+{
+    public function __construct(
+        public string $nome, public ?Pedido $pedido) {}
+}
+
+/**
+ * @param Closure(Pedido): bool $on
+ * @return list<Linha>
+ */
+function leftJoin(Closure $on): array
+{
+    $clientes = [1 => "Ana", 2 => "Bruno", 3 => "Carla"];
+    $pedidos = [new Pedido(10, 1, 120), new Pedido(11, 1, 35),
+        new Pedido(12, 2, 80), new Pedido(13, null, 42)];
+    $linhas = [];
+    foreach ($clientes as $id => $nome) {
+        $meus = array_filter($pedidos, // null nunca casa
+            fn (Pedido $p) => $p->cliente === $id && $on($p));
+        foreach ($meus ?: [null] as $p) { // sobra: null
+            $linhas[] = new Linha($nome, $p);
+        }
+    }
+    return $linhas;
+}
+
+/** @param array<Linha> $linhas */
+function mostrar(array $linhas): string
+{
+    $partes = array_map(fn (Linha $l) =>
+        "{$l->nome} | " . ($l->pedido->id ?? "NULL"), $linhas);
+    return "[" . implode(", ", $partes) . "]";
+}
+
+$on = leftJoin(fn (Pedido $p) => $p->valor > 50);
+echo "ON valor > 50:\n  ", mostrar($on), "\n";
+// WHERE roda depois, sobre as linhas do join
+$where = array_filter(leftJoin(fn (Pedido $p) => true),
+    fn (Linha $l) => $l->pedido !== null
+        && $l->pedido->valor > 50);
+echo "WHERE valor > 50:\n  ", mostrar($where), "\n";
+```
+
+```output
+ON valor > 50:
+  [Ana | 10, Bruno | 12, Carla | NULL]
+WHERE valor > 50:
+  [Ana | 10, Bruno | 12]
+```
+
+```notes
+49 = "O WHERE roda após o join: Carla sai. Para Carla não há pedido: teste antes de ler `->valor`."
 ```
 
 ## armadilha.sql
@@ -1057,6 +1202,62 @@ Hash join: 21.000 operações, 20.000 pares
 14 = "Com índice no lado de dentro, o nested loop não varre: desce direto. Por isso ganha para 1 cliente."
 ```
 
+```php name=custo_do_join.php
+<?php
+
+declare(strict_types=1);
+
+$clientes = 1_000;
+$pedidos = 20_000;
+$clienteDoPedido = [];
+for ($i = 0; $i < $pedidos; $i++) {
+    $clienteDoPedido[] = 1 + $i % $clientes;
+}
+
+// nested loop sem índice: cada cliente
+// percorre todos os pedidos
+$comparacoes = 0;
+$pares = 0;
+for ($c = 1; $c <= $clientes; $c++) {
+    foreach ($clienteDoPedido as $cliente) {
+        $comparacoes++;
+        if ($cliente === $c) {
+            $pares++;
+        }
+    }
+}
+
+// hash join: constrói com o menor,
+// sonda com o maior
+$hash = [];
+$operacoes = 0;
+$paresHash = 0;
+for ($c = 1; $c <= $clientes; $c++) {
+    $hash[$c] = true;
+    $operacoes++;
+}
+foreach ($clienteDoPedido as $cliente) {
+    $operacoes++;
+    if (isset($hash[$cliente])) {
+        $paresHash++;
+    }
+}
+
+echo "Nested loop: ", number_format($comparacoes, 0, ",", "."),
+    " comparações, ", number_format($pares, 0, ",", "."), " pares\n";
+echo "Hash join: ", number_format($operacoes, 0, ",", "."),
+    " operações, ", number_format($paresHash, 0, ",", "."), " pares\n";
+```
+
+```output
+Nested loop: 20.000.000 comparações, 20.000 pares
+Hash join: 21.000 operações, 20.000 pares
+```
+
+```notes
+36 = "`isset()` numa chave de array é uma busca em hash: uma operação, não importa quantos clientes existam."
+```
+
 ## incidente-fk.log
 
 {{quiz:c4-incident-1}}
@@ -1257,6 +1458,53 @@ Caio  7000   3    3     2
 
 ```notes
 11 = "O `groupBy` mantém a ordem em que cada salário aparece pela primeira vez: a lista já precisa estar ordenada."
+```
+
+```php name=top_n.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Funcionario
+{
+    public function __construct(public int $id,
+        public string $nome, public int $salario) {}
+}
+
+$equipe = [
+    new Funcionario(3, "Caio", 7000),
+    new Funcionario(2, "Bia", 9000),
+    new Funcionario(1, "Ana", 9000),
+];
+// salário desc, depois id: o empate tem ordem fixa
+usort($equipe, fn (Funcionario $a, Funcionario $b) =>
+    [$b->salario, $a->id] <=> [$a->salario, $b->id]);
+
+$rank = 0;
+$dense = 0;
+$anterior = null;
+echo "nome  sal  row rank dense\n";
+foreach ($equipe as $i => $f) {
+    $row = $i + 1;
+    if ($f->salario !== $anterior) {
+        $rank = $row; // pula os empatados
+        $dense++;    // não pula
+        $anterior = $f->salario;
+    }
+    printf("%-4s %5d %3d %4d %5d\n",
+        $f->nome, $f->salario, $row, $rank, $dense);
+}
+```
+
+```output
+nome  sal  row rank dense
+Ana   9000   1    1     1
+Bia   9000   2    1     1
+Caio  7000   3    3     2
+```
+
+```notes
+17 = "O id desempata. Sem ele, os dois 9000 sairiam na ordem em que entraram."
 ```
 
 ```panel

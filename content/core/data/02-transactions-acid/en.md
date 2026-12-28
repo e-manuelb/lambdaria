@@ -460,6 +460,94 @@ autocommit: {ana=70, bia=100} total 170
 22 = "The `COMMIT` returns only after the log is on disk; the data page can wait."
 ```
 
+```php name=wal_atomicity.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class LogEntry
+{
+    public function __construct(public int $tx,
+        public string $type, public string $account = "",
+        public int $value = 0) {}
+}
+
+final class Bank
+{
+    /** @var array<string, int> */
+    public array $disk = ["ana" => 100, "bia" => 100];
+    /** @var array<string, int> */
+    public array $memory = ["ana" => 100, "bia" => 100];
+    /** @var list<LogEntry> */
+    private array $logInMemory = [];
+    /** @var list<LogEntry> */
+    private array $logOnDisk = [];
+
+    public function update(int $tx, string $account, int $v): void
+    {
+        $this->logInMemory[] =
+            new LogEntry($tx, "UPDATE", $account, $v);
+        $this->memory[$account] = $v; // the page comes later
+    }
+
+    public function commit(int $tx): void
+    {
+        $this->logInMemory[] = new LogEntry($tx, "COMMIT");
+        array_push($this->logOnDisk, ...$this->logInMemory);
+        $this->logInMemory = []; // log fsync done
+    }
+
+    public function crashAndRecover(): void
+    {
+        $this->logInMemory = [];
+        $this->memory = $this->disk; // an array is copied
+        $committed = [];
+        foreach ($this->logOnDisk as $r) {
+            if ($r->type === "COMMIT") {
+                $committed[$r->tx] = true;
+            }
+        }
+        foreach ($this->logOnDisk as $r) {
+            if ($r->type === "UPDATE" && isset($committed[$r->tx])) {
+                $this->memory[$r->account] = $r->value;
+            }
+        }
+    }
+}
+
+$first = new Bank();
+$first->update(1, "ana", 70);
+$first->crashAndRecover();
+echo "before COMMIT: ", json_encode($first->memory), "\n";
+
+$second = new Bank();
+$second->update(2, "ana", 70);
+$second->update(2, "bia", 130);
+$second->commit(2);
+echo "disk at crash: ", json_encode($second->disk), "\n";
+$second->crashAndRecover();
+echo "after COMMIT: ", json_encode($second->memory), "\n";
+
+$third = new Bank(); // autocommit
+$third->update(3, "ana", 70);
+$third->commit(3);
+$third->crashAndRecover(); // bia never ran
+echo "autocommit: ", json_encode($third->memory),
+    " total ", array_sum($third->memory), "\n";
+```
+
+```output
+before COMMIT: {"ana":100,"bia":100}
+disk at crash: {"ana":100,"bia":100}
+after COMMIT: {"ana":70,"bia":130}
+autocommit: {"ana":70,"bia":100} total 170
+```
+
+```notes
+33 = "Durability: COMMIT's OK only goes out after this."
+40 = "A PHP array is a value: this makes a copy of the disk, and writing to memory leaves the disk alone."
+```
+
 ## incidente-autocommit.log
 
 {{quiz:c1-incident-1}}
@@ -767,6 +855,65 @@ RR balance: 130 (B repeats the whole transaction)
 ```notes
 9 = "REPEATABLE READ refuses to write over a change the snapshot never saw."
 21 = "B writes a value computed from a stale read: A's deposit disappears."
+```
+
+```php name=two_deposits.php
+<?php
+
+declare(strict_types=1);
+
+final class Account
+{
+    public int $balance = 100;
+    public int $version = 1;
+
+    // REPEATABLE READ: did the row change after
+    // my snapshot? The database aborts with 40001.
+    public function writeRR(int $snapshot, int $value): string
+    {
+        if ($this->version !== $snapshot) {
+            return "ERROR 40001";
+        }
+        $this->balance = $value;
+        $this->version++;
+        return "UPDATE 1";
+    }
+}
+
+$account = new Account(); // READ COMMITTED, read and write
+$a = $account->balance;
+$b = $account->balance; // both read 100
+$account->balance = $a + 30; // A's deposit
+$account->balance = $b + 50; // B writes over it
+echo "RC read and write: ", $account->balance, "\n";
+
+$account = new Account(); // SET balance = balance + x
+$account->balance += 30;
+$account->balance += 50; // reevaluates the new version
+echo "RC balance + x:    ", $account->balance, "\n";
+
+$account = new Account(); // REPEATABLE READ
+$snapshotA = $account->version;
+$snapshotB = $account->version;
+$a = $account->balance;
+$b = $account->balance;
+$resultA = $account->writeRR($snapshotA, $a + 30);
+$resultB = $account->writeRR($snapshotB, $b + 50);
+echo "RR A: ", $resultA, ", B: ", $resultB, "\n";
+echo "RR balance: ", $account->balance,
+    " (B repeats the whole transaction)\n";
+```
+
+```output
+RC read and write: 150
+RC balance + x:    180
+RR A: UPDATE 1, B: ERROR 40001
+RR balance: 130 (B repeats the whole transaction)
+```
+
+```notes
+27 = "B computed from the stale 100: the row lock only made B wait. A's deposit of 30 vanishes without an error."
+32 = "In READ COMMITTED the database reevaluates on the new version. In REPEATABLE READ, this same line would also give 40001."
 ```
 
 ## armadilha.sql
@@ -1268,6 +1415,113 @@ optimistic: B rereads 0, withdrawal denied
 30 = "Same old balance: the first write is lost."
 ```
 
+```php name=withdrawals.php
+<?php
+
+declare(strict_types=1);
+
+final class Account
+{
+    public int $balance = 100;
+    public int $version = 1;
+    private bool $locked = false;
+    /** @var list<Fiber<mixed, mixed, mixed, mixed>> */
+    private array $queue = [];
+
+    // the row lock, which FOR UPDATE takes
+    public function lock(): void
+    {
+        if ($this->locked) {
+            $this->queue[] = Fiber::getCurrent()
+                ?? throw new LogicException("no fiber");
+            Fiber::suspend();
+        }
+        $this->locked = true;
+    }
+
+    public function commit(): void
+    {
+        $this->locked = false;
+        array_shift($this->queue)?->resume();
+    }
+
+    // UPDATE account SET balance = ?, version = version + 1
+    //  WHERE id = 1 AND version = ?
+    public function write(int $value, int $read): int
+    {
+        if ($this->version !== $read) {
+            return 0;
+        }
+        $this->balance = $value;
+        $this->version++;
+        return 1;
+    }
+}
+
+// 1) unprotected: both read, then both write
+$c = new Account();
+$readA = $c->balance;
+$readB = $c->balance;
+if ($readA >= 100) {
+    $c->balance = $readA - 100;
+}
+if ($readB >= 100) {
+    $c->balance = $readB - 100;
+}
+echo "unprotected: balance ", $c->balance, ", R$ 200 left\n";
+
+// 2) pessimistic: SELECT ... FOR UPDATE
+$p = new Account();
+$a = new Fiber(function () use ($p): void {
+    $p->lock();
+    Fiber::suspend(); // B arrives now
+    if ($p->balance >= 100) {
+        $p->balance -= 100;
+    }
+    echo "pessimistic: A withdrew, COMMIT releases the lock\n";
+    $p->commit();
+});
+$b = new Fiber(function () use ($p): void {
+    echo "pessimistic: B waits\n";
+    $p->lock();
+    echo "pessimistic: B reads ", $p->balance, ", withdrawal ",
+        $p->balance >= 100 ? "ok" : "denied", "\n";
+    $p->commit();
+});
+$a->start();
+$b->start();
+$a->resume();
+
+// 3) optimistic: both read version 1
+$o = new Account();
+[$balanceA, $versionA] = [$o->balance, $o->version];
+[$balanceB, $versionB] = [$o->balance, $o->version];
+echo "optimistic: A writes version=", $versionA, " → ",
+    $o->write($balanceA - 100, $versionA), " row\n";
+$rows = $o->write($balanceB - 100, $versionB);
+echo "optimistic: B writes version=", $versionB, " → ",
+    $rows, " rows\n";
+if ($rows === 0) {
+    echo "optimistic: B rereads ", $o->balance, ", withdrawal ",
+        $o->balance >= 100 ? "ok" : "denied", "\n";
+}
+```
+
+```output
+unprotected: balance 0, R$ 200 left
+pessimistic: B waits
+pessimistic: A withdrew, COMMIT releases the lock
+pessimistic: B reads 0, withdrawal denied
+optimistic: A writes version=1 → 1 row
+optimistic: B writes version=1 → 0 rows
+optimistic: B rereads 0, withdrawal denied
+```
+
+```notes
+59 = "A Fiber pauses only where the code says: same interleaving every run."
+83 = "0 rows: the application rereads and decides. Nobody waited."
+```
+
 # @Transactional without surprises
 
 - @Transactional is a proxy: it takes a connection, turns autocommit off, calls the method and does COMMIT or ROLLBACK.
@@ -1473,6 +1727,51 @@ rows = [
 ## armadilha.kt
 
 {{quiz:c4-trap-5}}
+
+# PDO transactions without surprises {track=php}
+
+- After `beginTransaction()`, the transaction belongs to the PDO object, not to the code that opened it: only `commit()` or `rollBack()` ends it.
+- PDO has no nested transaction: a second `beginTransaction()` throws. In Laravel, a `DB::transaction` inside another becomes a savepoint.
+- `DB::transaction` commits when the closure returns and rolls back when it throws; `attempts` runs it again after a deadlock.
+- Short transaction: no HTTP, email or queue inside.
+
+## ideia.md
+
+```md
+# PDO transactions without surprises
+In PDO the transaction is yours to end: there is no annotation and no proxy.
+`beginTransaction()` turns autocommit off; `commit()` keeps what was written and `rollBack()` throws it away.
+Until one of them runs, every statement sent through that object is part of the same transaction.
+A second `beginTransaction()` on the same object throws a PDOException.
+`DB::transaction` in Laravel commits when the closure returns and rolls back when it throws.
+Nested, through `DB::transaction` or `beginTransaction()`, Laravel creates a **SAVEPOINT** instead.
+Its second argument, `attempts`, runs the closure again after a deadlock or a serialization failure.
+The transaction holds its connection and row locks until it ends: keep it short.
+```
+
+```notes
+3 = "With autocommit on, which is the default, each statement is committed by itself."
+8 = "The default is 1: no repetition. The closure may run more than once, so it must not send email."
+```
+
+```panel
+kind = "table"
+title = "Two transactions in a row"
+header = ["Call", "What happens"]
+rows = [
+  ["`beginTransaction()` twice on a PDO", "PDOException"],
+  ["`DB::transaction` inside another", "a savepoint inside it"],
+  ["`DB::transaction($work, attempts: 3)`", "runs again after a deadlock"],
+]
+```
+
+## incidente-cobranca.log
+
+{{quiz:c4-incident-6}}
+
+## armadilha.php
+
+{{quiz:c4-trap-6}}
 
 # Going deeper: what the interviewer digs into
 
@@ -1818,6 +2117,85 @@ email after the commit:
 ```notes
 14 = "A rollback does not call the email back."
 24 = "What runs again is the whole transaction, never only the `COMMIT`."
+```
+
+```php name=retry.php
+<?php
+
+declare(strict_types=1);
+
+// SQLSTATE 40001: the transaction must run again
+final class SerializationFailure extends RuntimeException {}
+
+final class Database
+{
+    public int $commits = 0;
+    public int $emails = 0;
+
+    // the first 2 COMMITs give 40001
+    public function commit(): void
+    {
+        if (++$this->commits <= 2) {
+            throw new SerializationFailure();
+        }
+    }
+}
+
+// the whole transaction: write, notify, commit
+function reserve(Database $db, bool $afterCommit): string
+{
+    // ... insert into reservation ...
+    if (!$afterCommit) {
+        $db->emails++; // already sent
+    }
+    $db->commit();
+    if ($afterCommit) {
+        $db->emails++; // only if committed
+    }
+    return "  attempt {$db->commits}: COMMIT";
+}
+
+/** @param Closure(): string $transaction */
+function runWithRetries(Closure $transaction): string
+{
+    for ($i = 1; ; $i++) {
+        try {
+            return $transaction();
+        } catch (SerializationFailure $e) {
+            echo "  attempt $i: 40001, ROLLBACK\n";
+            if ($i === 3) {
+                throw $e;
+            }
+        }
+    }
+}
+
+foreach ([false, true] as $afterCommit) {
+    $db = new Database();
+    echo $afterCommit
+        ? "email after the commit:\n"
+        : "email inside the transaction:\n";
+    echo runWithRetries(fn () => reserve($db, $afterCommit)), "\n";
+    echo "  emails: {$db->emails}\n";
+}
+```
+
+```output
+email inside the transaction:
+  attempt 1: 40001, ROLLBACK
+  attempt 2: 40001, ROLLBACK
+  attempt 3: COMMIT
+  emails: 3
+email after the commit:
+  attempt 1: 40001, ROLLBACK
+  attempt 2: 40001, ROLLBACK
+  attempt 3: COMMIT
+  emails: 1
+```
+
+```notes
+5 = "With PDO, the SQLSTATE arrives in `$e->errorInfo[0]` of the `PDOException`; MySQL InnoDB also sends `40001` on a deadlock."
+27 = "An e-mail has no ROLLBACK: this one goes out on every attempt."
 ```
 
 ```panel

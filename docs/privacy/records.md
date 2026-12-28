@@ -29,7 +29,7 @@ recipient changes this file in the same PR.
 | Representative (GDPR Art. 27), data protection officer (LGPD Art. 41) | None named. Whether one is needed: to confirm |
 | Purposes | Run the game and its accounts; save progress; room chat; friends and direct messages; safety and moderation; security; backups; answer requests |
 | Categories of people | Players with an account; guests; moderators and owners; people who write to the contact address |
-| Categories of data | GitHub identity; profile; age and terms confirmation; sign-in sessions; learning progress; linked GitHub project; chat, direct messages and reports; friendships and friend requests; sanctions and appeals; IP address (at Cloudflare and in error logs); e-mail address of who writes to us |
+| Categories of data | GitHub identity; profile; age and terms confirmation; sign-in sessions; learning progress; duel rating; linked GitHub project; chat, direct messages and reports; friendships and friend requests; sanctions and appeals; IP address (at Cloudflare and in error logs); e-mail address of who writes to us |
 | Recipients | See [Who else gets data](#who-else-gets-data) |
 | Transfers to other countries | The providers below work outside the player's country. The regions used and the safeguards (GDPR Arts. 44 to 49, LGPD Arts. 33 to 36): to confirm |
 | Erasure time limits | In each entry below |
@@ -287,6 +287,17 @@ Where a table has an account column, each of its rows is personal data.
 - Personal: `account_id`, `master_id`, `step`, `due_at`, `needs_review`, `last_at`
 - Other: none
 - Why: the spaced review schedule (ADR 031)
+- Basis: contract
+- Kept: as the account
+- Who: the server
+- On deletion: cascade
+- Export: all but `account_id`
+
+### `duel_ratings`
+
+- Personal: `account_id`, `rating`, `won`, `drawn`, `lost`
+- Other: none
+- Why: pairing in the duel queue, and the player's own record (ADR 058)
 - Basis: contract
 - Kept: as the account
 - Who: the server

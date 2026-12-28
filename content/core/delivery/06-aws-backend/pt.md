@@ -389,6 +389,56 @@ processa em 45 s, visibilidade 90 s:
 24 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
 ```
 
+```csharp name=Fila.cs
+Cenario(12, 30);
+Cenario(45, 30); // passou do timeout
+Cenario(45, 90); // timeout > pior caso
+
+static void Cenario(int duracao, int vis)
+{
+    Console.WriteLine(
+        $"processa em {duracao} s, visibilidade {vis} s:");
+    var n = Entregas(duracao, vis);
+    Console.WriteLine($"  notas emitidas: {n}");
+}
+
+// SQS: quem recebe deixa a mensagem invisível
+// por "vis" segundos; se não for apagada, ela volta.
+static int Entregas(int duracao, int vis)
+{
+    int n = 0, visivelEm = 0, apagarEm = int.MaxValue;
+    // t == apagarEm quer dizer que o consumidor apagou
+    for (var t = 0; t <= 120 && t != apagarEm; t++)
+    {
+        if (t < visivelEm) continue;
+        n++; // um consumidor recebe
+        visivelEm = t + vis;
+        apagarEm = Math.Min(apagarEm, t + duracao);
+        Console.WriteLine($"  t={t}s entrega {n}");
+    }
+    return n;
+}
+```
+
+```output
+processa em 12 s, visibilidade 30 s:
+  t=0s entrega 1
+  notas emitidas: 1
+processa em 45 s, visibilidade 30 s:
+  t=0s entrega 1
+  t=30s entrega 2
+  notas emitidas: 2
+processa em 45 s, visibilidade 90 s:
+  t=0s entrega 1
+  notas emitidas: 1
+```
+
+```notes
+2 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
+23 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+24 = "No .NET, é o seu código que apaga: `DeleteMessageAsync`."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}

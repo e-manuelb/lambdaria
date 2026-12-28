@@ -50,6 +50,11 @@ track = "kotlin"
 name = "anagramas.kt"
 command = "kotlinc anagramas.kt -include-runtime -d anagramas.jar && java -jar anagramas.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "anagramas.rb"
+command = "ruby anagramas.rb"
+
 [[chapters.files]]
 name = "incidente-contagem.log"
 role = "incident"
@@ -94,6 +99,11 @@ command = "go run soma_k.go"
 track = "kotlin"
 name = "soma_k.kt"
 command = "kotlinc soma_k.kt -include-runtime -d soma_k.jar && java -jar soma_k.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "soma_k.rb"
+command = "ruby soma_k.rb"
 
 [[chapters.files]]
 name = "incidente-conciliacao.log"
@@ -146,6 +156,11 @@ track = "kotlin"
 name = "sem_repetir.kt"
 command = "kotlinc sem_repetir.kt -include-runtime -d sem_repetir.jar && java -jar sem_repetir.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "sem_repetir.rb"
+command = "ruby sem_repetir.rb"
+
 [[chapters]]
 index = 4
 
@@ -184,6 +199,11 @@ command = "go run tres_soma.go"
 track = "kotlin"
 name = "tres_soma.kt"
 command = "kotlinc tres_soma.kt -include-runtime -d tres_soma.jar && java -jar tres_soma.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "tres_soma.rb"
+command = "ruby tres_soma.rb"
 
 [[chapters]]
 index = 5
@@ -224,3 +244,8 @@ command = "go run variacoes.go"
 track = "kotlin"
 name = "variacoes.kt"
 command = "kotlinc variacoes.kt -include-runtime -d variacoes.jar && java -jar variacoes.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "variacoes.rb"
+command = "ruby variacoes.rb"

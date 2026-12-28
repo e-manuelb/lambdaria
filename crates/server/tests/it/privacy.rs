@@ -246,6 +246,18 @@ async fn world(pool: &PgPool) -> World {
         .await
         .unwrap();
     }
+    // The duel ratings of Ana and Bia (migration 0026).
+    for (account, rating) in [(ana, 1216), (bia, 1184)] {
+        sqlx::query(
+            "INSERT INTO duel_ratings (account_id, rating, won, drawn, lost)
+             VALUES ($1, $2, 3, 2, 1)",
+        )
+        .bind(account)
+        .bind(rating)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
     // Ana's build project (migration 0016).
     build_rows(pool, ana).await;
     // Moderation (migration 0017): Ana is a moderator, was once muted by
@@ -392,6 +404,10 @@ async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
             "direct_messages",
             "SELECT count(*) FROM direct_messages WHERE sender_id = $1 OR recipient_id = $1",
         ),
+        (
+            "duel_ratings",
+            "SELECT count(*) FROM duel_ratings WHERE account_id = $1",
+        ),
     ] {
         found.push((table, count(pool, sql, id).await));
     }
@@ -483,6 +499,13 @@ async fn export_contains_every_table(pool: PgPool) {
     assert_eq!(export["boss_victories"].as_array().unwrap().len(), 1);
     assert_eq!(export["reviews"].as_array().unwrap().len(), 1);
     assert_eq!(export["reviews"][0]["master_id"], "dns");
+
+    // Its own duel rating, with the counts and nothing else (ADR 058).
+    let duel = &export["duel_rating"];
+    assert_eq!(
+        *duel,
+        serde_json::json!({"rating": 1216, "won": 3, "drawn": 2, "lost": 1})
+    );
 
     // The direct messages it sent, never those it received (ADR 059).
     let sent = export["direct_messages_sent"].as_array().unwrap();

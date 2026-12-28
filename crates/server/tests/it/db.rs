@@ -71,6 +71,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
         "account_deletions",
         "direct_messages",
         "question_reports",
+        "duel_ratings",
         "_sqlx_migrations",
     ] {
         assert!(
@@ -82,7 +83,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
         applied(&pool).await,
         vec![
             1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
-            27
+            26, 27
         ]
     );
 }
@@ -96,7 +97,7 @@ async fn migrations_are_idempotent(pool: PgPool) {
         applied(&pool).await,
         vec![
             1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
-            27
+            26, 27
         ]
     );
 }
@@ -118,7 +119,7 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
         applied(&pool).await,
         vec![
             1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
-            27, 9999
+            26, 27, 9999
         ]
     );
 
@@ -215,7 +216,7 @@ async fn backfill_gives_each_old_account_one_github_identity(pool: PgPool) {
         applied(&pool).await,
         vec![
             1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
-            27
+            26, 27
         ]
     );
 
