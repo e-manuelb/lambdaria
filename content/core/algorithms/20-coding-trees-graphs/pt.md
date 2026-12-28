@@ -948,10 +948,10 @@ ao desenfileirar: dist 58, add 1741
 ```ruby name=grade.rb
 DIRECOES = [[1, 0], [-1, 0], [0, 1], [0, -1]].freeze
 
-def vizinhos(grid, lin, col)
+def vizinhos(grade, lin, col)
   casas = DIRECOES.map { |baixo, direita| [lin + baixo, col + direita] }
   casas.select do |y, x|
-    y.between?(0, grid.size - 1) && x.between?(0, grid[0].size - 1) && grid[y][x] != "#"
+    y.between?(0, grade.size - 1) && x.between?(0, grade[0].size - 1) && grade[y][x] != "#"
   end
 end
 
@@ -961,16 +961,16 @@ def entram(casas, vistos, cedo)
   casas.reject { vistos.include?(it) }
 end
 
-def meta(grid) = [grid.size - 1, grid[0].size - 1]
+def meta(grade) = [grade.size - 1, grade[0].size - 1]
 
-def passos(grid, cedo)
+def passos(grade, cedo)
   vistos = Set.new(cedo ? [[0, 0]] : [])
   fila = [[0, 0, 0]] # sem shift: o each visita o que entra depois
   fila.each do |lin, col, dist|
     next unless cedo || vistos.add?([lin, col])
-    return [dist, fila.size] if [lin, col] == meta(grid)
+    return [dist, fila.size] if [lin, col] == meta(grade)
 
-    novas = entram(vizinhos(grid, lin, col), vistos, cedo)
+    novas = entram(vizinhos(grade, lin, col), vistos, cedo)
     fila.concat(novas.map { [*it, dist + 1] })
   end
   [-1, fila.size]
@@ -1761,7 +1761,7 @@ com ciclo: [0, 3], 2 de 4
 
 ```notes
 6 = "Aresta antes → kata: o que é preciso vem primeiro. Trocar os dois inverte a ordem toda."
-21 = "Menos que total elementos: sobrou um ciclo."
+21 = "Menos elementos que o total: sobrou um ciclo."
 ```
 
 ## incidente-ciclo.log
