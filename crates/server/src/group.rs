@@ -239,9 +239,9 @@ struct Lobby {
 }
 
 /// The group's task: it ends when the last member leaves.
-// Book ch. 17 (async): like a room, it waits only for its inbox. What comes
-// after its end is never answered: `commands` is dropped with it, and with it
-// the `reply` of a join that came too late.
+// Book ch. 17 (async): like a room, it waits only for its inbox. A join that
+// comes after its end is refused: the inbox is closed and emptied, which drops
+// the join's `reply`.
 async fn run(mut lobby: Lobby, mut commands: mpsc::UnboundedReceiver<Command>) {
     lobby.tell();
     while !lobby.members.is_empty() {
