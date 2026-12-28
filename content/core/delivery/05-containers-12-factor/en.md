@@ -494,7 +494,7 @@ deps first, changed vcpkg.json: 4 of 5
 
 ```notes
 16 = "Lose the cache once and you lose it for everything above, even layers with identical content."
-31 = "RUN doesn't look at files: only at the command text and the layer below."
+31 = "RUN doesn't look at the files: only at its command text, the ARG/ENV in scope and the layer below."
 ```
 
 ## Dockerfile

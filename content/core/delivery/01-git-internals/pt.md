@@ -872,7 +872,7 @@ timeout=CONFLITO
 ```
 
 ```notes
-14 = "Sem a base, não dá para saber quem mudou: só a comparação com ela separa \"só nós\" de \"só eles\"."
+14 = "Sem a base, não dá para saber quem mudou: só a comparação com ela separa \"so nos\" de \"so eles\"."
 ```
 
 ```panel

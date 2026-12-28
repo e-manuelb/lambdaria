@@ -494,7 +494,7 @@ deps primeiro, mudou vcpkg.json: 4 de 5
 
 ```notes
 16 = "Perdeu o cache uma vez, perdeu para todas as de cima, mesmo as de conteúdo igual."
-31 = "RUN não olha arquivos: só o texto do comando e a camada de baixo."
+31 = "O RUN não olha arquivos: só o texto do próprio comando, os ARG/ENV em escopo e a camada de baixo."
 ```
 
 ## Dockerfile
