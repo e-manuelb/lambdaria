@@ -381,6 +381,63 @@ build parou: sem rótulo em app -> api
 18 = "A linha Mermaid é gerada a partir do modelo, nunca digitada à mão."
 ```
 
+```kotlin name=diagrama_como_codigo.kt
+data class Elemento(val id: String, val nome: String, val tipo: String)
+data class Ligacao(val de: String, val para: String, val rotulo: String)
+
+// um modelo, desenhado como texto Mermaid; uma ligação ruim para o build
+fun desenhar(elementos: List<Elemento>, ligacoes: List<Ligacao>): String {
+    val ids = elementos.map { it.id }.toSet()
+    return buildString {
+        appendLine("flowchart LR")
+        for ((id, nome, tipo) in elementos) {
+            appendLine("""  $id["$nome ($tipo)"]""")
+        }
+        for ((de, para, rotulo) in ligacoes) {
+            check(de in ids && para in ids) {
+                "elemento desconhecido em $de -> $para"
+            }
+            check(rotulo.isNotBlank()) { "sem rótulo em $de -> $para" }
+            appendLine("  $de -->|$rotulo| $para")
+        }
+    }
+}
+
+fun main() {
+    val elementos = listOf(
+        Elemento("app", "App do leitor", "app web"),
+        Elemento("api", "API de empréstimos", "serviço"),
+        Elemento("bd", "Banco de empréstimos", "banco de dados"),
+    )
+    val boas = listOf(
+        Ligacao("app", "api", "pede empréstimos, HTTPS"),
+        Ligacao("api", "bd", "lê e grava empréstimos, SQL"),
+    )
+    print(desenhar(elementos, boas))
+    try {
+        desenhar(elementos, listOf(Ligacao("app", "api", " ")))
+    } catch (e: IllegalStateException) {
+        println("build parou: ${e.message}")
+    }
+}
+```
+
+```output
+flowchart LR
+  app["App do leitor (app web)"]
+  api["API de empréstimos (serviço)"]
+  bd["Banco de empréstimos (banco de dados)"]
+  app -->|pede empréstimos, HTTPS| api
+  api -->|lê e grava empréstimos, SQL| bd
+build parou: sem rótulo em app -> api
+```
+
+```notes
+13 = "Uma ligação para um elemento que não está no modelo para o build."
+16 = "Uma ligação sem rótulo também."
+17 = "A linha Mermaid é gerada a partir do modelo, nunca digitada à mão."
+```
+
 ## incident-drift.txt
 
 {{quiz:c3-incident-1}}

@@ -992,8 +992,9 @@ pub enum ServerMsg {
     /// Your duel invite reached the player `id`.
     ChallengeSent { id: PlayerId },
     /// The player `id`, who may be the receiver, changed their look
-    /// (`POST /me/look`, ADR 060). An older client drops it and keeps
-    /// drawing the old look until it joins a room again.
+    /// (`POST /me/look`, ADR 060). The other members of its lesson circle
+    /// get it too, so one in the same room may get it twice. An older client
+    /// drops it and keeps drawing the old look until it joins a room again.
     LookChanged { id: PlayerId, look: Look },
     // The group fight (M8, ADR 061 and 062). The signs go to the arena; the
     // rest only to the group's members, each in a frame of their own, since

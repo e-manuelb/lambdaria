@@ -172,6 +172,23 @@ const KEYS: &[&str] = &[
     "mod-child-emergency",
     "mod-note-player",
     "mod-report-needs-category",
+    "question-report",
+    "question-report-title",
+    "question-wrong-answer",
+    "question-unclear",
+    "question-typo",
+    "question-other",
+    "question-details",
+    "question-send",
+    "question-sent",
+    "question-offline",
+    "question-no-answer",
+    "question-guest",
+    "question-too-long",
+    "question-not-answered",
+    "question-already-open",
+    "question-slow-down",
+    "question-failed",
     "mod-open",
     "mod-title",
     "mod-panel-failed",
@@ -1199,7 +1216,7 @@ mod tests {
     /// The code both programs use says the same in each of them.
     #[test]
     fn shared_code_says_the_same_in_the_panel() {
-        use lambdaria_shared::moderation::ReportPlace;
+        use lambdaria_shared::moderation::{QuestionCategory, ReportPlace};
         use lambdaria_shared::protocol::ReportCategory;
 
         use crate::chat_wait::tests::clock_from;
@@ -1214,6 +1231,10 @@ mod tests {
                     said.push(day_text(lang, 0, now, clock_from((2026, 12, 20))));
                 }
                 said.extend(ReportCategory::ALL.map(|category| t(lang, category_key(category))));
+                said.extend(
+                    QuestionCategory::ALL
+                        .map(|category| t(lang, crate::question_report::category_key(category))),
+                );
                 for key in [
                     "plaza:pt:2",
                     "study:en:12",

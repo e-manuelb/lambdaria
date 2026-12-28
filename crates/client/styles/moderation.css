@@ -1,4 +1,4 @@
-/* The moderation panel (src/ui/moderation/, M9 Tasks 11 and 12), as in the approved
+/* The moderation panel (src/ui/moderation/, M9 Tasks 11, 12 and 24), as in the approved
    reference docs/superpowers/specs/assets/m9-moderation/. The veil, the
    place of the windows and their body and foot are the report dialog's
    (styles/report.css); here is what only the panel has. */
@@ -111,7 +111,8 @@
   margin-bottom: var(--s2);
 }
 
-/* ---- The lists: the queue, the held ones, the history and the team ---- */
+/* ---- The lists: the queue, the held ones, the history, the team, the
+   appeals and the questions ---- */
 .mod-rows {
   display: grid;
   gap: var(--s2);
@@ -273,6 +274,40 @@
   margin-right: var(--s1);
   vertical-align: -2px;
 }
+/* The reports about one question: which one and how many, what they say, and
+   the button under them. */
+.mod-question h3 {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--muted);
+  font: 400 var(--fs-small) / 1.35 var(--font-mono);
+}
+.mod-question .mod-said {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mod-question .mod-said > li {
+  padding: 6px var(--s2);
+}
+.mod-question .mod-said > li + li {
+  border-top: 1px solid var(--line);
+}
+.mod-question [role="status"]:not(:empty) {
+  flex: 1 1 100%;
+}
+.mod-question .mod-news > div {
+  margin-top: 0;
+}
+.mod-question .mod-acts {
+  margin-left: auto;
+}
+/* The server has more than it sent. */
+.mod-wide .report-body > .mod-questions-more {
+  margin: var(--s2) 0 0;
+}
 .mod-people {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -375,7 +410,7 @@
 }
 
 @media (max-width: 699px) {
-  /* The owner's four tabs share one line; a moderator's two stay together. */
+  /* A moderator's three tabs share one line; an owner's five take two. */
   .mod-wide [role="tablist"] {
     gap: 0 var(--s2);
   }

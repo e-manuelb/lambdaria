@@ -1,12 +1,13 @@
 //! The moderation panel (M9 Tasks 11 and 12), as in the approved reference
 //! `briefs/m9-moderation` (`d-queue`, `d-mod-report`, `d-decide-ban`,
 //! `d-confirm-ban`): the queue of open reports, one report, the decision and
-//! its confirmation; the history; and, for an owner, the moderators, the
-//! appeals (`d-appeals`) and the held reports. The rules are in
-//! `moderation.rs`, `styles/moderation.css` places it.
+//! its confirmation; the history; the reports about questions (`d-questions`,
+//! M9 Task 24); and, for an owner, the moderators, the appeals (`d-appeals`)
+//! and the held reports. The rules are in `moderation.rs`,
+//! `styles/moderation.css` places it.
 //!
-//! The queue, the history, the moderators and the appeals are the tabs of one
-//! window ([`Lists`]). The held reports take the queue's place under its tab.
+//! The queue, the history, the moderators, the appeals and the questions are
+//! the tabs of one window ([`Lists`]). The held reports take the queue's place under its tab.
 //! A report has no tabs: "Back" leaves it, so no tab can take a written
 //! decision away.
 // Book ch. 7 (modules): one file for each tab and window, `list` and `sure`
@@ -19,6 +20,7 @@ mod decide;
 mod held;
 mod history;
 mod list;
+mod questions;
 mod queue;
 mod report;
 mod requests;
@@ -51,6 +53,7 @@ use appeals::{AppealSure, AppealsView};
 use decide::{Confirm, Decide};
 use held::{HeldView, Hold, Release};
 use history::{HistoryView, Lift};
+use questions::QuestionsView;
 use queue::QueueView;
 use report::ReportView;
 use team::{Appoint, Remove, TeamView};
@@ -204,6 +207,11 @@ impl ModState {
                         let more = self.change(|desk| desk.appeals_came(page.n, answer));
                         more.flatten().map(Ask::Appeals)
                     }
+                    Ask::Questions(page) => {
+                        let answer = requests::get_questions(&base, page).await;
+                        let more = self.change(|desk| desk.questions_came(page.n, answer));
+                        more.flatten().map(Ask::Questions)
+                    }
                     Ask::Report(ask) => {
                         let answer = requests::get_report(&base, ask.id).await;
                         self.change(|desk| desk.report_came(ask.n, answer))
@@ -297,6 +305,18 @@ impl ModState {
         });
     }
 
+    /// Closes the reports about a question, unless a closing is already on
+    /// its way.
+    fn close_question(self, id: i64) {
+        let Some(send) = self.change(|desk| desk.close_question(id)).flatten() else {
+            return;
+        };
+        spawn_local(async move {
+            let answer = requests::close_question(&api_base(SERVER_URL), send.id).await;
+            self.ask(|desk| desk.question_closed(send.n, answer));
+        });
+    }
+
     /// Looks a login up or appoints its player: `make` is [`Desk::find`] or
     /// [`Desk::add`].
     fn appoint(self, make: fn(&mut Desk) -> Option<SendAppoint>) {
@@ -385,12 +405,14 @@ pub fn Moderation(
     });
     let window = move || match step.get() {
         Step::Closed => ().into_any(),
-        Step::Queue | Step::Held | Step::History | Step::Team | Step::Appeals => view! {
-            <Window state=state class="report-box mod-wide" labelled=TITLE_ID>
-                <Lists lang=lang state=state island_name=island_name on_close=dismiss />
-            </Window>
+        Step::Queue | Step::Held | Step::History | Step::Team | Step::Appeals | Step::Questions => {
+            view! {
+                <Window state=state class="report-box mod-wide" labelled=TITLE_ID>
+                    <Lists lang=lang state=state island_name=island_name on_close=dismiss />
+                </Window>
+            }
+            .into_any()
         }
-        .into_any(),
         Step::Hold => view! {
             <Window state=state class="report-box mod-small mod-keep" labelled=TITLE_ID>
                 <Hold lang=lang state=state on_close=dismiss />
@@ -459,8 +481,8 @@ pub fn Moderation(
     }
 }
 
-/// The queue, the history and, for an owner, the moderators and the appeals:
-/// one tab each.
+/// The queue, the history, the questions and, for an owner, the moderators
+/// and the appeals: one tab each.
 /// The held reports are under the queue's.
 #[component]
 fn Lists(
@@ -491,6 +513,7 @@ fn Lists(
         Step::History => view! { <HistoryView lang=lang state=state /> }.into_any(),
         Step::Team => view! { <TeamView lang=lang state=state /> }.into_any(),
         Step::Appeals => view! { <AppealsView lang=lang state=state /> }.into_any(),
+        Step::Questions => view! { <QuestionsView lang=lang state=state /> }.into_any(),
         _ => view! { <QueueView lang=lang state=state island_name=island_name /> }.into_any(),
     };
     view! {
@@ -659,13 +682,14 @@ fn Ended(
 mod tests {
     use lambdaria_shared::moderation::{
         AppealEntry, AppealOutcome, Appointment, ContextLineView, HeldSummary, HistoryEntry,
-        ModAction, ModeratorView, ReportCategory, ReportDetail, ReportStatus, SanctionKind,
-        SanctionLength, SanctionView,
+        ModAction, ModeratorView, QuestionReports, ReportCategory, ReportDetail, ReportStatus,
+        SanctionKind, SanctionLength, SanctionView,
     };
 
     use super::*;
     use crate::chat_wait::tests::clock_from;
     use crate::moderation::appeals::tests::appeal;
+    use crate::moderation::questions::tests::group;
     use crate::moderation::tests::report;
     use crate::moderation::{Action, Opened, Outcome};
 
@@ -869,7 +893,7 @@ mod tests {
     fn the_tabs_follow_the_role() {
         let owner = Owner::new();
         owner.set();
-        for (role, count) in [(Role::Owner, 4), (Role::Moderator, 2)] {
+        for (role, count) in [(Role::Owner, 5), (Role::Moderator, 3)] {
             for (lang, team) in [(Lang::Pt, "Moderadores"), (Lang::En, "Moderators")] {
                 let html = lists_html(lang, on_tab(role, Tab::History, |_, _| ()));
                 assert_eq!(html.matches("role=\"tab\"").count(), count, "{html}");
@@ -1238,6 +1262,141 @@ mod tests {
             assert_eq!(has(on_appeals(Err(ModError::Offline))), [false, true, true]);
             empty.role.set(Some(Role::Moderator));
             assert_eq!(has(empty), [false; 3]);
+        }
+    }
+
+    /// A moderator's panel on the questions, as `came` answers.
+    fn on_questions(came: Result<QuestionReports, ModError>) -> ModState {
+        on_tab(Role::Moderator, Tab::Questions, |desk, ask| {
+            let Ask::Questions(page) = ask else {
+                panic!("the questions are asked for");
+            };
+            desk.questions_came(page.n, came);
+        })
+    }
+
+    fn some_questions() -> QuestionReports {
+        QuestionReports {
+            groups: vec![group(&[3, 4]), group(&[5])],
+            more: false,
+        }
+    }
+
+    /// Which question, how many, what each report says and where it was, as
+    /// text, and a button that says what it closes.
+    #[test]
+    fn a_question_shows_what_its_reports_say() {
+        let owner = Owner::new();
+        owner.set();
+        let state = on_questions(Ok(some_questions()));
+        let html = |lang, group| {
+            let clock = clock_from((2026, 12, 20));
+            questions::card(lang, state, group, 86_400, clock).to_html()
+        };
+        for (lang, words) in [
+            (
+                Lang::Pt,
+                [
+                    "ownership · c1-q3 · variante java · PT",
+                    ">2 avisos<",
+                    "Lição · 20/12 · 0:00",
+                    "aria-label=\"Fechar aviso · ownership · c1-q3 ·",
+                ],
+            ),
+            (
+                Lang::En,
+                [
+                    "ownership · c1-q3 · variant java · PT",
+                    ">2 notes<",
+                    "Lesson · Dec\u{a0}20 · 0:00",
+                    "aria-label=\"Close note · ownership · c1-q3 ·",
+                ],
+            ),
+        ] {
+            let html = html(lang, group(&[3, 4]));
+            for text in words {
+                assert!(html.contains(text), "{text}: {html}");
+            }
+            assert_eq!(html.matches("Option B compiles too.").count(), 2, "{html}");
+            assert!(!html.contains(&t(lang, "mod-questions-changed")), "{html}");
+        }
+        let mut evil = group(&[3]);
+        evil.reports[0].text = Some("<img src=x>".to_string());
+        let html = html(Lang::En, evil);
+        assert!(!html.contains("<img"), "{html}");
+        assert!(html.contains(">1 note<"), "{html}");
+    }
+
+    /// The questions changed since, and reports that did not come: in words.
+    #[test]
+    fn a_question_says_what_may_be_out_of_date() {
+        let owner = Owner::new();
+        owner.set();
+        let state = on_questions(Ok(some_questions()));
+        let mut old = group(&[3, 4]);
+        old.reports[0].same_version = false;
+        old.open = 9;
+        let clock = clock_from((2026, 12, 20));
+        let html = questions::card(Lang::En, state, old, 86_400, clock).to_html();
+        let changed = t(Lang::En, "mod-questions-changed");
+        assert_eq!(html.matches(&changed).count(), 1, "only the old one");
+        assert!(html.contains(">9 notes<"), "{html}");
+        assert!(html.contains("7 more notes are not shown here"), "{html}");
+    }
+
+    /// The pressed button is busy, the others wait, and a failure says why in
+    /// words, on its own card.
+    #[test]
+    fn closing_a_question_shows_on_its_card() {
+        let owner = Owner::new();
+        owner.set();
+        let state = on_questions(Ok(some_questions()));
+        let html = |ids: &[i64]| {
+            let clock = clock_from((2026, 12, 20));
+            questions::card(Lang::En, state, group(ids), 86_400, clock).to_html()
+        };
+        let send = state.change(|desk| desk.close_question(3)).flatten();
+        let send = send.expect("the group is there");
+        assert!(html(&[3, 4]).contains("aria-busy=\"true\""));
+        let other = html(&[5]);
+        assert!(!other.contains("aria-busy"), "{other}");
+        assert!(other.contains(" disabled"), "{other}");
+        state.change(|desk| desk.question_closed(send.n, Err(ModError::Busy)));
+        let why = t(Lang::En, "mod-error-busy");
+        assert!(html(&[3, 4]).contains(&why));
+        assert!(!html(&[5]).contains(&why));
+    }
+
+    /// Loading, empty and failed never pass for one another, for a moderator
+    /// too.
+    #[test]
+    fn the_questions_say_why_there_are_none() {
+        let owner = Owner::new();
+        owner.set();
+        for (lang, none, failed) in [
+            (
+                Lang::Pt,
+                "Nenhum aviso sobre perguntas.",
+                "Não deu para carregar a lista.",
+            ),
+            (
+                Lang::En,
+                "No notes about questions.",
+                "Could not load the list.",
+            ),
+        ] {
+            let has = |state| {
+                let html = lists_html(lang, state);
+                [none, failed].map(|text| html.contains(text))
+            };
+            let loading = on_tab(Role::Moderator, Tab::Questions, |_, _| ());
+            assert_eq!(has(loading), [false; 2]);
+            let nothing = QuestionReports {
+                groups: Vec::new(),
+                more: false,
+            };
+            assert_eq!(has(on_questions(Ok(nothing))), [true, false]);
+            assert_eq!(has(on_questions(Err(ModError::Offline))), [false, true]);
         }
     }
 

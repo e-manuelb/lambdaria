@@ -211,16 +211,20 @@ pub fn keep_in_view(field: &'static str) -> RwSignal<String> {
     area
 }
 
-/// The report dialog, over a veil, while `form` holds a report. `now` is
-/// the unix time, for the quote's age. Here is what needs a browser: the
-/// focus, the keys and the room left on the page; [`ReportPanel`] is the
-/// rest.
+/// The window of a report: the veil, the box in the part of the page the
+/// player sees, and what the keyboard does in it. The report of a question
+/// (`ui/question.rs`) stands in it too. Escape closes it from the page
+/// (`app.rs`). `narrow` is for a window with one column of options.
 #[component]
-pub fn ReportDialog(
-    lang: RwSignal<Lang>,
-    form: RwSignal<Option<ReportForm>>,
-    now: u64,
-    on_send: Callback<ReportForm>,
+pub(super) fn ReportShell(
+    /// The id of the title, which names the window.
+    title: &'static str,
+    /// Finds its text field, as for [`keep_in_view`].
+    field: &'static str,
+    /// A press on the veil.
+    on_veil: Callback<()>,
+    #[prop(optional)] narrow: bool,
+    children: Children,
 ) -> impl IntoView {
     // The dialog takes the focus when it opens, so the keyboard and the
     // screen reader start inside it, and no phone opens its keyboard.
@@ -229,19 +233,24 @@ pub fn ReportDialog(
         let _ = el.focus();
     });
     hold_focus(dialog);
-    let area = keep_in_view(DETAILS_FIELD);
+    let area = keep_in_view(field);
+    let class = if narrow {
+        "report-box report-narrow"
+    } else {
+        "report-box"
+    };
     view! {
-        <div class="report-veil" on:click=move |_| form.set(None)></div>
+        <div class="report-veil" on:click=move |_| on_veil.run(())></div>
         <div class="report" style=move || area.get()>
-            <div class="report-box" role="dialog" aria-modal="true" aria-labelledby="report-title"
+            <div class=class role="dialog" aria-modal="true" aria-labelledby=title
                 tabindex="-1" node_ref=dialog
                 on:keydown=move |e| {
                     // The arrows, Enter and the letters belong to the dialog,
-                    // not to the world behind it. Escape closes it from the
-                    // page (`app.rs`).
-                    if e.key() != "Escape" {
-                        e.stop_propagation();
+                    // not to what is behind it.
+                    if e.key() == "Escape" {
+                        return;
                     }
+                    e.stop_propagation();
                     // Tab goes round in the dialog, not out to the page.
                     if e.key() == "Tab"
                         && let Some(dialog) = dialog.try_get_untracked().flatten()
@@ -250,9 +259,77 @@ pub fn ReportDialog(
                         e.prevent_default();
                     }
                 }>
-                <ReportPanel lang=lang form=form now=now on_send=on_send />
+                {children()}
             </div>
         </div>
+    }
+}
+
+/// One category of a report. Those with the same `name` are one group: the
+/// arrows move in it, and Tab leaves it. The browser does both.
+#[component]
+pub(super) fn ReportOption(
+    name: &'static str,
+    value: &'static str,
+    #[prop(into)] text: Signal<String>,
+    #[prop(into)] picked: Signal<bool>,
+    on_pick: Callback<()>,
+) -> impl IntoView {
+    view! {
+        <label class="ui-opt report-opt">
+            <input type="radio" name=name value=value prop:checked=move || picked.get()
+                on:change=move |_| on_pick.run(()) />
+            <span class="ui-face">
+                <span class="report-dot" aria-hidden="true"></span>
+                <span class="ui-answer">{move || text.get()}</span>
+            </span>
+        </label>
+    }
+}
+
+/// The text field of a report. `id` is for its label, and `counter` is the
+/// id of the line that counts its characters.
+#[component]
+pub(super) fn ReportText(
+    id: &'static str,
+    #[prop(into)] value: Signal<String>,
+    on_input: Callback<String>,
+    #[prop(optional, into)] hint: MaybeProp<String>,
+    #[prop(optional)] counter: Option<&'static str>,
+    #[prop(optional, into)] readonly: Signal<bool>,
+) -> impl IntoView {
+    view! {
+        <div class="ui-input report-text">
+            <textarea id=id rows="2"
+                // The browser counts UTF-16 units; the form keeps the 300
+                // characters the server counts.
+                maxlength=MAX_REPORT_DETAILS_CHARS * 2
+                placeholder=move || hint.get()
+                aria-describedby=counter
+                readonly=move || readonly.get()
+                prop:value=move || value.get()
+                on:input=move |e| on_input.run(event_target_value(&e))>
+            </textarea>
+        </div>
+    }
+}
+
+/// The report dialog, over a veil, while `form` holds a report. `now` is
+/// the unix time, for the quote's age. [`ReportShell`] is what needs a
+/// browser: the focus, the keys and the room left on the page;
+/// [`ReportPanel`] is the rest.
+#[component]
+pub fn ReportDialog(
+    lang: RwSignal<Lang>,
+    form: RwSignal<Option<ReportForm>>,
+    now: u64,
+    on_send: Callback<ReportForm>,
+) -> impl IntoView {
+    view! {
+        <ReportShell title="report-title" field=DETAILS_FIELD
+            on_veil=Callback::new(move |()| form.set(None))>
+            <ReportPanel lang=lang form=form now=now on_send=on_send />
+        </ReportShell>
     }
 }
 
@@ -319,28 +396,21 @@ fn ReportPanel(
     // A memo, so typing in the details does not redraw what hangs on it.
     let picked = Memo::new(move |_| form.with(|f| f.as_ref().and_then(|f| f.category)));
     let missing = Signal::derive(move || picked.get().is_none());
-    // The options are one radio group: the arrows move in it, and Tab
-    // leaves it. The browser does both for radios with the same `name`.
     let options = ReportCategory::ALL.map(|category| {
         view! {
-            <label class="ui-opt report-opt">
-                <input type="radio" name="report-category" value=category.id()
-                    prop:checked=move || picked.get() == Some(category)
-                    on:change=move |_| change(&|f| f.category = Some(category)) />
-                <span class="ui-face">
-                    <span class="report-dot" aria-hidden="true"></span>
-                    <span class="ui-answer">{move || t(lang.get(), category_key(category))}</span>
-                </span>
-            </label>
+            <ReportOption name="report-category" value=category.id()
+                text=Signal::derive(move || t(lang.get(), category_key(category)))
+                picked=Signal::derive(move || picked.get() == Some(category))
+                on_pick=Callback::new(move |()| change(&|f| f.category = Some(category))) />
         }
     });
-    let details = move || {
+    let details = Signal::derive(move || {
         form.with(|f| {
             f.as_ref()
                 .map(|f| f.details().to_string())
                 .unwrap_or_default()
         })
-    };
+    });
     let also_mute = Signal::derive(move || form.with(|f| f.as_ref().is_some_and(|f| f.also_mute)));
     let send = Callback::new(move |()| {
         if let Some(f) = form.get_untracked() {
@@ -362,20 +432,11 @@ fn ReportPanel(
                 <label class="ui-label report-label" for=DETAILS_ID>
                     {move || t(lang.get(), "report-details")}
                 </label>
-                <div class="ui-input report-text">
-                    <textarea id=DETAILS_ID rows="2"
-                        // The browser counts UTF-16 units;
-                        // `set_details` keeps the 300 characters the
-                        // server counts.
-                        maxlength=MAX_REPORT_DETAILS_CHARS * 2
-                        placeholder=move || t(lang.get(), "report-details-hint")
-                        prop:value=details
-                        on:input=move |e| {
-                            let text = event_target_value(&e);
-                            change(&|f| f.set_details(&text));
-                        }>
-                    </textarea>
-                </div>
+                <ReportText id=DETAILS_ID value=details
+                    hint=Signal::derive(move || Some(t(lang.get(), "report-details-hint")))
+                    on_input=Callback::new(move |text: String| {
+                        change(&|f| f.set_details(&text));
+                    }) />
                 <CheckBox on=also_mute
                     on_change=Callback::new(move |on| change(&|f| f.also_mute = on))>
                     {move || t_text(lang.get(), "report-also-mute", &[("name", &name)])}
