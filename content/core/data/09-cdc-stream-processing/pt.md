@@ -361,6 +361,54 @@ compactação  -> map[user-1:ana@new.example user-3:caio@example]
 45 = "Compactação: vence o último registro de cada chave. A tumba fica até acabar o prazo de retenção de remoções."
 ```
 
+```ruby name=log_compactado.rb
+Registro = Data.define(:offset, :chave, :valor)
+
+def refazer(log)
+  estado = log.each_with_object({}) do |r, vivos|
+    if r.valor.nil?
+      vivos.delete(r.chave)
+    else
+      vivos[r.chave] = r.valor
+    end
+  end
+  estado.sort.to_h
+end
+
+escritas = [
+  ["user-1", "ana@antigo.exemplo"],
+  ["user-2", "bia@exemplo"],
+  ["user-1", "ana@novo.exemplo"],
+  ["user-3", "caio@exemplo"],
+  ["user-2", nil]
+]
+log = escritas.map.with_index { |(chave, valor), i| Registro.new(i, chave, valor) }
+puts "log inteiro -> #{refazer(log)}"
+
+# retenção: ficam só os registros mais novos
+mantidos = log.drop(3)
+puts "retenção    -> #{refazer(mantidos)}"
+
+# compactação: fica o último registro de cada chave
+compactado = log.to_h { [it.chave, it] }.values.sort_by(&:offset)
+puts "compactação -> #{refazer(compactado)}"
+compactado.each { puts "  offset #{it.offset} #{it.chave} = #{it.valor.inspect}" }
+```
+
+```output
+log inteiro -> {"user-1" => "ana@novo.exemplo", "user-3" => "caio@exemplo"}
+retenção    -> {"user-3" => "caio@exemplo"}
+compactação -> {"user-1" => "ana@novo.exemplo", "user-3" => "caio@exemplo"}
+  offset 2 user-1 = "ana@novo.exemplo"
+  offset 3 user-3 = "caio@exemplo"
+  offset 4 user-2 = nil
+```
+
+```notes
+26 = "Retenção: só sobram os dois registros mais novos, e o user-1 se perde."
+30 = "Compactação: o último registro de cada chave vence. A tumba fica até acabar a retenção do delete."
+```
+
 ## trap-tombstone.txt
 
 {{quiz:c1-trap-1}}
@@ -729,6 +777,72 @@ lendo o log depois da posição 2
 61 = "O log guarda as três mudanças, com antes e depois, na ordem dos commits."
 ```
 
+```ruby name=consulta_vs_log.rb
+Linha = Data.define(:nome, :plano, :alterado_em)
+Mudanca = Data.define(:pos, :op, :id, :antes, :depois)
+
+class Banco
+  attr_reader :linhas, :wal, :relogio
+
+  def initialize
+    @linhas = {}
+    @wal = []
+    @relogio = 0
+  end
+
+  def gravar(nome, plano)
+    velha = @linhas[nome]
+    @linhas[nome] = Linha.new(nome, plano, @relogio += 1)
+    registrar(velha ? "u" : "c", nome, velha&.plano, plano)
+  end
+
+  def apagar(nome)
+    velha = @linhas.delete(nome)
+    @relogio += 1
+    registrar("d", nome, velha.plano, nil)
+  end
+
+  private
+
+  def registrar(tipo, nome, antes, depois)
+    @wal << Mudanca.new(@wal.size + 1, tipo, nome, antes, depois)
+  end
+end
+
+banco = Banco.new
+banco.gravar("acme", "free")
+banco.gravar("zeta", "free")
+ultima_consulta = banco.relogio
+ultima_pos = banco.wal.size
+
+banco.gravar("acme", "pro") # a mesma linha muda duas vezes
+banco.gravar("acme", "team")
+banco.apagar("zeta") # e uma linha some
+
+puts "polling alterado_em > #{ultima_consulta}:"
+banco.linhas.values.select { it.alterado_em > ultima_consulta }
+     .each { puts "  #{it.nome} -> #{it.plano}" }
+
+puts "lendo o log depois da posição #{ultima_pos}:"
+banco.wal.drop(ultima_pos).each do |m|
+  puts "  ##{m.pos} #{m.op} #{m.id} #{m.antes} -> #{m.depois || "(nenhum)"}"
+end
+```
+
+```output
+polling alterado_em > 2:
+  acme -> team
+lendo o log depois da posição 2:
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> (nenhum)
+```
+
+```notes
+43 = "O polling lê a tabela como ela está agora: uma linha, a última versão, e nenhum sinal do delete."
+47 = "O log guarda as três mudanças, com before e after, na ordem do commit."
+```
+
 ## incident-warehouse.txt
 
 {{quiz:c2-incident-1}}
@@ -1037,6 +1151,47 @@ releitura, tabela como está agora:
 50 = "Uma releitura que lê a tabela como está agora dá ao clique em t=2 um plano que ele não tinha."
 ```
 
+```ruby name=dualidade.rb
+Mudanca = Data.define(:tempo, :chave, :valor)
+Clique = Data.define(:tempo, :usuario)
+
+CHANGELOG = [
+  Mudanca.new(1, "u1", "free"), Mudanca.new(1, "u2", "free"),
+  Mudanca.new(5, "u1", "pro"), Mudanca.new(7, "u2", nil)
+].freeze
+CLIQUES = [Clique.new(2, "u1"), Clique.new(6, "u1")].freeze
+
+# a tabela é o changelog dobrado: o último valor de cada chave vence
+def tabela(ate)
+  CHANGELOG.take_while { it.tempo <= ate }.each_with_object({}) do |m, estado|
+    m.valor ? estado[m.chave] = m.valor : estado.delete(m.chave)
+  end
+end
+
+puts "tabela no fim: #{tabela(Float::INFINITY)}"
+puts "ao vivo, tabela na hora do clique:"
+CLIQUES.each { puts "  t=#{it.tempo} #{it.usuario} #{tabela(it.tempo)[it.usuario]}" }
+puts "replay, tabela como está agora:"
+CLIQUES.each do |clique|
+  puts "  t=#{clique.tempo} #{clique.usuario} #{tabela(Float::INFINITY)[clique.usuario]}"
+end
+```
+
+```output
+tabela no fim: {"u1" => "pro"}
+ao vivo, tabela na hora do clique:
+  t=2 u1 free
+  t=6 u1 pro
+replay, tabela como está agora:
+  t=2 u1 pro
+  t=6 u1 pro
+```
+
+```notes
+12 = "A tabela em qualquer momento é o changelog dobrado até aquele momento."
+21 = "Um replay que lê a tabela como ela está agora dá ao clique de t=2 um plano que ele não tinha."
+```
+
 ## trap-join.txt
 
 {{quiz:c3-trap-1}}
@@ -1300,6 +1455,47 @@ ainda aberta: [20,30) total=2
 29 = "O watermark fica atrás do tempo de evento mais novo pelo atraso tolerado."
 ```
 
+```ruby name=janelas.rb
+TAMANHO = 10
+ATRASO = 5
+
+contagem = Hash.new(0)
+fechadas = Set.new
+maior_tempo = 0
+
+[3, 12, 8, 17, 21, 5, 26].each do |t|
+  inicio = t - (t % TAMANHO)
+  if fechadas.include?(inicio)
+    puts "t=#{t} chegou tarde, janela [#{inicio},#{inicio + TAMANHO}) fechada: descartado"
+    next
+  end
+  contagem[inicio] += 1
+  maior_tempo = [maior_tempo, t].max
+  watermark = maior_tempo - ATRASO
+  contagem.sort.each do |s, n|
+    next unless s + TAMANHO <= watermark && fechadas.add?(s)
+
+    puts "watermark #{watermark}: emite [#{s},#{s + TAMANHO}) total=#{n}"
+  end
+end
+
+contagem.except(*fechadas).sort.each do |s, n|
+  puts "ainda aberta: [#{s},#{s + TAMANHO}) total=#{n}"
+end
+```
+
+```output
+watermark 12: emite [0,10) total=2
+t=5 chegou tarde, janela [0,10) fechada: descartado
+watermark 21: emite [10,20) total=2
+ainda aberta: [20,30) total=2
+```
+
+```notes
+10 = "O t=5 pertence a uma janela que já emitiu. Aqui ele é descartado e avisado."
+16 = "O watermark fica atrás do maior tempo de evento pelo atraso permitido."
+```
+
 ## incident-late.txt
 
 {{quiz:c4-incident-1}}
@@ -1551,6 +1747,52 @@ chave por tentativa: 8 créditos
 ```notes
 16 = "A chave nasce da posição da entrada: a repetição cai no mesmo registro."
 18 = "Uma chave de contador muda a cada tentativa, e a repetição vira um efeito novo."
+```
+
+```ruby name=releitura.rb
+class Tarefa
+  attr_reader :confirmado, :saida_anexada, :por_offset, :por_tentativa
+
+  def initialize
+    @confirmado = 0 # a posição de entrada salva
+    @tentativa = 0 # conta cada efeito feito
+    @saida_anexada = []
+    @por_offset = {}
+    @por_tentativa = {}
+  end
+
+  def rodar(valores, queda_apos = nil)
+    (confirmado...valores.size).each do |offset|
+      @saida_anexada << "crédito #{valores[offset]}"
+      @por_offset["p0:#{offset}"] = valores[offset]
+      @por_tentativa["efeito-#{@tentativa += 1}"] = valores[offset]
+      break if offset == queda_apos # morre antes do próximo checkpoint
+
+      @confirmado = offset + 1 if ((offset + 1) % 3).zero?
+    end
+  end
+end
+
+valores = [10, 20, 30, 40, 50, 60]
+tarefa = Tarefa.new
+tarefa.rodar(valores, 4) # cai depois do offset 4
+puts "recomeça da posição #{tarefa.confirmado}"
+tarefa.rodar(valores)
+puts "saída anexando     : #{tarefa.saida_anexada.size} créditos"
+puts "chave pelo offset  : #{tarefa.por_offset.size} créditos"
+puts "chave por tentativa: #{tarefa.por_tentativa.size} créditos"
+```
+
+```output
+recomeça da posição 3
+saída anexando     : 8 créditos
+chave pelo offset  : 6 créditos
+chave por tentativa: 8 créditos
+```
+
+```notes
+15 = "A chave é montada com a posição da entrada: a repetição cai na mesma entrada."
+16 = "Uma chave vinda de um contador muda a cada tentativa, então a repetição é um efeito novo."
 ```
 
 ## trap-effect-key.txt
