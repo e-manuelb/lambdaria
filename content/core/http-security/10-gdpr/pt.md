@@ -349,17 +349,17 @@ var igual = t == Pseudonimo("ANA@pix.com", cofre);
 Console.WriteLine($"hmac: {t}"
     + (igual ? " (mesmo token)" : ""));
 
-static string Sha(string email) => Short(
+static string Sha(string email) => Curto(
     SHA256.HashData(Encoding.UTF8.GetBytes(email)));
 
 // mesmo e-mail, mesmo token; sem o segredo,
 // não se volta ao e-mail. Ainda é pessoal.
 static string Pseudonimo(string email, string segredo) =>
-    "usr_" + Short(HMACSHA256.HashData(
+    "usr_" + Curto(HMACSHA256.HashData(
         Encoding.UTF8.GetBytes(segredo),
         Encoding.UTF8.GetBytes(email.ToLowerInvariant())));
 
-static string Short(byte[] hash) =>
+static string Curto(byte[] hash) =>
     Convert.ToHexStringLower(hash, 0, 5);
 ```
 
@@ -476,8 +476,8 @@ pedido 2 segue: 55 reais, anon-42@invalid
 ```
 
 ```notes
-28 = "A política define o prazo: 90 dias após a entrega."
-38 = "Inativo há 2 anos vira anon-42@invalid; o pedido fica."
+28 = "O prazo vem da política de retenção, não do gosto do dev: 90 dias depois da entrega."
+38 = "Cliente inativo há 2 anos vira anon-42@invalid. O pedido e o valor ficam para a contabilidade."
 ```
 
 ```python name=retencao.py
@@ -1223,26 +1223,26 @@ Console.WriteLine("bytes no backup: "
 
 Cifrado Cifrar(string id, string texto)
 {
-    if (!chaves.TryGetValue(id, out var key))
-        chaves[id] = key = RandomNumberGenerator.GetBytes(32);
+    if (!chaves.TryGetValue(id, out var k))
+        chaves[id] = k = RandomNumberGenerator.GetBytes(32);
     // nonce novo a cada cifra
     var nonce = RandomNumberGenerator.GetBytes(12);
-    var plain = Encoding.UTF8.GetBytes(texto);
-    var dados = new byte[plain.Length];
+    var claro = Encoding.UTF8.GetBytes(texto);
+    var dados = new byte[claro.Length];
     var tag = new byte[16];
-    using var aes = new AesGcm(key, tag.Length);
-    aes.Encrypt(nonce, plain, dados, tag);
+    using var aes = new AesGcm(k, tag.Length);
+    aes.Encrypt(nonce, claro, dados, tag);
     return new(nonce, dados, tag);
 }
 
 string Decifrar(string id, Cifrado x)
 {
-    if (!chaves.TryGetValue(id, out var key))
+    if (!chaves.TryGetValue(id, out var k))
         return "(ilegível: sem chave)";
-    var plain = new byte[x.Dados.Length];
-    using var aes = new AesGcm(key, x.Tag.Length);
-    aes.Decrypt(x.Nonce, x.Dados, x.Tag, plain);
-    return Encoding.UTF8.GetString(plain);
+    var claro = new byte[x.Dados.Length];
+    using var aes = new AesGcm(k, x.Tag.Length);
+    aes.Decrypt(x.Nonce, x.Dados, x.Tag, claro);
+    return Encoding.UTF8.GetString(claro);
 }
 
 record Cifrado(byte[] Nonce, byte[] Dados, byte[] Tag);

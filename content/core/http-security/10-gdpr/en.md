@@ -476,8 +476,8 @@ order 2 stays: R$ 55, anon-42@invalid
 ```
 
 ```notes
-28 = "The policy sets the deadline: 90 days after delivery."
-38 = "After 2 idle years: anon-42@invalid. The order stays."
+28 = "The deadline comes from the retention policy, not from the dev's taste: 90 days after delivery."
+38 = "A customer inactive for 2 years becomes anon-42@invalid. The order and the amount stay for accounting."
 ```
 
 ```python name=retention.py
