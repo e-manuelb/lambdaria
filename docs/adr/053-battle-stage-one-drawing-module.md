@@ -27,7 +27,7 @@ Alternatives that lost: one stage per screen, which would copy the layout three 
 - **Rule:** a screen places its HTML with the returned places, never with numbers of its own.
 - **Known limit:** beside a boss, four near players stand closer than their own width on phones under about 400 px, and about half a body apart at 320 px. Some of their tags are then `None`.
 - The marks of the group battle (the ring of the one in turn, who has answered) are the group battle's own, drawn over the stage.
-- Until the first screen uses it (Task 16B), the release build leaves the module out, and only the debug sheet (`?bossSheet&stage`) shows it.
+- The boss battle is the first screen that uses it (Task 16B), so the release build has the module since then. The debug sheet (`?bossSheet&stage`) still shows it by itself.
 
 ## Links
 
