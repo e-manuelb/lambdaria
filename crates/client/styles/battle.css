@@ -598,9 +598,12 @@
   border-color: var(--danger-edge);
   background: var(--danger-bg);
 }
-.bt-opt .tx {
+.bt-opt .tw {
   flex: 1;
   min-width: 0;
+}
+.bt-opt .tx {
+  display: block;
   overflow-wrap: anywhere;
 }
 .bt-opt small {

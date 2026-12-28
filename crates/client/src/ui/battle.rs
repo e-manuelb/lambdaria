@@ -767,8 +767,11 @@ fn option_html(
     }
     out.push_str("\">");
     html::span(out, "ui-key", &n);
-    out.push_str("<span class=\"tx\">");
+    // Long code scrolls inside `tx`. The mark is beside it, not in it, so it
+    // stays whole.
+    out.push_str("<span class=\"tw\"><span class=\"tx\">");
     out.push_str(body);
+    out.push_str("</span>");
     let mark = match marked {
         Marked::Right => Some((Icon::Check, "battle-marked-right")),
         Marked::Wrong => Some((Icon::X, "battle-marked-wrong")),
@@ -2495,6 +2498,27 @@ mod tests {
         }
         let html = choice_screen(&["Use `fmt` here"], Some("start();"), Some("java"));
         assert!(html.contains("<span class=\"mc\">fmt</span>"));
+    }
+
+    /// The mark in words is out of the box that scrolls: scrolled code would
+    /// take it along and cut it.
+    #[test]
+    fn the_mark_of_an_option_does_not_scroll_with_its_code() {
+        let mut play = asked(QuestionView::Choice {
+            q: None,
+            options: vec!["a();\nb();".to_string(), "c();\nd();".to_string()],
+            snippet: None,
+            lang: Some("java".to_string()),
+        });
+        let pick = play.key_pick("1").expect("the first option");
+        assert!(play.answer(pick).is_some());
+        answered(&mut play, false, BossPick::Answer(Pick::Option(1)), 75);
+        let html = play_screen(&play);
+        for mark in ["Your pick", "Right answer"] {
+            // Closed before the mark: the line of code, then the box.
+            let after = format!("</span></span><small>{mark}</small></span>");
+            assert!(html.contains(&after), "{after} in {html}");
+        }
     }
 
     #[test]
