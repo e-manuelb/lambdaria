@@ -439,6 +439,7 @@ impl Lobby {
                 of: asked.of,
                 phase: asked.phase,
                 can_help: can_help.contains(&m.player.id),
+                lender: asked.lender.as_ref().map(|id| id.as_str().to_string()),
             })
         });
     }

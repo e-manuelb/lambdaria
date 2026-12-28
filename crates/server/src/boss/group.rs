@@ -72,6 +72,9 @@ pub struct GroupAsked {
     pub phase: u8,
     /// Whether a help can still remove an option.
     pub can_help: bool,
+    /// The master that lent an extra question; `None` for an attack and for
+    /// the boss's own.
+    pub lender: Option<MasterId>,
 }
 
 /// What an answer did.
@@ -260,6 +263,7 @@ impl GroupFight {
             of,
             phase: state.phase,
             can_help: self.can_help(),
+            lender: self.lender(now).cloned(),
         })
     }
 
@@ -287,6 +291,16 @@ impl GroupFight {
         })
     }
 
+    /// The master that lent the question of the turn `now`; `None` for an
+    /// attack and for the boss's own. What the players are told and what the
+    /// server keeps for a report both come from here, so they always agree.
+    fn lender(&self, now: GroupTurn) -> Option<&MasterId> {
+        match now.item {
+            super::Turn::Attack(_) => None,
+            super::Turn::Phase2(index) => self.lenders[index].as_ref(),
+        }
+    }
+
     /// The question of the turn `now`; `None` for an attack. An extra one is
     /// a chapter question of the master that lent it: that is the file a
     /// report about it must lead to, and the boss's file does not have it.
@@ -295,7 +309,7 @@ impl GroupFight {
             return None;
         };
         let question = &self.seats[now.seat].questions[index];
-        Some(match &self.lenders[index] {
+        Some(match self.lender(now) {
             Some(master) => question.served(QuestionPlace::Chapter, master.as_str()),
             None => question.served(QuestionPlace::Boss, self.boss.as_str()),
         })

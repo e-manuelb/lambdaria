@@ -274,6 +274,41 @@ fn an_answer_says_which_question_it_was() {
     assert_eq!(lenders, BTreeSet::from(["alpha".into(), "beta".into()]));
 }
 
+/// A report names what the turn told the player, so that must be the
+/// question the server remembers.
+#[test]
+fn a_turn_names_the_lender_that_a_report_needs() {
+    let fought = boss();
+    let mut fight = fight_of(3, &assessment());
+    let (mut own, mut lent) = (0, 0);
+    while let Some(asked) = fight.turn() {
+        let pick = right_pick(&asked.view);
+        let answered = fight.answer(asked.seat, asked.turn, &pick).unwrap();
+        if let BossView::Question { id, .. } = &asked.view {
+            let told = match &asked.lender {
+                Some(master) => {
+                    assert!(id.as_str().starts_with(master.as_str()), "{master}: {id}");
+                    lent += 1;
+                    (QuestionPlace::Chapter, master.as_str())
+                }
+                None => {
+                    own += 1;
+                    (QuestionPlace::Boss, fought.as_str())
+                }
+            };
+            let served = answered.question.unwrap();
+            assert_eq!((served.place, served.source.as_str()), told, "{id}");
+        } else {
+            assert_eq!(asked.lender, None, "nobody lends an attack");
+            assert_eq!(answered.question, None);
+        }
+        if answered.outcome != Outcome::Won {
+            fight.next_turn(asked.turn).unwrap();
+        }
+    }
+    assert_eq!((own, lent), (4, 6));
+}
+
 /// The button of a help is for who can press it: not the player asked, not
 /// who already helped, and nobody between two turns.
 #[test]

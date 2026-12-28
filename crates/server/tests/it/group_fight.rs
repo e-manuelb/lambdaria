@@ -707,26 +707,34 @@ async fn only_who_answered_a_question_may_report_it(pool: PgPool) {
     let world = serve(&pool, world_settings()).await;
     let mut raiders = raiders(&world, &["Ana", "Bia"]).await;
     gather(&mut raiders, GOLEM).await;
-    start(&mut raiders).await;
+    raiders[0].send(ClientMsg::StartGroup).await;
+    let mut fought = None;
+    for raider in &mut raiders {
+        let started = raider
+            .until(|msg| matches!(msg, ServerMsg::BossStarted { .. }))
+            .await;
+        if let ServerMsg::BossStarted { boss, .. } = started {
+            fought = Some(boss);
+        }
+    }
+    let fought = fought.expect("the fight names its boss");
     let turns = play(&mut raiders, |_| true).await;
 
-    let sources = [
-        ("p2-", QuestionPlace::Boss, GOLEM),
-        ("c1-", QuestionPlace::Chapter, JVM_MASTER),
-    ];
-    for (prefix, place, source) in sources {
-        let (by, question): (usize, QuestionId) = turns
+    // One of the boss's own questions, then an extra one.
+    for lent in [false, true] {
+        let (by, question, lender) = turns
             .iter()
-            .find_map(|turn| {
-                let id = question_of(turn)?;
-                id.as_str()
-                    .starts_with(prefix)
-                    .then(|| (turn.by, id.clone()))
-            })
+            .filter(|turn| turn.lender.is_some() == lent)
+            .find_map(|turn| Some((turn.by, question_of(turn)?.clone(), turn.lender.clone())))
             .expect("the fight asked both kinds");
+        // Only what the messages said, as a client has nothing else.
+        let (place, source) = match lender {
+            Some(master) => (QuestionPlace::Chapter, master),
+            None => (QuestionPlace::Boss, fought.as_str().to_string()),
+        };
         let report = ClientMsg::ReportQuestion {
             place,
-            source: source.to_string(),
+            source,
             question,
             category: QuestionCategory::Unclear,
             text: None,

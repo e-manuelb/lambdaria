@@ -1037,6 +1037,12 @@ pub enum ServerMsg {
         of: u8,
         phase: u8,
         can_help: bool,
+        /// The master that lent an extra question: a report about it names
+        /// [`QuestionPlace::Chapter`] and this source. Missing for an attack
+        /// and for the boss's own questions, whose report names
+        /// [`QuestionPlace::Boss`] and the boss.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lender: Option<String>,
     },
     /// `by` helped the player of turn number `turn`. `removed` is a wrong
     /// option, always: it keeps its place, and picking it is
@@ -3133,10 +3139,30 @@ mod tests {
             of: 8,
             phase: 1,
             can_help: true,
+            lender: None,
         }
     }
 
-    /// A turn with an attack, and one with each kind of question.
+    /// A turn with an extra question, which a master lent.
+    fn lent_turn() -> ServerMsg {
+        ServerMsg::GroupTurn {
+            turn: 13,
+            target: bia(),
+            seconds: Some(120),
+            view: BossView::Question {
+                id: QuestionId::new("c1-q1").unwrap(),
+                view: choice(),
+            },
+            n: 5,
+            of: 7,
+            phase: 2,
+            can_help: true,
+            lender: Some("round-trip-time".to_string()),
+        }
+    }
+
+    /// A turn with an attack, one with each kind of question, and one with
+    /// an extra question.
     fn group_turns() -> Vec<ServerMsg> {
         let questions = [
             QuestionView::Choice {
@@ -3165,6 +3191,7 @@ mod tests {
                 view,
             }))
             .map(group_turn)
+            .chain([lent_turn()])
             .collect()
     }
 
@@ -3298,7 +3325,8 @@ mod tests {
             group_helped(),
             r#"{"v":2,"msg":{"type":"group_helped","turn":3,"by":7,"removed":{"technique":"set-timeouts"},"can_help":false}}"#,
         );
-        // The last player left has no clock.
+        // The last player left has no clock. A question of the boss's own has
+        // no `lender`, and a turn without that field decodes.
         pinned(
             ServerMsg::GroupTurn {
                 turn: 4,
@@ -3312,6 +3340,7 @@ mod tests {
                 of: 4,
                 phase: 2,
                 can_help: false,
+                lender: None,
             },
             r#"{"v":2,"msg":{"type":"group_turn","turn":4,"target":9,"seconds":null,"view":{"kind":"question","id":"p2-1","view":{"kind":"choice","q":"How many legs?","options":["two","four"]}},"n":1,"of":4,"phase":2,"can_help":false}}"#,
         );
@@ -3455,6 +3484,11 @@ mod tests {
             group_turn(attack()),
             r#"{"v":2,"msg":{"type":"group_turn","turn":3,"target":9,"seconds":120,"view":{"kind":"attack","id":"cold-start","format":"ticket","name":"Cold Start","title":"Slow after each deploy","text":"INC-1 - SEV-2 - The first calls time out.","options":["warm-up-before-ready","set-timeouts","add-an-index"],"ticket":{"id":"INC-1","severity":"SEV-2","body":"The first calls time out."}},"n":2,"of":8,"phase":1,"can_help":true}}"#,
         );
+        // An extra question names the master that lent it.
+        pinned(
+            lent_turn(),
+            r#"{"v":2,"msg":{"type":"group_turn","turn":13,"target":9,"seconds":120,"view":{"kind":"question","id":"c1-q1","view":{"kind":"choice","q":"How many legs?","options":["two","four"]}},"n":5,"of":7,"phase":2,"can_help":true,"lender":"round-trip-time"}}"#,
+        );
         // A help that took an option by its place.
         pinned(
             ServerMsg::GroupHelped {
@@ -3574,9 +3608,9 @@ mod tests {
         assert_eq!(
             names,
             [
-                "body", "can_help", "code", "format", "id", "kind", "lang", "n", "name", "nature",
-                "of", "options", "phase", "q", "seconds", "severity", "snippet", "target", "text",
-                "ticket", "title", "turn", "type", "view",
+                "body", "can_help", "code", "format", "id", "kind", "lang", "lender", "n", "name",
+                "nature", "of", "options", "phase", "q", "seconds", "severity", "snippet",
+                "target", "text", "ticket", "title", "turn", "type", "view",
             ]
         );
         // The right technique is there once: among the options.

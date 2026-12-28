@@ -320,10 +320,10 @@ pub fn right_place(view: &BossView) -> usize {
 }
 
 /// Every key a `GroupTurn` may have, at any depth.
-const TURN_KEYS: [&str; 24] = [
+const TURN_KEYS: [&str; 25] = [
     "v", "msg", "type", "turn", "target", "seconds", "view", "n", "of", "phase", "can_help",
     "kind", "id", "format", "name", "title", "text", "options", "ticket", "q", "snippet", "lang",
-    "severity", "body",
+    "severity", "body", "lender",
 ];
 
 /// Calls `found` with every key of `value`, at any depth.
@@ -648,6 +648,8 @@ pub struct Asked {
     pub by: usize,
     pub seconds: Option<u32>,
     pub view: BossView,
+    /// The master that lent an extra question.
+    pub lender: Option<String>,
     /// Whether each player may help.
     pub can_help: Vec<bool>,
 }
@@ -666,6 +668,7 @@ pub async fn asked(raiders: &mut [Raider]) -> Asked {
             seconds,
             view,
             can_help,
+            lender,
             ..
         } = msg
         else {
@@ -680,13 +683,14 @@ pub async fn asked(raiders: &mut [Raider]) -> Asked {
                     by,
                     seconds,
                     view,
+                    lender,
                     can_help: vec![can_help],
                 });
             }
             Some(all) => {
                 assert_eq!(
-                    (turn, by, seconds, &view),
-                    (all.turn, all.by, all.seconds, &all.view)
+                    (turn, by, seconds, &view, &lender),
+                    (all.turn, all.by, all.seconds, &all.view, &all.lender)
                 );
                 all.can_help.push(can_help);
             }

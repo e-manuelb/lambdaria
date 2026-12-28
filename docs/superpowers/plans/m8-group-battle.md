@@ -285,6 +285,7 @@ Technical choices settled here, so no task has to reopen them:
 - [ ] Reuse the solo screen's parts: card, options, boss life, result. Add whose turn, the clock, help, removed options, "who is still reading", the helps and coffee of each one, and the endings.
 - [ ] The text of `GroupRefusal::Removed` is `group-removed-by-leader`, in both languages, unless Task 8 already added it with the other refusals.
 - [ ] The text of `GroupRefusal::Away` is `group-out-for-missed-turns`, in both languages, unless Task 8 already added it. PT: "Você saiu do grupo: perdeu dois turnos seguidos." EN: "You are out of the group: you missed two turns in a row."
+- [ ] A report about an extra question names `QuestionPlace::Chapter` and the `lender` of its `GroupTurn`; without a `lender`, `QuestionPlace::Boss` and the boss.
 - [ ] The tags and the check are also text for screen readers: the stage is a picture, and nothing is told by it alone.
 - [ ] The clock is drawn from the seconds the server sent; at zero the client waits for the server and never passes the turn by itself.
 - [ ] Your turn, a help and the last 20 seconds are announced to screen readers once each, not every second. Reduced motion is respected. Everything works by keyboard.
