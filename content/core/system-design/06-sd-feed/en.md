@@ -1139,7 +1139,7 @@ cursor: repeated []
 
 ```notes
 11 = "Page 1 has the ids 100 to 81. With 3 new posts on top, OFFSET 20 starts three positions earlier."
-12 = "In **SQL** (Structured Query Language): `WHERE id < :lastSeen`. In Active Record, `where(id: ...last).order(id: :desc).limit(20)`, with no COUNT."
+12 = "In **SQL** (Structured Query Language): `WHERE id < :last_seen`. In Active Record, `where(id: ...last).order(id: :desc).limit(20)`, with no COUNT."
 ```
 
 # Going deeper: what the interviewer digs into

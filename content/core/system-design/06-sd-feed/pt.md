@@ -1139,7 +1139,7 @@ cursor: repetidos []
 
 ```notes
 11 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o OFFSET 20 começa três posições antes."
-12 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimoVisto`. No Active Record, `where(id: ...ultimo).order(id: :desc).limit(20)`, sem COUNT."
+12 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimo_visto`. No Active Record, `where(id: ...ultimo).order(id: :desc).limit(20)`, sem COUNT."
 ```
 
 # Mais fundo: o que o entrevistador cava
