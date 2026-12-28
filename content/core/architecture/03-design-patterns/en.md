@@ -501,7 +501,7 @@ duplicate code: PIX
 
 ```notes
 5 = "In the app, `services.AddSingleton<IMethod, Pix>()` and friends replace this list; the constructor stays the same."
-54 = "`ToDictionary` throws `ArgumentException` on a repeated key: the failure shows up at startup, not at 3 a.m."
+54 = "`ToDictionary` throws `ArgumentException` on a repeated key: the failure shows up as soon as `Payments` is built."
 ```
 
 # Pick by the axis that changes

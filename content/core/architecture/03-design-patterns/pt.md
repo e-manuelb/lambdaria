@@ -501,7 +501,7 @@ código repetido: PIX
 
 ```notes
 5 = "No app, `services.AddSingleton<IMeio, Pix>()` e os outros substituem essa lista; o construtor continua igual."
-54 = "`ToDictionary` lança `ArgumentException` em chave repetida: a falha aparece na subida, não às 3 h."
+54 = "`ToDictionary` lança `ArgumentException` em chave repetida: a falha aparece assim que o `Pagamentos` é montado."
 ```
 
 # Escolher pelo eixo que muda
