@@ -61,8 +61,10 @@ canvas.look-body {
   padding-top: var(--s3);
   border-top: 1px solid var(--line);
 }
-/* In place of the options until the look comes: over both columns. */
-.look-ed > .look-wait {
+/* In place of the options until the look comes: with no preview beside them,
+   the line and what is under it take both columns. */
+.look-ed > .look-wait,
+.look-wait ~ .look-more {
   grid-column: 1 / -1;
 }
 .look-more .prof-choices {
