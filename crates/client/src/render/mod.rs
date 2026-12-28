@@ -38,8 +38,8 @@
 //!   states, links, routes, markers and where the banners go.
 //!
 //! Every module but `cache`, `bubbles`, `topdown::cache`,
-//! `battle_stage::painter` and the last function of `group_signs` is free of browser APIs, so its tests run on
-//! the host with `cargo test`.
+//! `battle_stage::painter` and `group_signs::draw` is free of browser APIs,
+//! so its tests run on the host with `cargo test`.
 
 // Book ch. 7 (modules): `render/mod.rs` is the `render` module; each line
 // below loads a file from `render/`. `pub` lets `scene.rs` use them.

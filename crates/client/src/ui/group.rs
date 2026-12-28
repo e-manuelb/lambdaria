@@ -11,8 +11,9 @@ use std::rc::Rc;
 
 use lambdaria_shared::content::{BossId, Track};
 use lambdaria_shared::lesson::Outline;
+use lambdaria_shared::progress::Missing;
 use lambdaria_shared::protocol::{ClientMsg, GroupId, PlayerId};
-use lambdaria_shared::study::{GroupRefusal, Missing};
+use lambdaria_shared::study::GroupRefusal;
 use lambdaria_shared::world::Barred;
 use leptos::html;
 use leptos::prelude::*;
