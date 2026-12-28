@@ -26,6 +26,7 @@ go = "Go para algoritmos"
 js-ts = "JavaScript/TypeScript para algoritmos"
 kotlin = "Kotlin para algoritmos"
 c-cpp = "C++ para algoritmos"
+php = "PHP para algoritmos"
 +++
 
 # Cada ideia tem uma classe
@@ -696,6 +697,99 @@ no vector: Ana
 
 {{quiz:c1-trap-7}}
 
+# Toda ideia tem uma estrutura {track=php}
+
+- O algoritmo dá a ideia e o PHP já traz a estrutura: o array é um hash map ordenado, SplQueue é uma fila, SplMinHeap entrega o menor primeiro.
+- Fila é enqueue + dequeue; pilha é $a[] = e array_pop, a mesma ponta.
+- Uma chave que falta dá um aviso e null: ?? dá um valor padrão no lugar.
+- Um array guarda qualquer valor, mas as chaves são só int ou string: '7' é guardado como o int 7.
+- O PHP não tem tipo conjunto na linguagem: uso os valores como chaves e pergunto com isset.
+
+## ideia.md
+
+```md
+# Toda ideia tem uma estrutura
+- **Array:** lista e hash map em um só, com as chaves na ordem de inserção.
+- **Busca por chave:** `$preco['maca']`, O(1) em média. "Já vi isso?": `isset($vistos[$id])`.
+- **Fila:** `SplQueue`: `enqueue` no fim, `dequeue` no começo.
+- **Pilha:** um array comum: `$a[] = $x` e `array_pop($a)`.
+- **Menor primeiro:** `SplMinHeap`: `insert`, depois `extract`.
+- **Chaves** são int ou string. Um array como chave lança um `TypeError`.
+```
+
+```notes
+6 = "`SplMaxHeap` entrega o maior primeiro."
+```
+
+```panel
+kind = "table"
+title = "Ideia → PHP"
+header = ["Ideia", "Estrutura"]
+rows = [
+  ["lista que cresce", "array (chaves 0, 1, 2…)"],
+  ["hash map", "array com chaves"],
+  ["conjunto", "chaves de array + `isset`"],
+  ["fila", "`SplQueue`: `enqueue` / `dequeue`"],
+  ["pilha", "array: `[]` / `array_pop`"],
+  ["fila de prioridade", "`SplMinHeap` / `SplMaxHeap`"],
+  ["grafo", "array de arrays"],
+]
+```
+
+## colecoes.php
+
+```php
+<?php
+declare(strict_types=1);
+
+// fila: entra por uma ponta, sai pela outra
+$fila = new SplQueue();
+$fila->enqueue('Ana');
+$fila->enqueue('Bia');
+echo "fila: ", $fila->dequeue(), "\n";
+
+// pilha: entra e sai pela mesma ponta
+$pilha = ['rascunho', 'revisão'];
+$pilha[] = 'publicar';
+echo "pilha: ", array_pop($pilha), "\n";
+
+// hash map: ?? dá 0 para uma chave que falta
+$estoque = [];
+foreach (['caneca', 'caneta', 'caneca'] as $sku) {
+    $estoque[$sku] = ($estoque[$sku] ?? 0) + 1;
+}
+echo "caneca: ", $estoque['caneca'], "\n";
+
+// o menor sai primeiro
+$prazos = new SplMinHeap();
+foreach ([30, 5, 12] as $minutos) {
+    $prazos->insert($minutos);
+}
+echo "próximo prazo: ", $prazos->extract(), "\n";
+
+// uma chave como '7' é guardada como o int 7
+$lugares = ['7' => 'Ana'];
+echo "chave: ", gettype(array_key_first($lugares)), "\n";
+```
+
+```output
+fila: Ana
+pilha: publicar
+caneca: 2
+próximo prazo: 5
+chave: integer
+```
+
+```notes
+5 = "`SplQueue` é uma lista ligada: as duas pontas são O(1)."
+18 = "Uma chave que ainda não existe conta como 0, sem aviso."
+31 = "`array_key_first` devolve a primeira chave: aqui um int, não o texto escrito."
+```
+
+## armadilha.php
+
+{{quiz:c1-trap-8}}
+
 # Mesmo objeto ou mesmo valor
 
 - Num objeto, == pergunta "é o mesmo objeto?" e equals pergunta "tem o mesmo valor?". Só num primitivo o == compara valor.
@@ -1351,6 +1445,94 @@ NaN == NaN: false
 
 {{quiz:c2-incident-7}}
 
+# Mesmo valor ou mesmo objeto {track=php}
+
+- == compara valores depois de converter tipos; === exige também o mesmo tipo e, em objetos, a mesma instância.
+- Duas strings numéricas são comparadas como números pelo ==: '007' == '7' é true. Para texto, ===.
+- in_array e array_search usam == a menos que eu passe true no terceiro argumento.
+- Objetos com == comparam as propriedades; com ===, se são o mesmo objeto.
+
+## ideia.md
+
+```md
+# Mesmo valor ou mesmo objeto
+- `==` converte e depois compara. `===` compara **tipo e valor** sem converter.
+- Duas strings numéricas são comparadas como números: `'1e3' == '1000'` é true.
+- Objetos: `==` compara as propriedades; `===` pergunta **"é o mesmo objeto?"**.
+- Arrays: `===` exige também a mesma ordem das chaves; `==` só os mesmos pares.
+- `spl_object_id` dá um número que identifica um objeto enquanto ele vive.
+- Segredos (tokens, hashes): `hash_equals`, nunca `==`.
+```
+
+```notes
+4 = "Desde o PHP 8, `0 == 'abc'` é false: uma string não numérica é comparada como texto."
+```
+
+```panel
+kind = "table"
+title = "O que == e === comparam"
+header = ["Valores", "==", "==="]
+rows = [
+  ["int e int", "valor", "valor e tipo"],
+  ["duas strings numéricas", "como números", "texto"],
+  ["objetos", "propriedades", "mesma instância"],
+  ["arrays", "mesmos pares", "mesmos pares, ordem e tipos"],
+]
+```
+
+## igualdade.php
+
+```php
+<?php
+declare(strict_types=1);
+
+class Dinheiro
+{
+    public function __construct(public int $centavos) {}
+}
+
+$a = new Dinheiro(500);
+$b = new Dinheiro(500);
+$c = $a;
+echo "a == b: ", var_export($a == $b, true), "\n";
+echo "a === b: ", var_export($a === $b, true), "\n";
+echo "a === c: ", var_export($a === $c, true), "\n";
+
+// duas strings numéricas viram números no ==
+echo "'007' == '7': ", var_export('007' == '7', true), "\n";
+echo "'007' === '7': ", var_export('007' === '7', true), "\n";
+
+$codigos = ['007', '010'];
+echo "solto: ",
+    var_export(in_array('10', $codigos), true), "\n";
+echo "estrito: ",
+    var_export(in_array('10', $codigos, true), true), "\n";
+```
+
+```output
+a == b: true
+a === b: false
+a === c: true
+'007' == '7': true
+'007' === '7': false
+solto: true
+estrito: false
+```
+
+```notes
+11 = "`$c` e `$a` são o mesmo objeto: atribuir não o copia."
+17 = "Os dois lados parecem números: 7 e 7."
+24 = "Estrito: mesmo tipo e mesmo texto, então '10' não é '010'."
+```
+
+## armadilha.php
+
+{{quiz:c2-trap-8}}
+
+## incidente-dono.log
+
+{{quiz:c2-incident-8}}
+
 # O que o compilador deixa passar
 
 - map.get de uma chave ausente devolve null, e desembrulhar null num int dá NullPointerException. Uso getOrDefault.
@@ -1961,6 +2143,96 @@ ficaram: 2 3
 ## incidente-reajuste.log
 
 {{quiz:c3-incident-7}}
+
+# O que o runtime deixa passar {track=php}
+
+- Um int que passa de PHP_INT_MAX vira float, sem erro, e perde precisão.
+- Uma chave que falta dá aviso e null, e o script segue. ?? e isset dizem o padrão.
+- / dá float quando o resultado não é exato; intdiv fica int. Dinheiro é int em centavos, com round antes do (int).
+- Arrays são copiados na escrita; uma referência que sobra de um foreach segue mudando o último item: faça unset.
+- array_search devolve a chave ou false, e a chave 0 é falsa: compare com ===.
+
+## ideia.md
+
+```md
+# O que o runtime deixa passar
+- **Estouro:** passando de `PHP_INT_MAX` o int vira float.
+- **Chave que falta:** aviso e `null`. Use `$a[$k] ?? 0`.
+- **Divisão:** `/` pode dar float, e um float é recusado onde se declara `int` (`strict_types`).
+- **Dinheiro em float:** `(int)` corta as casas, então `round` antes.
+- **Referência no foreach:** depois de `foreach ($a as &$x)`, `$x` ainda aponta o último item.
+- **array_search** devolve a chave ou `false`. A chave `0` conta como falso num `if`.
+```
+
+```notes
+4 = "`declare(strict_types=1)` faz o PHP recusar um float num parâmetro `int` com um `TypeError`."
+```
+
+```panel
+kind = "table"
+title = "Surpresa em produção → causa → correção"
+header = ["Surpresa", "Causa", "Correção"]
+rows = [
+  ["total errado por um centavo", "`(int)` de um float", "`round` antes, ou centavos em int"],
+  ["total com casas decimais", "`/` ou int além do limite", "`intdiv`, conferir o limite"],
+  ["o primeiro item é ignorado", "chave 0 lida como falso", "`=== false`"],
+  ["o último item duplica", "referência que sobrou", "`unset($x)`"],
+]
+```
+
+## execucao.php
+
+```php
+<?php
+declare(strict_types=1);
+
+// passando do maior int, o resultado vira float
+$grande = PHP_INT_MAX;
+echo gettype($grande + 1), "\n";
+
+// intdiv fica int; / dá float quando não é exato
+echo intdiv(7, 2), " e ", 7 / 2, "\n";
+
+// dinheiro em float perde um centavo; arredonde antes
+echo (int) (0.57 * 100), " vs ",
+    (int) round(0.57 * 100), "\n";
+
+// o array é copiado na primeira escrita
+$original = [10, 20];
+$copia = $original;
+$copia[] = 30;
+echo count($original), " e ", count($copia), "\n";
+
+// a variável por referência sobrevive ao laço: unset
+$precos = [100, 200];
+foreach ($precos as &$preco) {
+    $preco *= 2;
+}
+unset($preco);
+echo implode(' ', $precos), "\n";
+```
+
+```output
+double
+3 e 3.5
+56 vs 57
+2 e 3
+200 400
+```
+
+```notes
+5 = "Em 64 bits, `PHP_INT_MAX` é cerca de 9,2 × 10¹⁸."
+12 = "0.57 * 100 é 56.99999999999999 em binário, e `(int)` corta para 56."
+26 = "Sem isso, a variável continuaria ligada ao último item."
+```
+
+## armadilha.php
+
+{{quiz:c3-trap-8}}
+
+## incidente-relatorio.log
+
+{{quiz:c3-incident-8}}
 
 # Mais fundo: o que o entrevistador cava
 
@@ -2590,5 +2862,104 @@ rows = [
   ["maior chave ≤ x", "`upper_bound(x)` e um passo atrás"],
   ["menor chave ≥ x", "`lower_bound(x)`"],
   ["menor chave > x", "`upper_bound(x)`"],
+]
+```
+
+# Mais fundo: o que o entrevistador cava {track=php}
+
+- SplDoublyLinkedList só ganha quando mexo nas pontas; chegar à posição i custa O(i).
+- Mesmo no meio ela costuma perder: nós espalhados saem do cache da CPU, e cada item custa um nó a mais.
+- Acrescentar com [] é O(1) amortizado: o array dobra, e as cópias ficam raras.
+- O PHP não traz um mapa ordenado: mantenho as chaves em ordem com ksort e procuro nelas; a busca binária responde a uma faixa em O(log n).
+
+## ideia.md
+
+```md
+# Onde a tabela de Big O mente
+- Pela tabela, uma lista ligada insere no meio em O(1). Mas chegar à posição i custa O(n).
+- O array guarda uma lista compacta lado a lado: o próximo item já está no cache.
+- Cada nó de uma lista ligada é um salto na memória, fora do cache da CPU (Central Processing Unit).
+- `array_merge` monta um array **novo** com todos os itens a cada vez.
+- Dados ordenados e pergunta de faixa: `ksort`, depois busca binária.
+```
+
+```notes
+3 = "O nome técnico é pointer chasing: seguir ponteiro após ponteiro, cada um num canto da memória."
+```
+
+```panel
+kind = "table"
+title = "O que a tabela de Big O não mostra"
+caption = "Para fila ou pilha, SplQueue ou array_pop: O(1) nas pontas."
+header = ["", "array (lista)", "SplDoublyLinkedList"]
+rows = [
+  ["memória", "contígua", "nós espalhados"],
+  ["por item", "o valor", "um nó com valor e duas setas"],
+  ["ler o próximo", "já veio no cache", "salto na memória"],
+]
+```
+
+## armadilha.php
+
+{{quiz:c4-trap-8}}
+
+## faixas.php
+
+```php
+<?php
+declare(strict_types=1);
+
+// a maior chave <= x, com busca binária nas chaves ordenadas
+function chaveAbaixo(array $chaves, int $x): ?int
+{
+    $lo = 0;
+    $hi = count($chaves) - 1;
+    $achada = null;
+    while ($lo <= $hi) {
+        $mid = $lo + intdiv($hi - $lo, 2);
+        if ($chaves[$mid] <= $x) {
+            $achada = $chaves[$mid];
+            $lo = $mid + 1;
+        } else {
+            $hi = $mid - 1;
+        }
+    }
+    return $achada;
+}
+
+// peso mínimo (kg) -> preço do frete
+$frete = [10 => 25, 0 => 10, 5 => 18];
+ksort($frete); // ordena pela chave
+$minimos = array_keys($frete);
+
+$faixa = chaveAbaixo($minimos, 7);
+echo "7 kg: faixa $faixa, preço $frete[$faixa]\n";
+
+$abaixo = array_filter($minimos, fn($kg) => $kg < 10);
+echo "abaixo de 10: ", implode(' ', $abaixo), "\n";
+echo "última abaixo de 10: ", end($abaixo), "\n";
+```
+
+```output
+7 kg: faixa 5, preço 18
+abaixo de 10: 0 5
+última abaixo de 10: 5
+```
+
+```notes
+9 = "Guarda o melhor candidato até agora."
+24 = "Ordena pela chave; `sort` jogaria as chaves fora."
+30 = "`array_filter` olha todos os itens, O(n); a busca acima é O(log n). `end` devolve o último valor."
+```
+
+```panel
+kind = "table"
+title = "Perguntas de faixa em chaves ordenadas"
+caption = "Busca binária é O(log n); filtrar é O(n)."
+header = ["Pergunta", "Como"]
+rows = [
+  ["a maior chave ≤ x", "busca binária, guarda o candidato"],
+  ["a menor chave ≥ x", "busca binária, o outro lado"],
+  ["tudo antes de x", "`array_filter` ou `array_slice`"],
 ]
 ```

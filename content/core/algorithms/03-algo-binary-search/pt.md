@@ -399,6 +399,54 @@ ultimo de 1000000: 20 chutes
 19 = "O meio já foi olhado: sai do intervalo."
 ```
 
+```php name=busca_binaria.php
+<?php
+declare(strict_types=1);
+
+function buscar(array $lista, int $alvo): int
+{
+    $baixo = 0;
+    $alto = count($lista) - 1;
+    $chutes = 0;
+    while ($baixo <= $alto) {
+        $meio = $baixo + intdiv($alto - $baixo, 2);
+        $chutes++;
+        if ($lista[$meio] === $alvo) {
+            echo "$chutes chutes\n";
+            return $meio;
+        }
+        if ($lista[$meio] > $alvo) {
+            $alto = $meio - 1;
+        } else {
+            $baixo = $meio + 1;
+        }
+    }
+    return -1;
+}
+
+echo "63 em 1..100: ";
+buscar(range(1, 100), 63);
+
+// pior caso: buscar o último
+foreach ([100, 200, 1_000_000] as $n) {
+    echo "último de $n: ";
+    buscar(range(1, $n), $n);
+}
+```
+
+```output
+63 em 1..100: 6 chutes
+último de 100: 7 chutes
+último de 200: 8 chutes
+último de 1000000: 20 chutes
+```
+
+```notes
+9 = "Enquanto sobrar alguém para olhar."
+10 = "Por que não (baixo + alto) / 2? Cap. 3. `intdiv` mantém o meio um int."
+17 = "O meio já foi conferido: corta com ±1."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -679,6 +727,33 @@ k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
 ```notes
 20 = "k buscas lineares: k × n passos."
 21 = "Ordenar uma vez (n log n) e fazer k buscas binárias."
+```
+
+```php name=ordenar_compensa.php
+<?php
+declare(strict_types=1);
+
+$n = 1_000_000;
+$log = log($n, 2);
+foreach ([1, 20, 1000] as $k) {
+    $linear = $k * $n;
+    $ordenar = (int) round($n * $log + $k * $log);
+    $ganha = $linear < $ordenar ? 'linear' : 'ordenar';
+    printf("k=%d: %s x %s, ganha %s\n", $k,
+        number_format($linear, 0, ',', '.'),
+        number_format($ordenar, 0, ',', '.'), $ganha);
+}
+```
+
+```output
+k=1: 1.000.000 x 19.931.589, ganha linear
+k=20: 20.000.000 x 19.931.967, ganha ordenar
+k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
+```
+
+```notes
+7 = "k buscas lineares: k · n."
+8 = "`sort`, O(n log n), mais k buscas binárias de log n."
 ```
 
 ```panel
@@ -1409,6 +1484,140 @@ lines = [
   "`binary_search`: um `bool`.",
   "`lower_bound`: um iterador; `end()` se todos são menores. Antes de usar `*it`, confira.",
   "As duas exigem a sequência já ordenada.",
+]
+```
+
+# Escrever sua própria busca binária sem bug {track=php}
+
+- Cada linha sai do invariante: se o alvo existe, está entre lo e hi, então laço com <= e cortes com ±1.
+- O meio é lo + intdiv(hi - lo, 2): passando de PHP_INT_MAX a soma vira float, que o intdiv recusa.
+- O PHP não traz busca binária: array_search anda um por um, O(n).
+- Os índices precisam ser 0, 1, 2…: depois de unset, array_values os renumera.
+
+## ideia.md
+
+```md
+# O invariante escreve o código
+Invariante: **se o alvo existe, está em [lo, hi]**.
+Comece com `$lo = 0` e `$hi = count($a) - 1`: a lista toda.
+`while ($lo <= $hi)`: o intervalo ainda não esvaziou.
+Cortes `$mid + 1` e `$mid - 1`: `$a[$mid]` já foi conferido, e o intervalo sempre encolhe.
+Meio: `$lo + intdiv($hi - $lo, 2)`, que continua int.
+Numa lista de textos ordenada com `SORT_STRING`, compare com `strcmp`, não com `<`.
+Acabou o laço: o alvo não existe. Errar o ±1 dá laço infinito ou item pulado.
+```
+
+```notes
+4 = "Com `$lo == $hi` ainda falta conferir um item."
+```
+
+```panel
+kind = "flow"
+title = "A busca no quadro"
+steps = [
+  "lo = 0, hi = n - 1",
+  "while lo <= hi",
+  "mid = lo + intdiv(hi - lo, 2)",
+  "a[mid] === alvo",
+  "a[mid] < alvo",
+  "a[mid] > alvo",
+  "fim do laço",
+]
+```
+
+## armadilha.php
+
+{{quiz:c3-trap-8}}
+
+## meio_sem_estouro.php
+
+```php
+<?php
+declare(strict_types=1);
+
+// dois índices perto do maior int
+$baixo = PHP_INT_MAX - 10;
+$alto = PHP_INT_MAX - 2;
+
+echo "baixo + alto: ", gettype($baixo + $alto), "\n";
+try {
+    $meio = intdiv($baixo + $alto, 2);
+} catch (TypeError $e) {
+    echo "intdiv recusa um float\n";
+}
+
+$meio = $baixo + intdiv($alto - $baixo, 2);
+echo "meio seguro: ", gettype($meio), ", ",
+    $meio === PHP_INT_MAX - 6 ? "certo" : "errado", "\n";
+```
+
+```output
+baixo + alto: double
+intdiv recusa um float
+meio seguro: integer, certo
+```
+
+```notes
+8 = "Passando de `PHP_INT_MAX` a soma vira float, e um float não guarda todo int."
+15 = "A diferença entre as pontas é pequena, então essa soma nunca sai do limite."
+```
+
+## primeira_ocorrencia.php
+
+```php
+<?php
+declare(strict_types=1);
+
+function primeira(array $a, int $alvo): int
+{
+    $lo = 0;
+    $hi = count($a) - 1;
+    $candidato = -1;
+    while ($lo <= $hi) {
+        $mid = $lo + intdiv($hi - $lo, 2);
+        if ($a[$mid] === $alvo) {
+            $candidato = $mid;
+            $hi = $mid - 1;
+        } elseif ($a[$mid] < $alvo) {
+            $lo = $mid + 1;
+        } else {
+            $hi = $mid - 1;
+        }
+    }
+    return $candidato;
+}
+
+$a = [10, 20, 20, 20, 30];
+echo "array_search, 20: ", array_search(20, $a), "\n";
+echo "primeira, 20: ", primeira($a, 20), "\n";
+echo "primeira, 25: ", primeira($a, 25), "\n";
+
+unset($a[0]); // as chaves agora começam em 1
+echo "chaves: ", implode(' ', array_keys($a)), "\n";
+$a = array_values($a); // renumera a partir de 0
+echo "chaves: ", implode(' ', array_keys($a)), "\n";
+```
+
+```output
+array_search, 20: 1
+primeira, 20: 1
+primeira, 25: -1
+chaves: 1 2 3 4
+chaves: 0 1 2 3
+```
+
+```notes
+12 = "Achou: guarda e continua à esquerda."
+24 = "`array_search` olha um por um, então não precisa de lista ordenada."
+28 = "`unset` mantém as outras chaves: a posição 0 passa a faltar."
+```
+
+```panel
+kind = "text"
+title = "O que as funções devolvem"
+lines = [
+  "`array_search`: a chave, ou **false**. Compara um por um.",
+  "Uma busca binária sua: o índice, ou **-1** (ou o marcador que você escolher).",
 ]
 ```
 

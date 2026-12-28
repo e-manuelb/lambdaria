@@ -372,6 +372,53 @@ lista: 1 seta, 2 saltos ate pao
 25 = "O nó novo aponta para o antigo primeiro: ninguém se move."
 ```
 
+```php name=gavetas.php
+<?php
+declare(strict_types=1);
+
+class No
+{
+    public function __construct(
+        public string $item,
+        public ?No $proximo = null,
+    ) {}
+}
+
+// array: inserir no início empurra todos
+$arr = ['café', 'pão', 'ovos', null];
+$empurroes = 0;
+for ($i = 2; $i >= 0; $i--) {
+    $arr[$i + 1] = $arr[$i];
+    $empurroes++;
+}
+$arr[0] = 'leite';
+echo "array: $empurroes empurrões, arr[2] = $arr[2]\n";
+
+// lista: inserir no início muda 1 seta
+$inicio = new No('café',
+    new No('pão', new No('ovos')));
+$inicio = new No('leite', $inicio);
+
+// ler a posição 2: seguir as setas
+$atual = $inicio;
+$saltos = 0;
+for ($i = 0; $i < 2; $i++) {
+    $atual = $atual->proximo;
+    $saltos++;
+}
+echo "lista: 1 seta, $saltos saltos até $atual->item\n";
+```
+
+```output
+array: 3 empurrões, arr[2] = pão
+lista: 1 seta, 2 saltos até pão
+```
+
+```notes
+15 = "De trás para frente, senão um item apaga o vizinho. `array_unshift` também precisa mover todos: O(n)."
+25 = "O nó novo aponta para o antigo primeiro: ninguém se move. O PHP traz uma lista ligada pronta, a `SplDoublyLinkedList`."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -1005,6 +1052,112 @@ reserve: 0 trocas, 0 copias
 
 {{quiz:c2-incident-7}}
 
+# O array por dentro {track=php}
+
+- Um array do PHP é um hash map ordenado; com chaves 0, 1, 2… em ordem ele é compacto: os valores ficam lado a lado.
+- Encheu? A capacidade dobra e tudo é copiado: raramente, então acrescentar com [] é O(1) amortizado.
+- array_shift e array_unshift movem os itens e renumeram as chaves inteiras: uma fila com eles vira O(n²). Use SplQueue.
+- unset não renumera: deixa um buraco nas chaves.
+- No dia a dia, um array comum; para fila, SplQueue.
+
+## ideia.md
+
+```md
+# O array por dentro
+- Um **array** e dois números: quantos itens e quantas vagas ele tem.
+- Encheu? Um bloco com o **dobro** do tamanho e uma cópia de tudo: O(n), cada vez mais raro.
+- Diluído entre os appends: **O(1) amortizado**.
+- Sabe o tamanho de antemão? `new SplFixedArray($n)` já tem todas as vagas.
+- `array_shift` e `array_unshift` renumeram as chaves inteiras: O(n) cada.
+- `unset($a[0])` é O(1), mas as outras chaves ficam como estão.
+- **SplQueue**: nós ligados, `enqueue` e `dequeue` em O(1).
+```
+
+```notes
+3 = "A menor capacidade do PHP é de 8 vagas."
+```
+
+```panel
+kind = "flow"
+title = "Mais um item com []"
+steps = [
+  "`$a[] = $x`",
+  "tem vaga livre?",
+  "não: dobra a capacidade",
+  "copia tudo",
+  "grava o item",
+]
+```
+
+## crescimento.php
+
+```php
+<?php
+declare(strict_types=1);
+
+const N = 1_000_000;
+
+// quantas cópias até caber N itens
+function copias(int $cap, bool $dobra): int
+{
+    $copias = 0;
+    while ($cap < N) {
+        $copias += $cap; // cheio: copia tudo
+        $cap = $dobra ? $cap * 2 : $cap + 10;
+    }
+    return $copias;
+}
+
+$g = copias(8, true);
+printf("dobrando: %s cópias (%s por add)\n",
+    number_format($g, 0, ',', '.'),
+    number_format($g / N, 1, ',', '.'));
+$d = copias(8, false);
+printf("de 10 em 10: %s cópias (%s por add)\n",
+    number_format($d, 0, ',', '.'),
+    number_format(intdiv($d, N), 0, ',', '.'));
+
+// tirar do início de um array renumera as chaves
+$fila = [10 => 'ana', 11 => 'bia', 12 => 'caio'];
+array_shift($fila);
+echo "chaves após array_shift: ",
+    implode(' ', array_keys($fila)), "\n";
+
+// SplQueue: a frente sai, ninguém mais se mexe
+$vez = new SplQueue();
+$vez->enqueue('ana');
+$vez->enqueue('bia');
+echo "SplQueue atende: ", $vez->dequeue(), "\n";
+```
+
+```output
+dobrando: 1.048.568 cópias (1,0 por add)
+de 10 em 10: 50.000.300.000 cópias (50.000 por add)
+chaves após array_shift: 0 1
+SplQueue atende: ana
+```
+
+```notes
+11 = "Cada cópia é maior que a anterior; crescer de 10 em 10 faz o total crescer como n²."
+12 = "A regra do PHP: dobrar a capacidade a cada vez que enche."
+28 = "A frente sai e todas as outras chaves são renumeradas."
+```
+
+```panel
+kind = "table"
+title = "1.000.000 de appends no fim"
+caption = "Dobrando: cerca de n. Aritmético: n²/20."
+header = ["Crescimento", "Cópias", "Por add"]
+rows = [
+  ["dobrando (o do PHP)", "~1 milhão", "1,0"],
+  ["de 10 em 10", "~50 bilhões", "~50 mil"],
+]
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-8}}
+
 # Mexer nas setas
 
 - Inverter uma lista é uma passada com três referências: guardo o seguinte, viro a seta para o anterior e avanço os dois. O(n) de tempo, O(1) de memória.
@@ -1574,6 +1727,93 @@ ciclo? true
 68 = "O último passa a apontar para o segundo nó: ciclo."
 ```
 
+```php name=setas.php
+<?php
+declare(strict_types=1);
+
+class No
+{
+    public function __construct(
+        public string $item,
+        public ?No $proximo = null,
+    ) {}
+}
+
+function inverter(?No $inicio): ?No
+{
+    $anterior = null;
+    $atual = $inicio;
+    while ($atual !== null) {
+        $seguinte = $atual->proximo;
+        $atual->proximo = $anterior;
+        $anterior = $atual;
+        $atual = $seguinte;
+    }
+    return $anterior;
+}
+
+function meio(No $inicio): No
+{
+    $lenta = $rapida = $inicio;
+    while ($rapida !== null && $rapida->proximo !== null) {
+        $lenta = $lenta->proximo;
+        $rapida = $rapida->proximo->proximo;
+    }
+    return $lenta;
+}
+
+function temCiclo(No $inicio): bool
+{
+    $lenta = $rapida = $inicio;
+    while ($rapida !== null && $rapida->proximo !== null) {
+        $lenta = $lenta->proximo;
+        $rapida = $rapida->proximo->proximo;
+        if ($lenta === $rapida) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function mostrar(?No $no): string
+{
+    $texto = '';
+    while ($no !== null) {
+        $texto .= $no->item . ' → ';
+        $no = $no->proximo;
+    }
+    return $texto . '∅';
+}
+
+$ini = new No('café', new No('pão',
+    new No('ovos', new No('leite',
+        new No('suco')))));
+$ini = inverter($ini);
+echo mostrar($ini), "\n";
+echo "meio: ", meio($ini)->item, "\n";
+echo "ciclo? ", var_export(temCiclo($ini), true), "\n";
+
+$ultimo = $ini;
+while ($ultimo->proximo !== null) {
+    $ultimo = $ultimo->proximo;
+}
+$ultimo->proximo = $ini->proximo; // café → leite
+echo "ciclo? ", var_export(temCiclo($ini), true), "\n";
+```
+
+```output
+suco → leite → ovos → pão → café → ∅
+meio: ovos
+ciclo? false
+ciclo? true
+```
+
+```notes
+22 = "O antigo último nó é o novo início."
+30 = "Anda dois: ganha um nó por passo."
+41 = "`===` pergunta se os dois são o mesmo nó; `==` compararia o que há dentro deles."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -2009,6 +2249,70 @@ kind = "flow"
 title = "Os três trechos"
 steps = [
   "cabeça",
+  "a passos",
+  "b passos",
+  "c passos",
+]
+```
+
+# Mais fundo: o preço de cada passo e onde o ciclo começa {track=php}
+
+- Inserir no meio é O(n) dos dois jeitos: array_splice monta o array de novo numa passada em bloco; SplDoublyLinkedList anda nó a nó.
+- Por item, um array compacto guarda só o valor; um nó ligado guarda também duas setas, e cada nó é uma alocação.
+- Uma função que só lê um array o compartilha; a cópia acontece na primeira escrita.
+- Depois do encontro de Floyd, volto um ponteiro ao início e ando os dois de 1 em 1: eles se encontram no começo do ciclo.
+
+## ideia.md
+
+```md
+# O preço de cada passo
+- O Big O conta passos, não o preço de cada passo.
+- Inserir no meio é O(n) com `array_splice` e com uma lista ligada.
+- O array guarda os valores lado a lado: ler em ordem combina com o cache da CPU.
+- Uma lista ligada anda nó a nó, e cada salto pode ser um **cache miss**: uma ida à memória principal.
+- **Copy on write**: passar um array a uma função não custa nada até alguém escrever nele.
+- Um anel de objetos que apontam uns aos outros não tem ponta solta: o PHP só o libera quando o **coletor de ciclos** roda.
+```
+
+```notes
+7 = "`gc_collect_cycles` roda o coletor na hora; o PHP também o roda sozinho de vez em quando."
+```
+
+```panel
+kind = "table"
+title = "Por item guardado"
+caption = "Tamanhos medidos no PHP 8.5 de 64 bits."
+header = ["", "array (lista)", "SplDoublyLinkedList"]
+rows = [
+  ["memória", "o valor (16 bytes por vaga)", "um nó: valor e duas setas"],
+  ["extra", "capacidade de sobra", "uma alocação por item"],
+  ["inserir no meio", "O(n), uma passada em bloco", "O(n), um salto por nó"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-8}}
+
+## ciclo.md
+
+```md
+# Onde o ciclo começa
+- `a`: do início até o começo do ciclo. `b`: do começo até o encontro. `c`: do encontro de volta ao começo.
+- No encontro, a lenta andou `a + b`; a rápida, o dobro: `2(a + b)`.
+- A diferença, `a + b`, é um número inteiro de voltas: `a + b = k(b + c)`, então `a = c + (k − 1)` voltas.
+- Volto um ponteiro ao início e ando os dois de 1 em 1: depois de `a` passos, os dois estão no começo do ciclo.
+```
+
+```notes
+5 = "O que ficou no encontro anda c mais voltas inteiras: chega ao mesmo nó que o que saiu do início."
+```
+
+```panel
+kind = "flow"
+title = "Os três trechos"
+steps = [
+  "início",
   "a passos",
   "b passos",
   "c passos",

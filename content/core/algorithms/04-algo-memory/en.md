@@ -372,6 +372,53 @@ list: 1 arrow, 2 hops to bread
 25 = "The new node points to the old first one: nobody moves."
 ```
 
+```php name=slots.php
+<?php
+declare(strict_types=1);
+
+class Node
+{
+    public function __construct(
+        public string $item,
+        public ?Node $next = null,
+    ) {}
+}
+
+// array: inserting at the start shifts everyone
+$arr = ['coffee', 'bread', 'eggs', null];
+$shifts = 0;
+for ($i = 2; $i >= 0; $i--) {
+    $arr[$i + 1] = $arr[$i];
+    $shifts++;
+}
+$arr[0] = 'milk';
+echo "array: $shifts shifts, arr[2] = $arr[2]\n";
+
+// list: inserting at the start changes 1 arrow
+$head = new Node('coffee',
+    new Node('bread', new Node('eggs')));
+$head = new Node('milk', $head);
+
+// read position 2: follow the arrows
+$current = $head;
+$hops = 0;
+for ($i = 0; $i < 2; $i++) {
+    $current = $current->next;
+    $hops++;
+}
+echo "list: 1 arrow, $hops hops to $current->item\n";
+```
+
+```output
+array: 3 shifts, arr[2] = bread
+list: 1 arrow, 2 hops to bread
+```
+
+```notes
+15 = "Back to front, or an item overwrites its neighbor. `array_unshift` also has to move everyone: O(n)."
+25 = "The new node points to the old first one: nobody moves. PHP ships a ready linked list, `SplDoublyLinkedList`."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -1005,6 +1052,112 @@ reserve: 0 swaps, 0 copies
 
 {{quiz:c2-incident-7}}
 
+# Inside the array {track=php}
+
+- A PHP array is an ordered hash map; with keys 0, 1, 2… in order it is packed: the values sit side by side.
+- Full? The capacity doubles and everything is copied: rarely, so appending with [] is amortized O(1).
+- array_shift and array_unshift move the items and renumber the integer keys: a queue on them becomes O(n²). Use SplQueue.
+- unset does not renumber: it leaves a hole in the keys.
+- Day to day, a plain array; for a queue, SplQueue.
+
+## ideia.md
+
+```md
+# Inside the array
+- An **array** and two numbers: how many items and how many slots it has.
+- Full? A block **twice** as big and a copy of everything: O(n), rarer each time.
+- Spread over the appends: **amortized O(1)**.
+- Know the size up front? `new SplFixedArray($n)` has all slots from the start.
+- `array_shift` and `array_unshift` renumber the integer keys: O(n) each.
+- `unset($a[0])` is O(1), but the other keys stay as they are.
+- **SplQueue**: linked nodes, `enqueue` and `dequeue` in O(1).
+```
+
+```notes
+3 = "PHP's smallest capacity is 8 slots."
+```
+
+```panel
+kind = "flow"
+title = "One more item with []"
+steps = [
+  "`$a[] = $x`",
+  "is there a free slot?",
+  "no: double the capacity",
+  "copy everything",
+  "write the item",
+]
+```
+
+## growth.php
+
+```php
+<?php
+declare(strict_types=1);
+
+const N = 1_000_000;
+
+// how many copies until N items fit
+function copies(int $cap, bool $doubles): int
+{
+    $copies = 0;
+    while ($cap < N) {
+        $copies += $cap; // full: copy everything
+        $cap = $doubles ? $cap * 2 : $cap + 10;
+    }
+    return $copies;
+}
+
+$g = copies(8, true);
+printf("doubling: %s copies (%s per add)\n",
+    number_format($g),
+    number_format($g / N, 1));
+$d = copies(8, false);
+printf("10 at a time: %s copies (%s per add)\n",
+    number_format($d),
+    number_format(intdiv($d, N)));
+
+// taking from the front of an array renumbers the keys
+$queue = [10 => 'ana', 11 => 'bia', 12 => 'caio'];
+array_shift($queue);
+echo "keys after array_shift: ",
+    implode(' ', array_keys($queue)), "\n";
+
+// SplQueue: the front leaves, nobody else moves
+$line = new SplQueue();
+$line->enqueue('ana');
+$line->enqueue('bia');
+echo "SplQueue serves: ", $line->dequeue(), "\n";
+```
+
+```output
+doubling: 1,048,568 copies (1.0 per add)
+10 at a time: 50,000,300,000 copies (50,000 per add)
+keys after array_shift: 0 1
+SplQueue serves: ana
+```
+
+```notes
+11 = "Each copy is bigger than the last; adding 10 at a time makes the total grow as n²."
+12 = "The PHP rule: double the capacity each time it fills."
+28 = "The front leaves and every other key is renumbered."
+```
+
+```panel
+kind = "table"
+title = "1,000,000 appends at the end"
+caption = "Doubling: about n. Arithmetic: n²/20."
+header = ["Growth", "Copies", "Per add"]
+rows = [
+  ["doubling (PHP's)", "~1 million", "1.0"],
+  ["10 at a time", "~50 billion", "~50 thousand"],
+]
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-8}}
+
 # Moving the arrows
 
 - Reversing a list is one pass with three references: I save the next one, turn the arrow back to the previous one and move both forward. O(n) time, O(1) memory.
@@ -1574,6 +1727,93 @@ cycle? true
 68 = "The last one now points to the second node: a cycle."
 ```
 
+```php name=arrows.php
+<?php
+declare(strict_types=1);
+
+class Node
+{
+    public function __construct(
+        public string $item,
+        public ?Node $next = null,
+    ) {}
+}
+
+function reverse(?Node $head): ?Node
+{
+    $prev = null;
+    $current = $head;
+    while ($current !== null) {
+        $next = $current->next;
+        $current->next = $prev;
+        $prev = $current;
+        $current = $next;
+    }
+    return $prev;
+}
+
+function middle(Node $head): Node
+{
+    $slow = $fast = $head;
+    while ($fast !== null && $fast->next !== null) {
+        $slow = $slow->next;
+        $fast = $fast->next->next;
+    }
+    return $slow;
+}
+
+function hasCycle(Node $head): bool
+{
+    $slow = $fast = $head;
+    while ($fast !== null && $fast->next !== null) {
+        $slow = $slow->next;
+        $fast = $fast->next->next;
+        if ($slow === $fast) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function show(?Node $node): string
+{
+    $text = '';
+    while ($node !== null) {
+        $text .= $node->item . ' → ';
+        $node = $node->next;
+    }
+    return $text . '∅';
+}
+
+$head = new Node('coffee', new Node('bread',
+    new Node('eggs', new Node('milk',
+        new Node('juice')))));
+$head = reverse($head);
+echo show($head), "\n";
+echo "middle: ", middle($head)->item, "\n";
+echo "cycle? ", var_export(hasCycle($head), true), "\n";
+
+$last = $head;
+while ($last->next !== null) {
+    $last = $last->next;
+}
+$last->next = $head->next; // coffee → milk
+echo "cycle? ", var_export(hasCycle($head), true), "\n";
+```
+
+```output
+juice → milk → eggs → bread → coffee → ∅
+middle: eggs
+cycle? false
+cycle? true
+```
+
+```notes
+22 = "The old last node is the new head."
+30 = "Moves two: gains one node per step."
+41 = "`===` asks whether both are the same node; `==` would compare what is inside them."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1989,6 +2229,70 @@ rows = [
 ## incidente-heap.log
 
 {{quiz:c4-incident-7}}
+
+## ciclo.md
+
+```md
+# Where the cycle starts
+- `a`: from the head to the start of the cycle. `b`: from the start to the meeting point. `c`: from the meeting point back to the start.
+- At the meeting point, the slow one walked `a + b`; the fast one, double: `2(a + b)`.
+- The difference, `a + b`, is whole laps: `a + b = k(b + c)`, so `a = c + (k − 1)` laps.
+- I move one pointer back to the head and walk both 1 at a time: after `a` steps, both are at the start of the cycle.
+```
+
+```notes
+5 = "The one left at the meeting point walks c plus whole laps: it reaches the same node as the one that left the head."
+```
+
+```panel
+kind = "flow"
+title = "The three stretches"
+steps = [
+  "head",
+  "a steps",
+  "b steps",
+  "c steps",
+]
+```
+
+# Going deeper: the price of each step and where the cycle starts {track=php}
+
+- Inserting in the middle is O(n) both ways: array_splice rebuilds the array in one bulk pass; SplDoublyLinkedList walks node by node.
+- Per item, a packed array keeps only the value; a linked node also keeps two arrows, and each node is its own allocation.
+- A function that only reads an array shares it; the copy happens at the first write.
+- After Floyd's meeting point, I move one pointer back to the head and walk both 1 at a time: they meet at the start of the cycle.
+
+## ideia.md
+
+```md
+# The price of each step
+- Big O counts steps, not the price of each step.
+- Inserting in the middle is O(n) with `array_splice` and with a linked list.
+- The array keeps values side by side: reading in order suits the CPU cache.
+- A linked list walks node by node, and each hop can be a **cache miss**: a trip to main memory.
+- **Copy on write**: passing an array to a function costs nothing until someone writes to it.
+- A ring of objects that point to each other has no free end: PHP frees it only when its **cycle collector** runs.
+```
+
+```notes
+7 = "`gc_collect_cycles` runs the collector right away; PHP also runs it by itself now and then."
+```
+
+```panel
+kind = "table"
+title = "Per stored item"
+caption = "Sizes measured on 64-bit PHP 8.5."
+header = ["", "array (list)", "SplDoublyLinkedList"]
+rows = [
+  ["memory", "the value (16 bytes per slot)", "a node: value and two arrows"],
+  ["extra", "spare capacity", "one allocation per item"],
+  ["insert in the middle", "O(n), one bulk pass", "O(n), one hop per node"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-8}}
 
 ## ciclo.md
 
