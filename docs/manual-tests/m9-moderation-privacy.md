@@ -473,8 +473,8 @@ may write in the chat. Write down the SHA under test, and no name, GitHub id or 
 of an account. Every text sent is invented. Run it once in English and repeat S4, S6
 and S9 in Portuguese and on a phone.
 
-- [ ] **S1 Nobody else gets in.** The player and a guest see no "Moderation". In
-  each of the two browsers, open `https://api-staging.lambdaria.dev/mod/reports`:
+- [ ] **S1 Nobody else gets in.** The player and a guest see no "Moderation". The guest is a
+  private window with no sign-in. In each of the two, open `https://api-staging.lambdaria.dev/mod/reports`:
   403 for the player and 401 for the guest, with no report in the answer.
 - [ ] **S2 A new moderator** (P12, P17). The owner finds the moderator by
   "GitHub username" and adds them. After a reload the moderator has "Queue",
@@ -494,13 +494,15 @@ and S9 in Portuguese and on a phone.
 - [ ] **S7 The pause ends by itself.** At the time shown the chat opens, with no reload.
 - [ ] **S8 A restart keeps it.** The moderator reports the player again and pauses their
   chat for 24 hours. Wait for the next deploy of `main`, which restarts the server:
-  the pause is still there, with the same end. Do not start a deploy for this. Then
+  the pause is still there, with the same end. Do not start a deploy for this; if none comes in 24
+  hours, the step did not run, and is done again. Then
   the moderator lifts it in "History", and the chat opens.
 - [ ] **S9 A ban and its appeal** (P33, P37, P38). Note the player's level and XP. The
   moderator reports the player again and bans them for 1 day: the open game gives way to the ban
   screen, with the reason and the end. "Play as a guest" works and has no chat.
-  The player appeals, once. The owner reads it and chooses "Lift sanction":
-  the player is back, with the same level and XP.
+  "See my ban", under the account button, goes back to the screen, and the player appeals, once. The owner reads
+  it and chooses "Lift sanction": within 5 minutes the
+  player is back, with the same level and XP.
 - [ ] **S10 A name** (P50, P51). The moderator reports the player again, and the owner resets the name. The
   moderator, in the same room, sees the neutral name with no reload. The player
   reloads the page, reads the message and chooses another.

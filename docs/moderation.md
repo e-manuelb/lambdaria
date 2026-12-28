@@ -85,8 +85,9 @@ What you should know before you confirm:
 - **A deleted account can only have its report dismissed.**
 
 A report of a direct message between friends shows "somewhere else" as the
-room. It has up to 20 lines before the reported one too, however old. Those were
-private: read only what the decision needs.
+room. It has up to 20 lines before the reported one too, and they may be older than
+30 minutes: they go back 30 days at most, and never to before the two became
+friends. Those were private: read only what the decision needs.
 
 ## What each rule means
 
@@ -255,6 +256,10 @@ is marked "to confirm" is not settled.
 - **The same document says who registers:** a service that teenagers probably use must,
   once it has found such a case; one that found none, but sees a risk, for
   example because its players talk to each other, is recommended to.
+- **The first period to register is over.** It was 60 days from 2026-10-16, so until
+  2026-12-15, for a service that had already found a case. Registration stays open:
+  whoever missed the period, or finds a first case now, has to register
+  immediately (same document, question 12).
 - **The periods to send,** once they apply, count from when the case is confirmed: 12
   hours for a risk that is credible, imminent or under way, 72 hours for new
   material, 7 days for the rest (Portaria MJSP, Art. 8).
@@ -265,7 +270,7 @@ is marked "to confirm" is not settled.
 **To confirm, by the owner:**
 
 - whether these rules cover Lambdaria, and whether to register before the first
-  case. No exemption for a small or free project was found, nor one that names
+  case, since after one it has to be immediate. No exemption for a small or free project was found, nor one that names
   such a project as covered;
 - how to register without a company number (CNPJ);
 - where to send a case before NIDUS receives them: no official page read gives a
@@ -288,13 +293,14 @@ bosses. It is about mistakes in the content, not about people, and shows no
 sender.
 
 1. Each card is one question, in one language and one variant, with its open
-   notes, the oldest 200 at most: what is wrong, what the player wrote, where and when.
+   notes: what is wrong, what the player wrote, where and when. The list holds the
+   oldest 200 open notes in all; close some to see the next ones.
 2. The panel shows neither the question nor its answer. Whoever takes care of the
    questions looks it up in their private repository and corrects it there.
    **Never write an answer in an issue, a pull request or a chat.**
 3. "The questions changed after this note" means that a new version is out since. The
    mistake may already be fixed: check.
-4. **"Close note" closes every open note of that question,** also those that arrived
+4. **"Close note" closes every open note of that card,** also those that arrived
    after you loaded the list. It asks nothing, cannot be undone and is not in
    the history. Close it when the correction is made, or when there is nothing to
    correct.
