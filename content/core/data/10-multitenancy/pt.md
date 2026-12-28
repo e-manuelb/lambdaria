@@ -188,6 +188,30 @@ map[acme:8 birch:8 cobalt:7 dune:7]
 14 = "Uma falha no meio deixa duas versões em uso."
 ```
 
+```ruby name=atualizacao.rb
+esquemas = %w[acme birch cobalt dune].to_h { [it, 7] }
+
+esquemas.each_key do |tenant|
+  if tenant == "cobalt"
+    puts "V8 falhou em #{tenant}"
+    break
+  end
+  esquemas[tenant] = 8
+end
+
+puts esquemas
+```
+
+```output
+V8 falhou em cobalt
+{"acme" => 8, "birch" => 8, "cobalt" => 7, "dune" => 7}
+```
+
+```notes
+1 = "Um schema por tenant, todos na versão 7."
+6 = "Uma falha no meio deixa duas versões no ar."
+```
+
 ## incidente-cupom.log
 
 {{quiz:c1-incident-1}}
@@ -351,6 +375,31 @@ birch, pelo tenant: fatura 1 de birch
 ```notes
 16 = "Todo tenant tem uma fatura número 1."
 18 = "O tenant faz parte da chave."
+```
+
+```ruby name=cache_de_faturas.rb
+Chave = Data.define(:tenant, :numero)
+
+por_numero = {}
+por_tenant = {}
+%w[acme birch].each do |tenant|
+  fatura = "fatura 1 de #{tenant}"
+  por_numero[1] ||= fatura
+  por_tenant[Chave.new(tenant, 1)] ||= fatura
+end
+
+puts "birch, pelo número: #{por_numero[1]}"
+puts "birch, pelo tenant: #{por_tenant[Chave.new("birch", 1)]}"
+```
+
+```output
+birch, pelo número: fatura 1 de acme
+birch, pelo tenant: fatura 1 de birch
+```
+
+```notes
+7 = "Todo tenant tem uma fatura número 1."
+8 = "O tenant faz parte da chave."
 ```
 
 ## politica.sql
@@ -554,6 +603,31 @@ em rodízio: birch é o trabalho 2
 20 = "Um trabalho de cada tenant, por vez."
 ```
 
+```ruby name=rodizio.rb
+chegada = Array.new(100, "acme") << "birch"
+filas = chegada.group_by(&:itself)
+
+atendidos = []
+while atendidos.size < chegada.size
+  filas.each_value do |fila|
+    atendidos << fila.shift unless fila.empty?
+  end
+end
+
+puts "fila única: birch é o trabalho #{chegada.index("birch") + 1}"
+puts "em rodízio: birch é o trabalho #{atendidos.index("birch") + 1}"
+```
+
+```output
+fila única: birch é o trabalho 101
+em rodízio: birch é o trabalho 2
+```
+
+```notes
+1 = "Um trabalho da birch chega atrás de 100 da acme."
+7 = "Um trabalho de cada tenant, na sua vez."
+```
+
 ## incidente-fila.log
 
 {{quiz:c3-incident-1}}
@@ -725,6 +799,30 @@ requisições/s por shard: map[1:900 2:100]
 
 ```notes
 18 = "Os dados são copiados antes; esta linha só troca o endereço."
+```
+
+```ruby name=alocacao.rb
+TRAFEGO = { "baleia" => 900, "acme" => 40, "birch" => 30, "cobalt" => 30 }.freeze
+
+def mostrar(diretorio)
+  shards = Hash.new(0)
+  TRAFEGO.each { |tenant, rps| shards[diretorio.fetch(tenant)] += rps }
+  puts "requisições/s por shard: #{shards.sort.to_h}"
+end
+
+diretorio = { "baleia" => 1, "acme" => 1, "birch" => 2, "cobalt" => 2 }
+mostrar(diretorio)
+diretorio["acme"] = 2
+mostrar(diretorio)
+```
+
+```output
+requisições/s por shard: {1 => 940, 2 => 60}
+requisições/s por shard: {1 => 900, 2 => 100}
+```
+
+```notes
+11 = "Os dados são copiados antes; esta linha só muda o endereço."
 ```
 
 ```panel
