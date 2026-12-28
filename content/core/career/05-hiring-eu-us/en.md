@@ -284,6 +284,45 @@ resign 2026-03-02, earliest start 2026-06-02
 36 = "Calendar months, not 90 days."
 ```
 
+```kotlin name=overlap.kt
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+val SP: ZoneId = ZoneId.of("America/Sao_Paulo")
+val BERLIN: ZoneId = ZoneId.of("Europe/Berlin")
+
+// their day: 09:00-17:00
+fun day(d: LocalDate) {
+    val start = ZonedDateTime.of(d, LocalTime.of(9, 0), BERLIN)
+    val s = start.withZoneSameInstant(SP).toLocalTime()
+    val e = s.plusHours(8)
+    // yours: 09:00-18:00
+    val overlap = e.hour - 9
+    println("$d: their day is $s-$e in SP, overlap $overlap h")
+}
+
+fun main() {
+    day(LocalDate.of(2026, 1, 15)) // winter
+    day(LocalDate.of(2026, 7, 15)) // summer
+    // 3 months of notice
+    val resign = LocalDate.of(2026, 3, 2)
+    println("resign $resign, earliest start ${resign.plusMonths(3)}")
+}
+```
+
+```output
+2026-01-15: their day is 05:00-13:00 in SP, overlap 4 h
+2026-07-15: their day is 04:00-12:00 in SP, overlap 3 h
+resign 2026-03-02, earliest start 2026-06-02
+```
+
+```notes
+7 = "`ZoneId` follows daylight saving."
+24 = "Calendar months, not 90 days."
+```
+
 ```panel
 kind = "table"
 title = "Their clock vs São Paulo"
@@ -490,6 +529,35 @@ B: 240000 220000 220000 220000 160000
 ```notes
 15 = "Paid once; sometimes you pay it back if you leave before 1 year."
 18 = "Without refresh, year 5 plunges: ask whether there is a refresh and how it is decided."
+```
+
+```kotlin name=years.kt
+data class Offer(val name: String, val base: Int,
+                 val signOn: Int = 0, val grant: Int = 0) {
+    // 4-year vesting, sign-on only in year 1
+    fun year(y: Int) = base +
+        (if (y == 1) signOn else 0) +
+        (if (y <= 4) grant / 4 else 0)
+}
+
+fun main() {
+    val offers = listOf(Offer("A", 180_000),
+        Offer("B", 160_000, 20_000, 240_000))
+    for (offer in offers) {
+        val years = (1..5).joinToString(" ") { offer.year(it).toString() }
+        println("${offer.name}: $years")
+    }
+}
+```
+
+```output
+A: 180000 180000 180000 180000 180000
+B: 240000 220000 220000 220000 160000
+```
+
+```notes
+5 = "Paid once; sometimes you pay it back if you leave before 1 year."
+6 = "Without refresh, year 5 plunges: ask whether there is a refresh and how it is decided."
 ```
 
 ```panel

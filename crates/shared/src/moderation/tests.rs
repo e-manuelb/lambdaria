@@ -335,6 +335,45 @@ fn unknown_place_reads_as_other() {
     );
 }
 
+#[test]
+fn a_lesson_chat_has_a_place_of_its_own() {
+    let lesson = |lang| ReportPlace::Lesson {
+        master: MasterId::new("paper-boats").unwrap(),
+        lang,
+    };
+    for (key, lang) in [
+        ("lesson:paper-boats:pt:1:0123456789abcdef", Lang::Pt),
+        ("lesson:paper-boats:en:12:0000000000000000", Lang::En),
+    ] {
+        assert_eq!(ReportPlace::from_key(key), lesson(lang), "{key:?}");
+    }
+
+    for key in [
+        "lesson",
+        "lesson:paper-boats:en:1",
+        "lesson:paper-boats:en:1:0123456789abcdef:2",
+        "Lesson:paper-boats:en:1:0123456789abcdef",
+        "lesson::en:1:0123456789abcdef",
+        "lesson:Paper Boats:en:1:0123456789abcdef",
+        "lesson:paper-boats:es:1:0123456789abcdef",
+        "lesson:paper-boats:en:0:0123456789abcdef",
+        "lesson:paper-boats:en:01:0123456789abcdef",
+        "lesson:paper-boats:en:1:",
+        "lesson:paper-boats:en:1:0123456789abcde",
+        "lesson:paper-boats:en:1:0123456789abcdef0",
+        "lesson:paper-boats:en:1:0123456789ABCDEF",
+        "lesson:paper-boats:en:1:0123456789abcdeg",
+        "lesson:paper-boats:en:1:+123456789abcdef",
+    ] {
+        assert_eq!(ReportPlace::from_key(key), ReportPlace::Other, "{key:?}");
+    }
+
+    let place = lesson(Lang::En);
+    let json = json!({"type": "lesson", "master": "paper-boats", "lang": "en"});
+    assert_eq!(serde_json::to_value(&place).unwrap(), json);
+    assert_eq!(serde_json::from_value::<ReportPlace>(json).unwrap(), place);
+}
+
 fn ban_view() -> SanctionView {
     SanctionView {
         id: 7,

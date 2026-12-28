@@ -398,6 +398,88 @@ Index Scan: 3 + 1 = 4 páginas
 31 = "Em cada página, a busca binária escolhe o filho certo: uma página lida por nível."
 ```
 
+```php name=busca_com_indice.php
+<?php
+
+declare(strict_types=1);
+
+const LINHAS = 81;  // por página
+const CHAVES = 366; // por página
+
+final readonly class Pagina
+{
+    /**
+     * @param list<int> $chaves
+     * @param list<Pagina> $filhas
+     */
+    public function __construct(
+        public array $chaves, public array $filhas = []) {}
+}
+
+// de baixo para cima: folhas, depois internos
+/** @param list<int> $ordenadas */
+function montar(array $ordenadas): Pagina
+{
+    $nivel = array_map(fn (array $chaves) => new Pagina($chaves),
+        array_chunk($ordenadas, CHAVES));
+    while (count($nivel) > 1) {
+        $nivel = array_map(fn (array $grupo) => new Pagina(
+            array_map(fn (Pagina $p) => $p->chaves[0], $grupo),
+            $grupo), array_chunk($nivel, CHAVES));
+    }
+    return $nivel[0];
+}
+
+// posição da última chave <= $chave (ou -1)
+/** @param list<int> $chaves */
+function buscar(array $chaves, int $chave): int
+{
+    $inicio = 0;
+    $fim = count($chaves) - 1;
+    while ($inicio <= $fim) {
+        $meio = intdiv($inicio + $fim, 2);
+        if ($chaves[$meio] <= $chave) {
+            $inicio = $meio + 1;
+        } else {
+            $fim = $meio - 1;
+        }
+    }
+    return $fim;
+}
+
+function paginasParaAchar(Pagina $pagina, int $chave): int
+{
+    $lidas = 1;
+    while ($pagina->filhas !== []) {
+        $pagina = $pagina->filhas[max(buscar($pagina->chaves, $chave), 0)];
+        $lidas++;
+    }
+    $posicao = buscar($pagina->chaves, $chave);
+    return $posicao >= 0 && $pagina->chaves[$posicao] === $chave
+        ? $lidas : -1;
+}
+
+$n = 1_000_000;
+$paginas = intdiv($n + LINHAS - 1, LINHAS);
+echo "Tabela: ", number_format($n, 0, ",", "."), " linhas em ",
+    number_format($paginas, 0, ",", "."), " páginas\n";
+$altura = paginasParaAchar(montar(range(1, $n)), 500_000);
+echo "B-tree: ", $altura, " níveis\n";
+echo "Index Scan: ", $altura, " + 1 = ",
+    $altura + 1, " páginas\n";
+```
+
+```output
+Tabela: 1.000.000 linhas em 12.346 páginas
+B-tree: 3 níveis
+Index Scan: 3 + 1 = 4 páginas
+```
+
+```notes
+6 = "Medido no `pedidos_pkey`: 1 milhão de chaves em ~2.745 páginas."
+53 = "Em cada página, a busca binária escolhe o filho certo: uma página lida por nível, como em `where email = 'ana@x.com'`."
+```
+
 ```panel
 kind = "table"
 title = "A altura cresce em log de base ~366"
@@ -718,6 +800,79 @@ Seq Scan: 1235 páginas, 100000 linhas lidas
 ```notes
 26 = "Descer e ler um trecho contíguo: é o que um Index Scan faz."
 32 = "Sem a 1ª coluna, não há trecho: lê tudo."
+```
+
+```php name=indice_composto.php
+<?php
+
+declare(strict_types=1);
+
+const ESPACO_DO_ID = 1_000_000; // espaço para o id
+
+// primeira posição com chave >= $chave
+/** @param list<int> $indice */
+function descer(array $indice, int $chave): int
+{
+    $inicio = 0;
+    $fim = count($indice);
+    while ($inicio < $fim) {
+        $meio = intdiv($inicio + $fim, 2);
+        if ($indice[$meio] < $chave) {
+            $inicio = $meio + 1;
+        } else {
+            $fim = $meio;
+        }
+    }
+    return $inicio;
+}
+
+$n = 100_000;
+$clienteHora = [];
+$horaCliente = [];
+for ($id = 0; $id < $n; $id++) {
+    $cliente = $id % 1000;
+    $hora = $id % 24;
+    $clienteHora[] = ($cliente * 100 + $hora) * ESPACO_DO_ID + $id;
+    $horaCliente[] = ($hora * 10_000 + $cliente) * ESPACO_DO_ID + $id;
+}
+sort($clienteHora); // a ordem de um B-tree
+sort($horaCliente);
+
+echo "Seq Scan: ", intdiv($n + 80, 81), " páginas, ",
+    $n, " linhas lidas\n";
+// (cliente_id, hora) WHERE cliente_id = 42
+$entradas = descer($clienteHora, 4300 * ESPACO_DO_ID)
+    - descer($clienteHora, 4200 * ESPACO_DO_ID);
+echo "(cliente, hora) cliente=42: ",
+    $entradas, " entradas lidas\n";
+// (cliente_id, hora) WHERE hora = 10:
+// as horas 10 estão espalhadas, lê tudo
+$lidas = 0;
+$achadas = 0;
+foreach ($clienteHora as $chave) {
+    $lidas++;
+    if (intdiv($chave, ESPACO_DO_ID) % 100 === 10) {
+        $achadas++;
+    }
+}
+echo "(cliente, hora) hora=10: ",
+    $lidas, " lidas, ", $achadas, " achadas\n";
+// (hora, cliente_id) WHERE hora = 10
+$trecho = descer($horaCliente, 110_000 * ESPACO_DO_ID)
+    - descer($horaCliente, 100_000 * ESPACO_DO_ID);
+echo "(hora, cliente) hora=10: ", $trecho, " lidas\n";
+```
+
+```output
+Seq Scan: 1235 páginas, 100000 linhas lidas
+(cliente, hora) cliente=42: 100 entradas lidas
+(cliente, hora) hora=10: 100000 lidas, 4167 achadas
+(hora, cliente) hora=10: 4167 lidas
+```
+
+```notes
+33 = "Uma lista ordenada tem a ordem de um B-tree: duas descidas delimitam um trecho contíguo."
+47 = "Sem a 1ª coluna, não há trecho: lê tudo."
 ```
 
 ## incidente-relatorio.log

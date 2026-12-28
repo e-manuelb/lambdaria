@@ -398,6 +398,88 @@ Index Scan: 3 + 1 = 4 pages
 31 = "In each page, binary search picks the right child: one page read per level."
 ```
 
+```php name=index_search.php
+<?php
+
+declare(strict_types=1);
+
+const ROWS = 81;  // per page
+const KEYS = 366; // per page
+
+final readonly class Page
+{
+    /**
+     * @param list<int> $keys
+     * @param list<Page> $children
+     */
+    public function __construct(
+        public array $keys, public array $children = []) {}
+}
+
+// bottom up: leaves, then internal nodes
+/** @param list<int> $sorted */
+function build(array $sorted): Page
+{
+    $level = array_map(fn (array $keys) => new Page($keys),
+        array_chunk($sorted, KEYS));
+    while (count($level) > 1) {
+        $level = array_map(fn (array $group) => new Page(
+            array_map(fn (Page $p) => $p->keys[0], $group),
+            $group), array_chunk($level, KEYS));
+    }
+    return $level[0];
+}
+
+// position of the last key <= $key (or -1)
+/** @param list<int> $keys */
+function search(array $keys, int $key): int
+{
+    $low = 0;
+    $high = count($keys) - 1;
+    while ($low <= $high) {
+        $middle = intdiv($low + $high, 2);
+        if ($keys[$middle] <= $key) {
+            $low = $middle + 1;
+        } else {
+            $high = $middle - 1;
+        }
+    }
+    return $high;
+}
+
+function pagesToFind(Page $page, int $key): int
+{
+    $reads = 1;
+    while ($page->children !== []) {
+        $page = $page->children[max(search($page->keys, $key), 0)];
+        $reads++;
+    }
+    $position = search($page->keys, $key);
+    return $position >= 0 && $page->keys[$position] === $key
+        ? $reads : -1;
+}
+
+$n = 1_000_000;
+$pages = intdiv($n + ROWS - 1, ROWS);
+echo "Table: ", number_format($n), " rows in ",
+    number_format($pages), " pages\n";
+$height = pagesToFind(build(range(1, $n)), 500_000);
+echo "B-tree: ", $height, " levels\n";
+echo "Index Scan: ", $height, " + 1 = ",
+    $height + 1, " pages\n";
+```
+
+```output
+Table: 1,000,000 rows in 12,346 pages
+B-tree: 3 levels
+Index Scan: 3 + 1 = 4 pages
+```
+
+```notes
+6 = "Measured on `orders_pkey`: 1 million keys in ~2,745 pages."
+53 = "In each page, binary search picks the right child: one page read per level, as for `where email = 'ana@x.com'`."
+```
+
 ```panel
 kind = "table"
 title = "The height grows as a log of base ~366"
@@ -718,6 +800,79 @@ Seq Scan: 1235 pages, 100000 rows read
 ```notes
 26 = "Descend and read a contiguous stretch: that's what an Index Scan does."
 32 = "Without the 1st column, there's no stretch: it reads everything."
+```
+
+```php name=composite_index.php
+<?php
+
+declare(strict_types=1);
+
+const ID_ROOM = 1_000_000; // room for the id
+
+// first position with a key >= $key
+/** @param list<int> $index */
+function seek(array $index, int $key): int
+{
+    $low = 0;
+    $high = count($index);
+    while ($low < $high) {
+        $middle = intdiv($low + $high, 2);
+        if ($index[$middle] < $key) {
+            $low = $middle + 1;
+        } else {
+            $high = $middle;
+        }
+    }
+    return $low;
+}
+
+$n = 100_000;
+$customerHour = [];
+$hourCustomer = [];
+for ($id = 0; $id < $n; $id++) {
+    $customer = $id % 1000;
+    $hour = $id % 24;
+    $customerHour[] = ($customer * 100 + $hour) * ID_ROOM + $id;
+    $hourCustomer[] = ($hour * 10_000 + $customer) * ID_ROOM + $id;
+}
+sort($customerHour); // the order of a B-tree
+sort($hourCustomer);
+
+echo "Seq Scan: ", intdiv($n + 80, 81), " pages, ",
+    $n, " rows read\n";
+// (customer_id, hour) WHERE customer_id = 42
+$entries = seek($customerHour, 4300 * ID_ROOM)
+    - seek($customerHour, 4200 * ID_ROOM);
+echo "(customer, hour) customer=42: ",
+    $entries, " entries read\n";
+// (customer_id, hour) WHERE hour = 10:
+// the 10s are scattered, reads everything
+$reads = 0;
+$found = 0;
+foreach ($customerHour as $key) {
+    $reads++;
+    if (intdiv($key, ID_ROOM) % 100 === 10) {
+        $found++;
+    }
+}
+echo "(customer, hour) hour=10: ",
+    $reads, " read, ", $found, " found\n";
+// (hour, customer_id) WHERE hour = 10
+$stretch = seek($hourCustomer, 110_000 * ID_ROOM)
+    - seek($hourCustomer, 100_000 * ID_ROOM);
+echo "(hour, customer) hour=10: ", $stretch, " read\n";
+```
+
+```output
+Seq Scan: 1235 pages, 100000 rows read
+(customer, hour) customer=42: 100 entries read
+(customer, hour) hour=10: 100000 read, 4167 found
+(hour, customer) hour=10: 4167 read
+```
+
+```notes
+33 = "A sorted list has the order of a B-tree: two descents mark off a contiguous stretch."
+47 = "Without the 1st column, there's no stretch: it reads everything."
 ```
 
 ## incidente-relatorio.log
