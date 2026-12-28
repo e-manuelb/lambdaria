@@ -47,6 +47,11 @@ track = "kotlin"
 name = "revalida.kt"
 command = "kotlinc revalida.kt -include-runtime -d revalida.jar && java -jar revalida.jar"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "revalida.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app revalida.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-catalogo.log"
 role = "incident"
@@ -90,6 +95,12 @@ track = "kotlin"
 name = "politicas.kt"
 command = 'kotlinc -cp "libs/*" politicas.kt -d out && java -cp "out:libs/*" PoliticasKt'
 deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "politicas.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app politicas.cpp && ./app"
+deps = ["httplib"]
 
 [[chapters.files]]
 name = "incidente-cdn.log"
@@ -224,6 +235,33 @@ name = "incidente-formato.log"
 role = "incident"
 lang = "log"
 slot = "c3-incident-5"
+
+[[chapters.variants]]
+track = "c-cpp"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "rota_etag.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -I include -o app rota_etag.cpp && ./app"
+deps = ["httplib"]
+
+[[chapters.variants.files]]
+name = "armadilha.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c3-trap-6"
+
+[[chapters.variants.files]]
+name = "incidente-app.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-6"
 
 [[chapters]]
 index = 4
