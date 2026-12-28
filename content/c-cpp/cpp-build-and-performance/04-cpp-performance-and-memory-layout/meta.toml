@@ -1,0 +1,118 @@
+id = "cpp-performance-and-memory-layout"
+order = 4
+techniques = ["cpp-order-fields-to-avoid-padding", "cpp-count-allocations-in-hot-paths", "cpp-contiguous-containers-first"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#e0b48a"
+hair = "#5a2a1e"
+shirt = "#7a6a3a"
+pants = "#27313d"
+hat = "#43586b"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["cpp-sanitizers-and-static-analysis"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "disposicao.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["cpp-sanitizers-and-static-analysis"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conta_alocacoes.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "incidente_requisicoes.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["cpp-sanitizers-and-static-analysis"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "elisao.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "elisao_release.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -O2 -o app elisao_release.cpp && ./app"
+
+[[chapters.files]]
+name = "incidente_medida.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["cpp-sanitizers-and-static-analysis"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "linhas_de_cache.cpp"
+role = "example"
+lang = "cpp"
+
+[[chapters.files]]
+name = "sensor.cpp"
+role = "trap"
+lang = "cpp"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+prerequisites = ["cpp-sanitizers-and-static-analysis"]
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "perf.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "conta_chamadas.cpp"
+role = "example"
+lang = "cpp"
