@@ -812,8 +812,11 @@ pub fn RefusalSheet(
                 .next()
                 .unwrap_or_default()
                 .to_string();
-            let said =
-                move || with_outline(outline, |o| refusal_text(lang.get(), &reason, o, None));
+            let said = move || {
+                with_outline(outline, |o| {
+                    refusal_text(lang.get(), false, &reason, o, None)
+                })
+            };
             view! {
                 <li class="grp-row">
                     <span class="grp-grow"><Chip tone=Tone::Off>{name}</Chip><br />{said}</span>
