@@ -249,6 +249,95 @@ jam: unknown
 53 = "Events delivered in reverse order still end on the newest price."
 ```
 
+```go name=price_cache.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+type Event struct {
+	SKU     string
+	Cents   int
+	Version int
+}
+
+// owner: the only writer of prices
+type Catalog struct {
+	prices  map[string]int
+	outbox  []Event
+	version int
+}
+
+func (c *Catalog) SetPrice(sku string, cents int) {
+	c.prices[sku] = cents
+	c.version++
+	c.outbox = append(c.outbox, Event{sku, cents, c.version})
+}
+
+func (c *Catalog) Drain() []Event {
+	out := c.outbox
+	c.outbox = nil
+	return out
+}
+
+// reader: a local copy, changed only by events
+type CartCache struct {
+	copies map[string]int
+	seen   map[string]int
+}
+
+func (c *CartCache) Apply(e Event) {
+	if e.Version <= c.seen[e.SKU] {
+		return
+	}
+	c.seen[e.SKU] = e.Version
+	c.copies[e.SKU] = e.Cents
+}
+
+func (c *CartCache) Price(sku string) string {
+	cents, ok := c.copies[sku]
+	if !ok {
+		return "unknown"
+	}
+	return fmt.Sprintf("%d cents", cents)
+}
+
+func main() {
+	catalog := Catalog{prices: map[string]int{}}
+	cache := CartCache{copies: map[string]int{}, seen: map[string]int{}}
+	catalog.SetPrice("tea", 400)
+	for _, e := range catalog.Drain() {
+		cache.Apply(e)
+	}
+	fmt.Println("after sync:", cache.Price("tea"))
+	catalog.SetPrice("tea", 450)
+	fmt.Println("event not delivered:", cache.Price("tea"))
+	catalog.SetPrice("tea", 500)
+	late := catalog.Drain()
+	slices.Reverse(late)
+	for _, e := range late {
+		cache.Apply(e)
+	}
+	fmt.Println("reversed delivery:", cache.Price("tea"))
+	fmt.Println("jam:", cache.Price("jam"))
+}
+```
+
+```output
+after sync: 400 cents
+event not delivered: 400 cents
+reversed delivery: 500 cents
+jam: unknown
+```
+
+```notes
+40 = "A copy ignores any event not newer than the version it already holds."
+63 = "The owner changed the price, but the event has not arrived: the copy is stale, and that is the budget at work."
+67 = "Events delivered in reverse order still end on the newest price."
+```
+
 ```python name=price_cache.py
 from dataclasses import dataclass
 
@@ -416,6 +505,84 @@ tolerant: Message[id=B2, cents=480]
 ```notes
 21 = "The strict reader fails on any unknown field."
 27 = "The tolerant reader never looks at keys it does not need."
+```
+
+```go name=tolerant_reader.go
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type Message struct {
+	ID    string
+	Cents int
+}
+
+// wire format: key=value pairs separated by semicolons
+func fields(wire string) map[string]string {
+	out := map[string]string{}
+	for pair := range strings.SplitSeq(wire, ";") {
+		key, value, _ := strings.Cut(pair, "=")
+		out[key] = value
+	}
+	return out
+}
+
+func build(f map[string]string) (Message, error) {
+	cents, err := strconv.Atoi(f["cents"])
+	return Message{f["id"], cents}, err
+}
+
+// strict: a field it does not know is an error
+func strict(wire string) (Message, error) {
+	f := fields(wire)
+	for _, key := range slices.Sorted(maps.Keys(f)) {
+		if key != "id" && key != "cents" {
+			return Message{}, fmt.Errorf("unknown field %s", key)
+		}
+	}
+	return build(f)
+}
+
+// tolerant: takes the fields it needs and ignores the rest
+func tolerant(wire string) (Message, error) {
+	return build(fields(wire))
+}
+
+func show(name string, m Message, err error) {
+	if err != nil {
+		fmt.Println(name, "failed,", err)
+		return
+	}
+	fmt.Printf("%s %+v\n", name, m)
+}
+
+func main() {
+	wires := []string{"id=A1;cents=1250", "id=B2;cents=480;currency=EUR"}
+	for _, wire := range wires {
+		m, err := strict(wire)
+		show("strict:  ", m, err)
+		m, err = tolerant(wire)
+		show("tolerant:", m, err)
+	}
+}
+```
+
+```output
+strict:   {ID:A1 Cents:1250}
+tolerant: {ID:A1 Cents:1250}
+strict:   failed, unknown field currency
+tolerant: {ID:B2 Cents:480}
+```
+
+```notes
+35 = "The strict reader fails on any unknown field."
+43 = "The tolerant reader never looks at keys it does not need."
 ```
 
 ```python name=tolerant_reader.py
