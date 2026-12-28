@@ -210,6 +210,13 @@ impl LookEdit {
         }
     }
 
+    /// Whether the server said how the player looks. Until then the draft is
+    /// nobody's look, and the profile does not show it. The first sign-in
+    /// does: a new player has none yet, and starts from chance.
+    pub fn known(&self) -> bool {
+        self.saved.is_some()
+    }
+
     pub fn draft(&self) -> Look {
         self.draft
     }

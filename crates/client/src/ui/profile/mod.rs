@@ -741,6 +741,39 @@ mod tests {
         assert!(look().contains("role=\"alert\""));
     }
 
+    /// Before the room said how the player looks there is nothing to choose
+    /// from: a choice over another look would go away as the real one comes.
+    #[test]
+    fn the_look_is_not_offered_before_the_server_says_it() {
+        let owner = Owner::new();
+        owner.set();
+        let state = ProfileState::new();
+        let lang = RwSignal::new(Lang::En);
+        let choice = RwSignal::new(Choice::Night);
+        let page = || {
+            view! { <Appearance lang=lang state=state choice=choice draw=no_drawing() /> }.to_html()
+        };
+        let loading = t(Lang::En, "account-hidden-loading");
+        let themes = |page: &str| page.matches(r#"name="theme""#).count();
+        // Opening the window, or again, does not make it known.
+        state.reset(false);
+        let before = page();
+        assert!(before.contains(&loading), "{before}");
+        assert!(!before.contains("look-opt") && !before.contains("<canvas"));
+        assert_eq!(themes(&before), Choice::ALL.len());
+
+        let look = Look {
+            shirt: 6,
+            ..state.look.get_untracked().draft()
+        };
+        state.look.update(|edit| edit.follow(look));
+        let after = page();
+        assert!(!after.contains(&loading), "{after}");
+        assert!(after.contains("look-opt") && after.contains("<canvas"));
+        assert_eq!(themes(&after), Choice::ALL.len());
+        assert_eq!(state.look.get_untracked().draft(), look);
+    }
+
     /// The state of a player whose look the server said, with a new shirt.
     fn with_a_new_shirt() -> (ProfileState, Look) {
         let state = ProfileState::new();

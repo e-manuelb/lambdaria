@@ -146,12 +146,14 @@ fn option(
 }
 
 /// The editor of `edit`. `children` goes under its options (the theme, in the
-/// profile).
+/// profile). While `waiting` for the look to start from there is only a line
+/// in place of the options: what is chosen over another look would be lost.
 #[component]
 pub fn LookEditor(
     lang: RwSignal<Lang>,
     edit: RwSignal<LookEdit>,
     draw: DrawShot,
+    #[prop(optional, into)] waiting: Signal<bool>,
     #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
     let text = move |key: &'static str| Signal::derive(move || t(lang.get(), key));
@@ -293,8 +295,8 @@ pub fn LookEditor(
         ..Shot::front(look.get())
     });
     let dress = Memo::new(move |_| look.with(may_wear_dress));
-    view! {
-        <div class="look-ed">
+    let options = move || {
+        view! {
             <div class="look-left">
                 <div class="look-preview" role="group" aria-label=text("look-preview")>
                     <div class="look-turn">
@@ -333,6 +335,21 @@ pub fn LookEditor(
                     {Extra::ALL.map(extra).collect_view()}
                 </div>
             </div>
+        }
+    };
+    // The children stay as the look comes: the focus may be on one of them.
+    view! {
+        <div class="look-ed">
+            {move || if waiting.get() {
+                view! {
+                    <p class="look-hint look-wait" role="status">
+                        {text("account-hidden-loading")}
+                    </p>
+                }
+                .into_any()
+            } else {
+                options().into_any()
+            }}
             {children.map(|children| view! { <div class="look-more">{children()}</div> })}
         </div>
     }

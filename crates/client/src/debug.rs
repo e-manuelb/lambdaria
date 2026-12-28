@@ -70,7 +70,8 @@
 //! - `?look=` (M5 Task 2): the appearance editor, no server. `first`, the
 //!   first sign-in; `first-editor`, its editor; `first-dress`, there with a
 //!   dress. In the profile: `look` (nothing changed), `changed`, `bald`,
-//!   `saving` (for good), `wait` and `offline` (refused), and `saved`.
+//!   `saving` (for good), `wait` and `offline` (refused), `saved`, and
+//!   `waiting` (the look has not come from the server).
 //! - `?terms=form|sending|offline|busy|stale|age|delete` (M9 Task 19): the
 //!   screen of an account with old terms: as it opens, the acceptance on its
 //!   way, each refusal the player can meet there, and the question before the
@@ -492,7 +493,7 @@ pub fn look_demo(query: &str, calm: bool) -> Option<(Option<FirstLook>, LookEdit
     let start = look(0, 2, 2, 1, NONE);
     let shirt = |shirt| Look { shirt, ..start };
     let (draft, answer) = match word {
-        "first" | "first-editor" | "look" => (start, None),
+        "first" | "first-editor" | "look" | "waiting" => (start, None),
         "first-dress" => (look(1, 0, 5, 3, NONE), None),
         "changed" => (look(2, 4, 1, 4, (false, true, false)), None),
         "bald" => (look(3, 5, 7, 7, (true, true, true)), None),
@@ -504,6 +505,10 @@ pub fn look_demo(query: &str, calm: bool) -> Option<(Option<FirstLook>, LookEdit
     };
     let mut edit = LookEdit::new(start, calm);
     let first = word.starts_with("first");
+    // "waiting": the profile before the room said how the player looks.
+    if word == "waiting" {
+        return Some((None, edit));
+    }
     if !first {
         edit.follow(start);
     }
@@ -4027,6 +4032,8 @@ mod tests {
             assert_eq!(edit.is_sending(), word == "saving", "{word}");
             assert!(edit.draft().in_range(), "{word}");
         }
+        let (first, edit) = demo("waiting").unwrap();
+        assert!(first.is_none() && !edit.known());
         assert!(demo("other").is_none());
         // Less motion counts here as in the game.
         for word in ["first-editor", "look", "changed"] {

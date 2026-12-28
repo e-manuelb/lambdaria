@@ -61,8 +61,12 @@ pub fn Appearance(
             </label>
         }
     };
+    // The room says it as the player comes in, which may take a while. A memo,
+    // so the editor is not built again for each choice.
+    let look = state.look;
+    let waiting = Memo::new(move |_| !look.with(LookEdit::known));
     view! {
-        <LookEditor lang=lang edit=state.look draw=draw>
+        <LookEditor lang=lang edit=look draw=draw waiting=waiting>
             <h3 id="prof-theme">{move || t(lang.get(), "theme-title")}</h3>
             <div class="prof-choices" role="radiogroup" aria-labelledby="prof-theme">
                 {Choice::ALL.map(option).collect_view()}
