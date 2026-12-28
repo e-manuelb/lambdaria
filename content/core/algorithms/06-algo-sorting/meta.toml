@@ -57,6 +57,11 @@ track = "php"
 name = "selecao.php"
 command = "php selecao.php"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "selecao.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app selecao.cpp && ./app"
+
 [[chapters]]
 index = 2
 
@@ -107,6 +112,11 @@ track = "php"
 name = "pivo_sorteado.php"
 command = "php pivo_sorteado.php"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "pivo_sorteado.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app pivo_sorteado.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-pilha.log"
 role = "incident"
@@ -156,6 +166,11 @@ command = "kotlinc merge_sort.kt -include-runtime -d merge_sort.jar && java -jar
 track = "php"
 name = "merge_sort.php"
 command = "php merge_sort.php"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "merge_sort.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app merge_sort.cpp && ./app"
 
 [[chapters]]
 index = 4
@@ -298,6 +313,20 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-7"
 
+[[chapters.variants]]
+track = "c-cpp"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "pedidos.cpp"
+role = "example"
+lang = "cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app pedidos.cpp && ./app"
+
 [[chapters]]
 index = 5
 extra = true
@@ -342,3 +371,8 @@ command = "kotlinc merge_k.kt -include-runtime -d merge_k.jar && java -jar merge
 track = "php"
 name = "merge_k.php"
 command = "php merge_k.php"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "merge_k.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app merge_k.cpp && ./app"

@@ -48,6 +48,11 @@ name = "plan.kt"
 command = "kotlinc plan.kt -include-runtime -d plan.jar && java -jar plan.jar"
 
 [[chapters.files.variants]]
+track = "ruby"
+name = "plan.rb"
+command = "ruby plan.rb"
+
+[[chapters.files.variants]]
 track = "csharp"
 name = "Plan.cs"
 command = "dotnet run Plan.cs"
@@ -113,6 +118,11 @@ name = "trava.kt"
 command = "kotlinc trava.kt -include-runtime -d trava.jar && java -jar trava.jar"
 
 [[chapters.files.variants]]
+track = "ruby"
+name = "trava.rb"
+command = "ruby trava.rb"
+
+[[chapters.files.variants]]
 track = "csharp"
 name = "Trava.cs"
 command = "dotnet run Trava.cs"
@@ -137,3 +147,7 @@ slot = "c4-incident-1"
 name = "estrutura.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "estrutura.md"

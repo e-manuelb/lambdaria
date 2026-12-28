@@ -439,6 +439,47 @@ processa em 45 s, visibilidade 90 s:
 24 = "No .NET, é o seu código que apaga: `DeleteMessageAsync`."
 ```
 
+```ruby name=fila.rb
+# SQS: quem recebe deixa a mensagem invisível
+# por "vis" segundos; se não apagar, ela volta.
+def entregas(duracao, vis)
+  apaga_em = duracao # o primeiro consumidor termina aqui
+  recebimentos = 0.step(by: vis, to: 120).take_while { it < apaga_em }
+  recebimentos.each.with_index(1) do |t, n|
+    puts "  t=#{t}s entrega #{n}"
+  end
+  recebimentos.size
+end
+
+def cenario(duracao, vis)
+  puts "processa em #{duracao} s, visibilidade #{vis} s:"
+  puts "  notas emitidas: #{entregas(duracao, vis)}"
+end
+
+cenario(12, 30)
+cenario(45, 30) # passou do timeout
+cenario(45, 90) # timeout > pior caso
+```
+
+```output
+processa em 12 s, visibilidade 30 s:
+  t=0s entrega 1
+  notas emitidas: 1
+processa em 45 s, visibilidade 30 s:
+  t=0s entrega 1
+  t=30s entrega 2
+  notas emitidas: 2
+processa em 45 s, visibilidade 90 s:
+  t=0s entrega 1
+  notas emitidas: 1
+```
+
+```notes
+4 = "`Aws::SQS::QueuePoller` apaga após um bloco sem erro."
+5 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+7 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}

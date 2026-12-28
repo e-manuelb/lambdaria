@@ -19,6 +19,10 @@ name = "ideia.md"
 role = "idea"
 lang = "md"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "Rollout.java"
 role = "example"
@@ -46,6 +50,11 @@ name = "rollout.kt"
 command = "kotlinc rollout.kt -include-runtime -d rollout.jar && java -jar rollout.jar"
 
 [[chapters.files.variants]]
+track = "ruby"
+name = "rollout.rb"
+command = "ruby rollout.rb"
+
+[[chapters.files.variants]]
 track = "csharp"
 name = "Rollout.cs"
 command = "dotnet run Rollout.cs"
@@ -63,6 +72,10 @@ index = 2
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "incidente-502.log"
@@ -88,6 +101,11 @@ command = "node servidor.ts"
 deps = ["fastify"]
 
 [[chapters.files.variants]]
+track = "ruby"
+name = "puma.rb"
+command = "ruby -c puma.rb"
+
+[[chapters.files.variants]]
 track = "csharp"
 name = "Servidor.cs"
 command = "dotnet run Servidor.cs"
@@ -99,6 +117,10 @@ index = 3
 name = "ideia.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "ideia.md"
 
 [[chapters.files]]
 name = "CotaDeCpu.java"
@@ -125,6 +147,11 @@ command = "node cota-de-cpu.ts"
 track = "kotlin"
 name = "cota.kt"
 command = "kotlinc cota.kt -include-runtime -d cota.jar && java -jar cota.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "cota_de_cpu.rb"
+command = "ruby cota_de_cpu.rb"
 
 [[chapters.files.variants]]
 track = "csharp"
@@ -178,6 +205,11 @@ name = "hpa.kt"
 command = "kotlinc hpa.kt -include-runtime -d hpa.jar && java -jar hpa.jar"
 
 [[chapters.files.variants]]
+track = "ruby"
+name = "hpa_calculo.rb"
+command = "ruby hpa_calculo.rb"
+
+[[chapters.files.variants]]
 track = "csharp"
 name = "HpaCalculo.cs"
 command = "dotnet run HpaCalculo.cs"
@@ -196,3 +228,7 @@ slot = "c5-incident-1"
 name = "config-viva.md"
 role = "idea"
 lang = "md"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "config-viva.md"

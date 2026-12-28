@@ -350,6 +350,54 @@ new name:      +   create
 33 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
 ```
 
+```ruby name=plan.rb
+# attributes that don't change in place (ForceNew)
+FORCE_NEW = %w[availability_zone bucket].freeze
+
+# compares the state (has) with the code (wants)
+def action(has, wants)
+  return "+   create" unless has
+  return "-   destroy" unless wants
+
+  changed = wants.keys.reject { |key| wants[key] == has[key] }
+  blocker = changed.find { |key| FORCE_NEW.include?(key) }
+  return "-/+ recreate (#{blocker})" if blocker
+  return "    nothing to do" if changed.empty?
+
+  "~   change #{changed.last}"
+end
+
+def db(cls, zone)
+  { "availability_zone" => zone, "instance_class" => cls }
+end
+
+def scenario(name, has, wants)
+  puts "#{name.ljust(14)} #{action(has, wants)}"
+end
+
+st = db("db.t3.medium", "eu-west-1a")
+scenario("same:", st, db("db.t3.medium", "eu-west-1a"))
+scenario("bigger class:", st, db("db.r6g.large", "eu-west-1a"))
+scenario("other zone:", st, db("db.t3.medium", "eu-west-1b"))
+# renamed in the code, with no moved block:
+scenario("old name:", st, nil)
+scenario("new name:", nil, st)
+```
+
+```output
+same:              nothing to do
+bigger class:  ~   change instance_class
+other zone:    -/+ recreate (availability_zone)
+old name:      -   destroy
+new name:      +   create
+```
+
+```notes
+2 = "An attribute that doesn't change on an existing resource, like a database's zone. The provider marks \"forces replacement\"."
+27 = "Same code change, opposite effect to the class: a new database is born empty."
+30 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
+```
+
 ```csharp name=Plan.cs
 // attributes that don't change in place (ForceNew)
 HashSet<string> forceNew = ["availability_zone", "bucket"];
@@ -816,6 +864,57 @@ with lock: [db, api, queue, bucket] orphans: []
 37 = "Terraform doesn't queue by default either: it fails, and the loser reruns with the new state."
 ```
 
+```ruby name=lock.rb
+State = Data.define(:version, :items)
+
+# apply: creates in the cloud and saves a new state
+def apply(world, read, added)
+  world[:cloud] << added
+  world[:state] = State.new(read.version + 1, read.items + [added])
+end
+
+def show(world, title)
+  items = world[:state].items
+  orphans = world[:cloud] - items
+  puts "#{title}[#{items.join(", ")}] orphans: [#{orphans.join(", ")}]"
+end
+
+def fresh
+  { state: State.new(1, %w[db api]), cloud: %w[db api] }
+end
+
+world = fresh # no lock: both read v1
+ana = world[:state]
+bruno = world[:state]
+apply(world, ana, "queue")
+apply(world, bruno, "bucket") # overwrites
+show(world, "no lock: ")
+
+world = fresh # with lock: Ana gets it first
+lock = Mutex.new
+lock.lock
+ana = world[:state]
+puts "Bruno: Error acquiring the state lock" unless lock.try_lock
+apply(world, ana, "queue")
+lock.unlock # Ana released it
+lock.synchronize do
+  apply(world, world[:state], "bucket") # rereads v2
+end
+show(world, "with lock: ")
+```
+
+```output
+no lock: [db, api, bucket] orphans: [queue]
+Bruno: Error acquiring the state lock
+with lock: [db, api, queue, bucket] orphans: []
+```
+
+```notes
+11 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
+23 = "Last write wins: a lost update, like two Active Record saves without `lock_version`."
+30 = "Terraform doesn't queue by default either: it fails, and the loser reruns with the new state."
+```
+
 ```csharp name=Lock.cs
 State state;
 List<string> cloud;
@@ -904,6 +1003,20 @@ with lock: [db, api, queue, bucket] orphans: []
 - Small state: fast plan and small blast radius.
 - Folders instead of workspaces, when the environments differ a lot.
 - **CDK** (Cloud Development Kit) and Pulumi: infra in a programming language, Java included. More power of abstraction; easier to write something hard to review.
+```
+
+```notes
+3 = "Terraform for the cluster, network, databases and IAM. The services' manifests stay with Helm and GitOps, outside the state."
+5 = "Workspaces split the same code, with separate states: they fit nearly identical environments. If prod differs a lot, folders with their own roots show the difference in the PR."
+```
+
+```ruby name=estrutura.md
+# Ten services, three environments
+- **Module**: a package with variables and outputs, versioned like a library. E.g.: service, queue, alarms and **IAM** (Identity and Access Management) role.
+- One **root** per environment and per layer (network, data, each service), each with its own state. The differences go in variables.
+- Small state: fast plan and small blast radius.
+- Folders instead of workspaces, when the environments differ a lot.
+- **CDK** (Cloud Development Kit) and Pulumi: infra in a programming language, with no official Ruby support. A script can write `.tf.json` files instead: more power of abstraction; easier to write something hard to review.
 ```
 
 ```notes

@@ -229,6 +229,39 @@ a instância entrega: 100 req/s (limite: CPU)
 13 = "L ÷ W: um pool de 10 com 50 ms atende no máximo 200 req/s. A instância entrega o menor número."
 ```
 
+```cpp name=little.cpp
+#include <algorithm>
+#include <print>
+
+int main() {
+    double chegada = 800; // req/s
+    double tempo = 0.050; // s segurando a conexao
+    std::println("conexoes em uso: {:.0f}", chegada * tempo);
+
+    int nucleos = 2;
+    double cpu_por_req = 0.020; // 20 ms de CPU
+    int pool = 10;
+    double cpu = nucleos / cpu_por_req;
+    double conexoes = pool / tempo;
+    std::println("CPU da instancia: {:.0f} req/s", cpu);
+    std::println("pool da instancia: {:.0f} req/s", conexoes);
+    std::println("a instancia entrega: {:.0f} req/s (limite: {})", std::min(cpu, conexoes),
+                 cpu < conexoes ? "CPU" : "pool");
+}
+```
+
+```output
+conexoes em uso: 40
+CPU da instancia: 100 req/s
+pool da instancia: 200 req/s
+a instancia entrega: 100 req/s (limite: CPU)
+```
+
+```notes
+7 = "L = λ × W: itens em andamento = taxa de chegada × tempo de cada um."
+13 = "L ÷ W: um pool de 10 a 50 ms atende no máximo 200 req/s. A instância entrega o menor número."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c1-incident-1}}
@@ -413,6 +446,37 @@ fun main() {
 
 ```notes
 9 = "A 10ª instância fica com 7 das 10 conexões do pool (faltam 3); da 11ª em diante, sem nenhuma conexão."
+```
+
+```cpp name=pods_no_banco.cpp
+#include <algorithm>
+#include <print>
+
+void testar(int n, int pool) {
+    int livres = 100 - 3; // 3 sao do superusuario
+    int pedidas = n * pool;
+    int faltam = std::max(0, pedidas - livres);
+    std::println("{} inst. x pool {} pedem {}, faltam {}", n, pool, pedidas, faltam);
+}
+
+int main() {
+    // libpq nao tem pool: o tamanho e o que seu servidor abre
+    for (int n : {8, 10, 12}) {
+        testar(n, 10);
+    }
+    testar(12, 5); // pool menor
+}
+```
+
+```output
+8 inst. x pool 10 pedem 80, faltam 0
+10 inst. x pool 10 pedem 100, faltam 3
+12 inst. x pool 10 pedem 120, faltam 23
+12 inst. x pool 5 pedem 60, faltam 0
+```
+
+```notes
+7 = "A 10ª instância ganha 7 das 10 conexões do pool (faltam 3); da 11ª em diante, nenhuma."
 ```
 
 ## armadilha.java
@@ -855,6 +919,91 @@ POST moedor -> app-2  carrinho: [café, filtro, caneca, moedor]
 25 = "No modo Redis todas leem o mesmo lugar: o carrinho sobrevive à queda."
 ```
 
+```cpp name=carrinho.cpp
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <print>
+#include <string>
+#include <vector>
+
+struct Grupo {
+    std::string modo; // "memoria", "sticky" ou "redis"
+    std::array<bool, 3> ativa{true, true, true};
+    std::array<std::vector<std::string>, 3> local{}; // um carrinho por instancia
+    std::vector<std::string> redis{};                // um carrinho para todas
+    std::size_t proxima = 0;
+    std::optional<std::size_t> fixada{};
+
+    std::size_t escolher() {
+        if (fixada && ativa[*fixada]) {
+            return *fixada; // so escolhe o destino
+        }
+        while (true) {
+            std::size_t i = proxima;
+            proxima = (proxima + 1) % 3;
+            if (ativa[i]) {
+                if (modo == "sticky") {
+                    fixada = i;
+                }
+                return i;
+            }
+        }
+    }
+
+    void adicionar(const std::string& item) {
+        std::size_t i = escolher();
+        auto& carrinho = modo == "redis" ? redis : local[i];
+        carrinho.push_back(item);
+        std::println("POST {} -> app-{}  carrinho: {}", item, i + 1, carrinho);
+    }
+};
+
+int main() {
+    const std::array<std::array<std::string, 2>, 3> modos{{
+        {"memoria", "em memoria, round robin"},
+        {"sticky", "em memoria, sticky session"},
+        {"redis", "externa (Redis), round robin"},
+    }};
+    for (const auto& [modo, titulo] : modos) {
+        Grupo grupo{.modo = modo};
+        std::println("== sessao {}", titulo);
+        for (const auto& item : {"cafe", "filtro", "caneca"}) {
+            grupo.adicionar(item);
+        }
+        grupo.ativa[0] = false;
+        std::println("   app-1 caiu");
+        grupo.adicionar("moedor");
+    }
+}
+```
+
+```output
+== sessao em memoria, round robin
+POST cafe -> app-1  carrinho: ["cafe"]
+POST filtro -> app-2  carrinho: ["filtro"]
+POST caneca -> app-3  carrinho: ["caneca"]
+   app-1 caiu
+POST moedor -> app-2  carrinho: ["filtro", "moedor"]
+== sessao em memoria, sticky session
+POST cafe -> app-1  carrinho: ["cafe"]
+POST filtro -> app-1  carrinho: ["cafe", "filtro"]
+POST caneca -> app-1  carrinho: ["cafe", "filtro", "caneca"]
+   app-1 caiu
+POST moedor -> app-2  carrinho: ["moedor"]
+== sessao externa (Redis), round robin
+POST cafe -> app-1  carrinho: ["cafe"]
+POST filtro -> app-2  carrinho: ["cafe", "filtro"]
+POST caneca -> app-3  carrinho: ["cafe", "filtro", "caneca"]
+   app-1 caiu
+POST moedor -> app-2  carrinho: ["cafe", "filtro", "caneca", "moedor"]
+```
+
+```notes
+18 = "O sticky só escolhe o destino, não copia a sessão."
+34 = "No modo Redis todas leem do mesmo lugar: o carrinho sobrevive à queda."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1005,6 +1154,29 @@ fun main() {
 ```output
 N=16: 9,14x
 N=1024: 19,64x
+teto: 20x
+```
+
+```notes
+6 = "64 vezes mais máquinas que 16 rendem só o dobro: a parte serial manda."
+```
+
+```cpp name=amdahl.cpp
+#include <print>
+
+int main() {
+    double p = 0.95; // 95% paraleliza, 5% e serial
+    for (int n : {16, 1024}) {
+        double ganho = 1 / ((1 - p) + p / n);
+        std::println("N={}: {:.2f}x", n, ganho);
+    }
+    std::println("teto: {:.0f}x", 1 / (1 - p));
+}
+```
+
+```output
+N=16: 9.14x
+N=1024: 19.64x
 teto: 20x
 ```
 

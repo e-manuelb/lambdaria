@@ -391,6 +391,53 @@ publicador enviou 6 mensagens, não 18
 18 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
 ```
 
+```ruby name=fan_out.rb
+SERVICOS = %w[antifraude e-mail contabilidade].freeze
+
+def mostrar(titulo, totais)
+  puts titulo
+  totais.each { |nome, total| puts "  #{nome}: #{total}" }
+end
+
+# uma fila: cada mensagem vai para um só
+mostrar("uma fila (de 6):", SERVICOS.cycle.take(6).tally)
+
+# tópico + uma fila por serviço
+filas = SERVICOS.to_h { [it, []] }
+enviadas = 0
+6.times do |pagamento|
+  enviadas += 1 # o publicador envia uma vez
+  filas.each_value { it << pagamento }
+end
+mostrar("tópico + filas (de 6):", filas.transform_values(&:size))
+
+# o e-mail cai; os outros consomem tudo
+filas.except("e-mail").each_value(&:clear)
+mostrar("e-mail caiu (pendentes):", filas.transform_values(&:size))
+puts "publicador enviou #{enviadas} mensagens, não 18"
+```
+
+```output
+uma fila (de 6):
+  antifraude: 2
+  e-mail: 2
+  contabilidade: 2
+tópico + filas (de 6):
+  antifraude: 6
+  e-mail: 6
+  contabilidade: 6
+e-mail caiu (pendentes):
+  antifraude: 0
+  e-mail: 6
+  contabilidade: 0
+publicador enviou 6 mensagens, não 18
+```
+
+```notes
+15 = "Publica uma vez; o SNS copia para cada fila assinante."
+21 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+```
+
 ## incidente-pagamento.log
 
 {{quiz:c1-incident-1}}
@@ -857,6 +904,72 @@ bytes do arquivo na API: 0
 25 = "Assinado à mão para ver por dentro; num serviço, chame `GetPreSignedURL` no seu único `IAmazonS3`. Conta local: sem rede."
 ```
 
+```ruby name=assinar.rb
+require "openssl"
+require "uri"
+
+# chaves falsas, só para rodar offline
+CHAVE = "AKIAFALSA".freeze
+SEGREDO = "segredo-falso".freeze
+REGIAO = "eu-west-1".freeze
+
+def mac(chave, texto) = OpenSSL::HMAC.digest("SHA256", chave, texto)
+
+def consulta_para(escopo, validade, agora)
+  URI.encode_www_form(
+    "X-Amz-Algorithm" => "AWS4-HMAC-SHA256",
+    "X-Amz-Credential" => "#{CHAVE}/#{escopo}",
+    "X-Amz-Date" => agora,
+    "X-Amz-Expires" => validade,
+    "X-Amz-SignedHeaders" => "host"
+  )
+end
+
+def assinatura(escopo, agora, pedido)
+  resumo = OpenSSL::Digest::SHA256.hexdigest(pedido)
+  a_assinar = ["AWS4-HMAC-SHA256", agora, escopo, resumo].join("\n")
+  do_dia = escopo.split("/").reduce("AWS4#{SEGREDO}") do |chave, parte|
+    mac(chave, parte)
+  end
+  OpenSSL::HMAC.hexdigest("SHA256", do_dia, a_assinar)
+end
+
+def assinar_put(bucket:, objeto:, validade:, agora:)
+  host = "#{bucket}.s3.#{REGIAO}.amazonaws.com"
+  escopo = "#{agora[0, 8]}/#{REGIAO}/s3/aws4_request"
+  consulta = consulta_para(escopo, validade, agora)
+  pedido = ["PUT", "/#{objeto}", consulta, "host:#{host}", "",
+            "host", "UNSIGNED-PAYLOAD"].join("\n")
+  prova = assinatura(escopo, agora, pedido)
+  URI("https://#{host}/#{objeto}?#{consulta}&X-Amz-Signature=#{prova}")
+end
+
+# data fixa, para a saída se repetir
+url = assinar_put(bucket: "acme-comprovantes", objeto: "pagamentos/p233.pdf",
+                  validade: 600, agora: "20261001T120000Z")
+params = URI.decode_www_form(url.query).to_h
+puts "método: PUT"
+puts "host: #{url.host}"
+puts "caminho: #{url.path}"
+puts "expira (s): #{params["X-Amz-Expires"]}"
+puts "assinados: #{params["X-Amz-SignedHeaders"]}"
+puts "bytes do arquivo na API: 0"
+```
+
+```output
+método: PUT
+host: acme-comprovantes.s3.eu-west-1.amazonaws.com
+caminho: /pagamentos/p233.pdf
+expira (s): 600
+assinados: host
+bytes do arquivo na API: 0
+```
+
+```notes
+5 = "Em produção, nada de chave aqui: a cadeia padrão de credenciais acha a task role do ECS (Elastic Container Service, Serviço de Contêineres Elástico)."
+30 = "À mão só para mostrar: use `Aws::S3::Presigner`."
+```
+
 ```panel
 kind = "table"
 track = "java"
@@ -1214,6 +1327,54 @@ Scan leria: 2005
 ```notes
 16 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
 23 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+```
+
+```ruby name=tabela.rb
+# PK -> pares [SK, valor], mantidos em ordem de SK
+TABELA = Hash.new { |tabela, pk| tabela[pk] = [] }
+
+def posicao(itens, ordem)
+  itens.bsearch_index { |chave, _| chave >= ordem } || itens.size
+end
+
+def gravar(particao, ordem, valor)
+  itens = TABELA[particao]
+  itens.insert(posicao(itens, ordem), [ordem, valor])
+end
+
+def consultar(particao, inicio, fim)
+  itens = TABELA.fetch(particao)
+  itens[posicao(itens, inicio)...posicao(itens, fim)]
+end
+
+pk = "CLIENTE#42"
+gravar(pk, "PERFIL", "Ana")
+gravar(pk, "PEDIDO#2026-09-12", "39,90")
+gravar(pk, "PEDIDO#2026-10-01", "120,00")
+gravar(pk, "PEDIDO#2026-10-15", "15,50")
+gravar(pk, "PEDIDO#2026-11-02", "42,00")
+1.upto(2000) do |c|
+  gravar("CLIENTE#{1000 + c}", "PEDIDO#2026-10-05", "10,00")
+end
+
+# Query: uma PK e uma faixa de SK
+outubro = consultar(pk, "PEDIDO#2026-10", "PEDIDO#2026-11")
+puts "Query: #{outubro.to_h}"
+puts "itens lidos: #{outubro.size}"
+
+# Scan: lê a tabela inteira e filtra depois
+puts "Scan leria: #{TABELA.values.sum(&:size)}"
+```
+
+```output
+Query: {"PEDIDO#2026-10-01" => "120,00", "PEDIDO#2026-10-15" => "15,50"}
+itens lidos: 2
+Scan leria: 2005
+```
+
+```notes
+29 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
+34 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
 ```
 
 ## armadilha.java
@@ -1620,6 +1781,58 @@ PK = pedidoId (UUID)       ▂▂▂▆▂▆▆▆▆▂  rejeitadas    0
 12 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
 14 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
 16 = "Espalha bem, mas só responde \"o pedido X\"."
+```
+
+```ruby name=particoes.rb
+require "random/formatter"
+require "zlib"
+
+N = 10
+LIMITE = 1000
+
+def particao(chave) = Zlib.crc32(chave) % N
+
+def barra(escritas)
+  case escritas
+  when 0 then "·"
+  when ..(LIMITE / 2) then "▂"
+  when ..LIMITE then "▆"
+  else "█"
+  end
+end
+
+# 5.000 escritas/s; cada chave cai numa partição
+def simular(nome)
+  contagem = Array.new(5000) { particao(yield) }.tally
+  escritas = Array.new(N) { contagem.fetch(it, 0) }
+  rejeitadas = escritas.sum { [it - LIMITE, 0].max }
+  barras = escritas.map { barra(it) }.join
+  rotulo = nome.ljust(26)
+  puts "#{rotulo} #{barras}  rejeitadas #{rejeitadas.to_s.rjust(4)}"
+end
+
+sorteio = Random.new(1)
+
+# 200 lojas; a loja-1 tem 40% do tráfego
+loja = -> { sorteio.rand < 0.4 ? "loja-1" : "loja-#{sorteio.rand(2..200)}" }
+
+simular("PK = data") { "2026-10-29" }
+simular("PK = lojaId") { loja.call }
+simular("PK = lojaId + sufixo 0..9") { "#{loja.call}##{sorteio.rand(10)}" }
+simular("PK = pedidoId (UUID)") { sorteio.uuid }
+```
+
+```output
+PK = data                  ········█·  rejeitadas 4000
+PK = lojaId                ▂█▂▂▂▂▂▂▂▂  rejeitadas 1357
+PK = lojaId + sufixo 0..9  ▂▂▆▆▂▆▂▆▂▆  rejeitadas    0
+PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▆▆▂  rejeitadas    0
+```
+
+```notes
+33 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
+35 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+36 = "Espalha bem, mas só responde \"o pedido X\"."
 ```
 
 ```panel
