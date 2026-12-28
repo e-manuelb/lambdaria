@@ -232,6 +232,56 @@ headroom over peak: sync 15%, with queue 57%
 22 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
 ```
 
+```kotlin name=pspCapacity.kt
+import java.util.Locale
+import kotlin.math.roundToInt
+
+// assumptions from the page (illustrative)
+const val THREADS = 200.0
+const val WAIT = 0.5 // s at the PSP
+const val QUOTA = 1_000.0 // req/s
+const val OTHERS = 0.5 // per pay.
+const val PEAK = 5
+
+fun row(name: String, v: Double) =
+    println("%-28s %4.0f pay/s".format(Locale.US, name, v))
+
+fun main() {
+    val average = 10_000_000 / 86_400.0
+    val peak = average * PEAK
+    row("average", average)
+    row("peak", peak)
+    // Little's law: threads / wait
+    row("API, per instance", THREADS / WAIT)
+    // quota / PSP calls per payment at peak
+    val sync = QUOTA / (1 + OTHERS)
+    val queue = QUOTA / (1 + OTHERS / PEAK)
+    row("PSP ceiling, all synchronous", sync)
+    row("PSP ceiling, rest on queue", queue)
+    // 8 writes per payment, 10 thousand/s
+    row("database", 10_000 / 8.0)
+    fun headroom(ceiling: Double) =
+        ((ceiling / peak - 1) * 100).roundToInt()
+    println("headroom over peak: sync " +
+        "${headroom(sync)}%, with queue ${headroom(queue)}%")
+}
+```
+
+```output
+average                       116 pay/s
+peak                          579 pay/s
+API, per instance             400 pay/s
+PSP ceiling, all synchronous  667 pay/s
+PSP ceiling, rest on queue    909 pay/s
+database                     1250 pay/s
+headroom over peak: sync 15%, with queue 57%
+```
+
+```notes
+22 = "At peak, each payment spends 1 authorization + 0.5 other calls: 1,000 ÷ 1.5."
+23 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
+```
+
 ```go name=psp_capacity.go
 package main
 
@@ -534,6 +584,64 @@ charge
 30 = "The different body is checked before the state: the same key with another request is a client error."
 ```
 
+```kotlin name=keyAtPsp.kt
+val psp = mutableMapOf<String, String>()
+var charges = 0
+
+fun newCharge() = "ch_${++charges}"
+
+// PSP that honors the key: repeated, returns the charge
+fun charge(key: String?): String =
+    if (key == null) newCharge()
+    else psp.getOrPut(key) { newCharge() }
+
+fun scenario(name: String, key: String?) {
+    charges = 0
+    psp.clear()
+    charge(key) // timeout
+    val retry = charge(key) // service retries
+    println("$name: charges $charges, retry $retry")
+}
+
+data class Key(val body: String, val ready: Boolean = false)
+
+val keys = mutableMapOf<String, Key>()
+
+fun receive(k: String, body: String): String {
+    val before = keys.putIfAbsent(k, Key(body))
+        ?: return "charge"
+    return when {
+        before.body != body -> "422"
+        before.ready -> "201 stored"
+        else -> "409"
+    }
+}
+
+fun main() {
+    scenario("no key", null)
+    scenario("with paymentId", "pay_81")
+    println(receive("k1", "100"))
+    println(receive("k1", "100"))
+    keys["k1"] = Key("100", ready = true)
+    println(receive("k1", "100"))
+    println(receive("k1", "999"))
+}
+```
+
+```output
+no key: charges 2, retry ch_2
+with paymentId: charges 1, retry ch_1
+charge
+409
+201 stored
+422
+```
+
+```notes
+24 = "In the database, it's `INSERT ... ON CONFLICT DO NOTHING`: zero rows inserted means it lost the race."
+27 = "The different body is checked before the state: the same key with another request is a client error."
+```
+
 ```go name=key_at_psp.go
 package main
 
@@ -807,6 +915,41 @@ Unknown      PENDING 202 IN_PROGRESS
 17 = "The PSP decides: retry with the same key, webhook or reconciliation."
 ```
 
+```kotlin name=outcome.kt
+sealed interface PspResult
+data object Approved : PspResult
+data object Declined : PspResult
+data object NotSent : PspResult
+data object Unknown : PspResult
+
+// payment status, HTTP, key state
+fun handle(r: PspResult): String = when (r) {
+    Approved -> "CAPTURED 201 COMPLETED"
+    Declined -> "FAILED 402 COMPLETED"
+    NotSent -> "CANCELED error, key deleted"
+    Unknown -> "PENDING 202 IN_PROGRESS"
+}
+
+fun main() {
+    val all = listOf(
+        Approved, Declined, NotSent, Unknown)
+    for (r in all)
+        println("%-12s %s".format(r, handle(r)))
+}
+```
+
+```output
+Approved     CAPTURED 201 COMPLETED
+Declined     FAILED 402 COMPLETED
+NotSent      CANCELED error, key deleted
+Unknown      PENDING 202 IN_PROGRESS
+```
+
+```notes
+11 = "Nothing left: releasing the key lets the customer try again."
+12 = "The PSP decides: retry with the same key, webhook or reconciliation."
+```
+
 ```go name=outcome.go
 package main
 
@@ -1041,6 +1184,44 @@ webhook AUTHORIZED: 0 rows, status stays CAPTURED
 ```notes
 20 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
 24 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
+```
+
+```kotlin name=recovery.kt
+import java.util.concurrent.atomic.AtomicReference
+
+val psp = mutableMapOf<String, String>()
+var charges = 3 // ch_1 to ch_3 exist
+val status = AtomicReference("PENDING")
+
+fun charge(key: String): String =
+    psp.getOrPut(key) { "ch_${++charges}" }
+
+// UPDATE payment SET status = :new
+//   WHERE id = :id AND status = :expected
+fun transition(expected: String, next: String): Int =
+    if (status.compareAndSet(expected, next)) 1 else 0
+
+fun main() {
+    psp["pay_3"] = "ch_3" // charged and crashed
+    // job: same call, same key
+    val ch = charge("pay_3")
+    transition("PENDING", "CAPTURED")
+    println("recovered: pay_3 -> $ch (no new charge)")
+    // late webhook: AUTHORIZED
+    val rows = transition("PENDING", "AUTHORIZED")
+    println("webhook AUTHORIZED: $rows rows, " +
+        "status stays ${status.get()}")
+}
+```
+
+```output
+recovered: pay_3 -> ch_3 (no new charge)
+webhook AUTHORIZED: 0 rows, status stays CAPTURED
+```
+
+```notes
+18 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
+22 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
 ```
 
 ```go name=recovery.go

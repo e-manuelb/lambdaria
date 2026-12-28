@@ -162,6 +162,37 @@ lease por gateway: 3 escritas/s
 22 = "Se o gateway morre, o lease expira e todos os usuários dele ficam offline de uma vez."
 ```
 
+```kotlin name=capacidade.kt
+fun main() {
+    val ativos = 50_000_000L
+    val porUsuario = 40 // mensagens por dia
+    val media = ativos * porUsuario / 86_400
+    val pico = media * 2
+    val online = ativos / 5 // 20% online
+    val gateways = online / 100_000
+    println("msgs/s: média $media, pico $pico")
+    println("$online conexões, $gateways gateways")
+    // heartbeat por usuário: online / intervalo
+    println("heartbeat 30 s: ${online / 30} escritas/s")
+    println("heartbeat 5 s: ${online / 5} escritas/s")
+    // lease: uma escrita por gateway e intervalo
+    println("lease por gateway: ${gateways / 30} escritas/s")
+}
+```
+
+```output
+msgs/s: média 23148, pico 46296
+10000000 conexões, 100 gateways
+heartbeat 30 s: 333333 escritas/s
+heartbeat 5 s: 2000000 escritas/s
+lease por gateway: 3 escritas/s
+```
+
+```notes
+11 = "O gateway já sabe que a conexão vive pelo ping/pong do WebSocket: não precisa de escrita por usuário."
+14 = "Se o gateway morre, o lease expira e todos os usuários dele ficam offline de uma vez."
+```
+
 ```go name=capacidade.go
 package main
 
@@ -499,6 +530,70 @@ sync: 1:oi | 2:tudo bem? | 3:almoço? | 4:12h30
 29 = "Mostra só o que fecha o buraco; o resto fica esperando."
 ```
 
+```kotlin name=ordemMensagens.kt
+data class Msg(val seq: Long, val id: String, val txt: String)
+
+class Conversa {
+    val log = mutableListOf<Msg>()
+    private val porId = mutableMapOf<String, Msg>()
+
+    fun receber(id: String, txt: String): Msg =
+        porId.getOrPut(id) {
+            Msg(log.size + 1L, id, txt).also { log += it }
+        }
+
+    fun desde(seq: Long) = log.filter { it.seq > seq }
+}
+
+class Tela {
+    val mostra = mutableListOf<String>()
+    val espera = sortedMapOf<Long, Msg>()
+    var ultima = 0L
+
+    fun chegou(m: Msg) {
+        if (m.seq <= ultima) return
+        espera[m.seq] = m
+        while (true) {
+            val p = espera.remove(ultima + 1) ?: break
+            mostra += "${p.seq}:${p.txt}"
+            ultima = p.seq
+        }
+    }
+}
+
+fun main() {
+    val c = Conversa()
+    val b = Tela()
+    val m1 = c.receber("a-1", "oi")
+    val re = c.receber("a-1", "oi") // reenvio
+    println("reenvio: seq ${re.seq}, log ${c.log.size}")
+    b.chegou(m1)
+    val m2 = c.receber("a-2", "tudo bem?")
+    val m3 = c.receber("a-3", "almoço?")
+    b.chegou(m3) // adiantada
+    println("buraco: ${b.mostra} espera ${b.espera.keys}")
+    b.chegou(m2)
+    b.chegou(m3) // duplicada
+    println(b.mostra)
+    c.receber("a-4", "12h30") // B estava offline
+    c.desde(b.ultima).forEach(b::chegou)
+    println("sync: ${b.mostra}")
+}
+```
+
+```output
+reenvio: seq 1, log 1
+buraco: [1:oi] espera [3]
+[1:oi, 2:tudo bem?, 3:almoço?]
+sync: [1:oi, 2:tudo bem?, 3:almoço?, 4:12h30]
+```
+
+```notes
+8 = "Mesmo id de cliente, mesma seq: o reenvio não cria mensagem."
+12 = "É o mesmo pedido de quem volta do túnel: tudo depois da última seq vista."
+24 = "Mostra só o que fecha o buraco; o resto fica esperando."
+```
+
 ```go name=ordem_mensagens.go
 package main
 
@@ -703,6 +798,31 @@ lido: { celular: 2, notebook: 2 }
 ```notes
 4 = "Basta um aparelho ter confirmado: o ✓✓ vai até o maior cursor."
 8 = "O cursor de leitura vira evento para os outros aparelhos e cancela pushes pendentes."
+```
+
+```kotlin name=cursores.kt
+fun main() {
+    // cursores de B, por aparelho
+    val entregue = sortedMapOf(
+        "celular" to 2L, "notebook" to 0L)
+    println("entregue: $entregue")
+    println("A vê ✓✓ até a seq ${entregue.values.max()}")
+    val lido = entregue.toSortedMap()
+    // celular leu: o cursor vai ao notebook
+    lido["notebook"] = lido.getValue("celular")
+    println("lido: $lido")
+}
+```
+
+```output
+entregue: {celular=2, notebook=0}
+A vê ✓✓ até a seq 2
+lido: {celular=2, notebook=2}
+```
+
+```notes
+6 = "Basta um aparelho ter confirmado: o ✓✓ vai até o maior cursor."
+9 = "O cursor de leitura vira evento para os outros aparelhos e cancela pushes pendentes."
 ```
 
 ```go name=cursores.go

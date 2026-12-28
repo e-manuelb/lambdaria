@@ -1317,7 +1317,7 @@ pub struct DuelMissed {
 pub enum DuelRefusal {
     /// Duels need an account.
     SignInToPlay,
-    /// In a chapter, a review or a boss fight.
+    /// In a chapter, a review, a boss fight or a boss group.
     Busy,
     /// Already in a duel.
     InDuel,
@@ -3348,6 +3348,77 @@ mod tests {
             },
             r#"{"v":2,"msg":{"type":"group_refused","reason":{"kind":"locked","missing":{"masters":["round-trip-time"]}},"line":"Not yet."}}"#,
         );
+    }
+
+    /// The other messages of the lobby (M8 Task 6), as a browser reads them.
+    #[test]
+    fn group_lobby_wire_format() {
+        pinned(
+            ClientMsg::OpenGroup { boss: golem() },
+            r#"{"v":2,"msg":{"type":"open_group","boss":"jvm-golem"}}"#,
+        );
+        pinned(
+            ClientMsg::RemoveFromGroup { player: bia() },
+            r#"{"v":2,"msg":{"type":"remove_from_group","player":9}}"#,
+        );
+        pinned(
+            ClientMsg::StartGroup,
+            r#"{"v":2,"msg":{"type":"start_group"}}"#,
+        );
+        pinned(
+            ClientMsg::LeaveGroup,
+            r#"{"v":2,"msg":{"type":"leave_group"}}"#,
+        );
+        pinned(
+            ServerMsg::GroupSigns {
+                signs: vec![group_sign()],
+            },
+            r#"{"v":2,"msg":{"type":"group_signs","signs":[{"group":5,"leader":7,"boss":"jvm-golem","players":2,"open":true}]}}"#,
+        );
+        pinned(
+            ServerMsg::GroupSignGone { group: GroupId(5) },
+            r#"{"v":2,"msg":{"type":"group_sign_gone","group":5}}"#,
+        );
+        // Before the fight there is no `state` field.
+        pinned(
+            ServerMsg::GroupState {
+                group: GroupId(5),
+                boss: golem(),
+                leader: PlayerId(7),
+                you: bia(),
+                members: vec![GroupMember {
+                    id: PlayerId(7),
+                    name: "Ana".to_string(),
+                    look: ana().look,
+                    helps: 2,
+                    coffee: true,
+                    counted: false,
+                }],
+                state: None,
+            },
+            r#"{"v":2,"msg":{"type":"group_state","group":5,"boss":"jvm-golem","leader":7,"you":9,"members":[{"id":7,"name":"Ana","look":{"hair":2,"hair_color":3,"skin":5,"shirt":1,"cap":false,"glasses":true,"beard":false},"helps":2,"coffee":true,"counted":false}]}}"#,
+        );
+        for (reason, kind) in [
+            (GroupRefusal::SignInToPlay, "sign_in_to_play"),
+            (
+                GroupRefusal::AssessmentUnavailable,
+                "assessment_unavailable",
+            ),
+            (GroupRefusal::NotInArena, "not_in_arena"),
+            (GroupRefusal::NotAvailable, "not_available"),
+            (GroupRefusal::TooManyGroups, "too_many_groups"),
+            (GroupRefusal::NeedTwo, "need_two"),
+            (GroupRefusal::NotLeader, "not_leader"),
+            (GroupRefusal::NoGroup, "no_group"),
+            (GroupRefusal::SlowDown, "slow_down"),
+        ] {
+            pinned(
+                ServerMsg::GroupRefused { reason, line: None },
+                &format!(
+                    r#"{{"v":2,"msg":{{"type":"group_refused","reason":{{"kind":"{kind}"}}}}}}"#
+                ),
+            );
+        }
     }
 
     /// ADR 020, as for the duel: a peer from before M8 cannot decode a group
