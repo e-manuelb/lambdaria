@@ -267,7 +267,7 @@
   color: var(--text);
 }
 /* The flag stands in the line, before the name. */
-.mod-said svg {
+.mod-said p svg {
   display: inline-block;
   width: 16px;
   height: 16px;
@@ -289,7 +289,7 @@
   min-width: 0;
   white-space: pre-wrap;
 }
-.mod-hit > .ui-btn,
+.mod-hit > button,
 .mod-hit-state {
   margin-left: auto;
 }
@@ -302,15 +302,7 @@
   font-size: var(--fs-small);
   font-weight: 700;
 }
-/* These two are not the flag. */
-.mod-said .ui-btn svg,
-.mod-said .mod-hit-state svg {
-  display: block;
-  width: var(--icon-btn);
-  height: var(--icon-btn);
-  margin-right: 0;
-}
-.mod-said .mod-hit-state svg {
+.mod-hit-state svg {
   width: 16px;
   height: 16px;
 }
