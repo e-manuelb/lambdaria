@@ -940,6 +940,9 @@ impl World {
                     p.look = look;
                 }
             }
+            // A hidden message leaves the chat with M9 Task 26B; until then
+            // `Session::on_text` does not hand it over.
+            ServerMsg::MessageHidden { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).

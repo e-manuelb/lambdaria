@@ -551,6 +551,10 @@ pub struct ReportDetail {
     pub status: ReportStatus,
     /// Whether the report is kept past its usual deletion.
     pub held: bool,
+    /// What became of the reported message, in the chat. `None` for a report
+    /// made from the player's card, and from a server older than ADR 066.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<MessageState>,
     /// The copied chat messages, oldest first.
     pub context: Vec<ContextLineView>,
     /// The reported player, or `None` when the account is gone.
@@ -564,6 +568,19 @@ pub struct ReportDetail {
     /// How many of the reporter's reports were dismissed in the last
     /// [`DISMISSED_REPORT_DAYS`], so abuse of reporting is visible.
     pub reporter_dismissed: u32,
+}
+
+/// What became of a reported message. The copy in the report is there in every
+/// case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageState {
+    /// It is where it was sent.
+    Shown,
+    /// A moderator hid it: only its author still reads it.
+    Hidden,
+    /// It was erased, by its period or with its author's account.
+    Gone,
 }
 
 /// One chat message in a report's context.
@@ -637,11 +654,13 @@ pub enum ModAction {
     Held,
     /// Ended a hold.
     Released,
+    /// Hid a reported message.
+    MessageHidden,
 }
 
 impl ModAction {
     /// Every action.
-    pub const ALL: [ModAction; 10] = [
+    pub const ALL: [ModAction; 11] = [
         ModAction::Viewed,
         ModAction::Dismissed,
         ModAction::NameReset,
@@ -652,6 +671,7 @@ impl ModAction {
         ModAction::AppealDecided,
         ModAction::Held,
         ModAction::Released,
+        ModAction::MessageHidden,
     ];
 
     /// The stable id, as on the wire and in the database.
@@ -667,6 +687,7 @@ impl ModAction {
             ModAction::AppealDecided => "appeal_decided",
             ModAction::Held => "held",
             ModAction::Released => "released",
+            ModAction::MessageHidden => "message_hidden",
         }
     }
 

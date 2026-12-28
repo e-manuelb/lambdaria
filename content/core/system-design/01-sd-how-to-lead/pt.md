@@ -311,6 +311,47 @@ end
 2 = "O tempo fora vem da fração indisponível, 1 - slo."
 ```
 
+```csharp name=noves.cs
+using System.Globalization;
+
+var invariante = CultureInfo.InvariantCulture;
+
+// minutos fora do ar para uma meta de SLO
+double ForaDoAr(double slo, int minutos) => minutos * (1 - slo);
+
+string Legivel(double min) => min switch
+{
+    >= 60 => string.Create(invariante, $"{min / 60:F1} h"),
+    >= 1 => string.Create(invariante, $"{min:F1} min"),
+    _ => string.Create(invariante, $"{Math.Round(min * 60):F0} s"),
+};
+
+(string Nome, double Slo, string Exige)[] metas =
+[
+    ("99%", 0.99, "reinício automático"),
+    ("99.9%", 0.999, "redundância"),
+    ("99.99%", 0.9999, "várias zonas"),
+    ("99.999%", 0.99999, "várias regiões"),
+];
+foreach (var (nome, slo, exige) in metas)
+{
+    var mes = Legivel(ForaDoAr(slo, 43_200));
+    var ano = Legivel(ForaDoAr(slo, 525_600));
+    Console.WriteLine($"{nome}: {mes}/mês, {ano}/ano, {exige}");
+}
+```
+
+```output
+99%: 7.2 h/mês, 87.6 h/ano, reinício automático
+99.9%: 43.2 min/mês, 8.8 h/ano, redundância
+99.99%: 4.3 min/mês, 52.6 min/ano, várias zonas
+99.999%: 26 s/mês, 5.3 min/ano, várias regiões
+```
+
+```notes
+6 = "O tempo fora vem da fração indisponível, 1 - slo."
+```
+
 ## incidente-entrevista.txt
 
 {{quiz:c1-incident-1}}
@@ -582,6 +623,47 @@ conclusão: leitura manda; cache na frente
 ```notes
 11 = "Dimensione por este número."
 17 = "Só as escritas acumulam; leitura não ocupa disco."
+```
+
+```csharp name=estimativa.cs
+using System.Globalization;
+
+const double Dia = 86_400; // segundos
+
+long PorSeg(double porDia, int fatorPico = 1) =>
+    (long)Math.Round(porDia / Dia * fatorPico);
+
+double dau = 10_000_000;
+var leituras = dau * 10;   // por dia
+var escritas = dau * 0.1;  // por dia
+var pico = 3;
+
+Console.WriteLine(
+    $"leituras/s: {PorSeg(leituras)} média, {PorSeg(leituras, pico)} pico");
+Console.WriteLine(
+    $"escritas/s: {PorSeg(escritas)} média, {PorSeg(escritas, pico)} pico");
+var cultura = CultureInfo.InvariantCulture;
+Console.WriteLine(string.Create(cultura,
+    $"leitura:escrita = {leituras / escritas:F0}:1"));
+
+// 500 bytes, 5 anos, 3 réplicas
+var bytes = escritas * 500 * 365 * 5;
+Console.WriteLine(string.Create(cultura,
+    $"disco: {bytes * 3 / 1e12:F1} TB"));
+Console.WriteLine("conclusão: leitura manda; cache na frente");
+```
+
+```output
+leituras/s: 1157 média, 3472 pico
+escritas/s: 12 média, 35 pico
+leitura:escrita = 100:1
+disco: 2.7 TB
+conclusão: leitura manda; cache na frente
+```
+
+```notes
+14 = "Dimensione por este número."
+22 = "Só as escritas acumulam; leitura não ocupa disco."
 ```
 
 ```panel
@@ -959,6 +1041,51 @@ pico 10x: 34720
 7 = "O banco só vê as faltas."
 ```
 
+```csharp name=gargalo.cs
+Etapa Menor(int api, double acerto) => new Etapa[]
+{
+    new("API", api * 2_000.0),
+    new("redis", acerto > 0 ? 100_000 : 1e9),
+    new("banco", 10_000 / (1 - acerto)),
+}.MinBy(e => e.Teto)!;
+
+void Mostrar(string cfg, int api, double acerto)
+{
+    var m = Menor(api, acerto);
+    Console.WriteLine($"{cfg}: {(long)m.Teto} req/s, limita {m.Nome}");
+}
+
+Mostrar("sem cache, 10 API", 10, 0);
+Mostrar("cache 90%, 10 API", 10, 0.9);
+Mostrar("cache 90%, 40 API", 40, 0.9);
+Mostrar("cache 80%, 40 API", 40, 0.8);
+var pico = 3_472 * 10;
+Console.WriteLine($"pico 10x: {pico}");
+foreach (var n in new[] { 10, 20 })
+{
+    var m = Menor(n, 0.9);
+    var estado = m.Teto >= pico ? "aguenta" : "quebra";
+    Console.WriteLine($"{n} API: {estado} ({(long)m.Teto})");
+}
+
+record Etapa(string Nome, double Teto);
+```
+
+```output
+sem cache, 10 API: 10000 req/s, limita banco
+cache 90%, 10 API: 20000 req/s, limita API
+cache 90%, 40 API: 80000 req/s, limita API
+cache 80%, 40 API: 50000 req/s, limita banco
+pico 10x: 34720
+10 API: quebra (20000)
+20 API: aguenta (40000)
+```
+
+```notes
+3 = "Vem de teste de carga ou da lei de Little (Usina): 200 requisições ao mesmo tempo ÷ 0,1 s."
+5 = "O banco só vê as faltas."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c3-incident-1}}
@@ -1256,6 +1383,39 @@ R=1 W=3: R+W>N true, cruza true
 ```notes
 13 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
 15 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
+```
+
+```csharp name=quorum.cs
+using System.Numerics;
+
+const int N = 3;
+
+// toda leitura cruza toda escrita?
+bool Cruza(int r, int w)
+{
+    var grupos = Enumerable.Range(0, 1 << N);
+    return grupos.Where(e => BitOperations.PopCount((uint)e) == w)
+        .All(e => grupos
+            .Where(l => BitOperations.PopCount((uint)l) == r)
+            .All(l => (e & l) != 0));
+}
+
+foreach (var (r, w) in new[] { (2, 2), (1, 1), (1, 3) })
+{
+    Console.WriteLine(
+        $"R={r} W={w}: R+W>N {r + w > N}, cruza {Cruza(r, w)}");
+}
+```
+
+```output
+R=2 W=2: R+W>N True, cruza True
+R=1 W=1: R+W>N False, cruza False
+R=1 W=3: R+W>N True, cruza True
+```
+
+```notes
+12 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
+15 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
 ```
 
 ```panel

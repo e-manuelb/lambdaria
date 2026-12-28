@@ -16,9 +16,11 @@ use crate::support::chat::{
 };
 use crate::support::moderation::purge;
 
-struct Person {
-    id: i64,
-    cookie: String,
+/// An account and its cookie. `moderation/hiding.rs` uses this and the helpers
+/// below that it can see.
+pub(crate) struct Person {
+    pub(crate) id: i64,
+    pub(crate) cookie: String,
 }
 
 async fn person(pool: &PgPool, name: &str) -> Person {
@@ -27,7 +29,7 @@ async fn person(pool: &PgPool, name: &str) -> Person {
 }
 
 /// Makes the two friends and gives the handle of the friendship.
-async fn befriend(pool: &PgPool, a: &Person, b: &Person) -> String {
+pub(crate) async fn befriend(pool: &PgPool, a: &Person, b: &Person) -> String {
     sqlx::query_scalar(
         "INSERT INTO friendships (low_id, high_id) VALUES (LEAST($1, $2), GREATEST($1, $2))
          RETURNING handle::text",
@@ -40,7 +42,7 @@ async fn befriend(pool: &PgPool, a: &Person, b: &Person) -> String {
 }
 
 /// Stores a line without a connection, `age` seconds old.
-async fn stored(pool: &PgPool, from: &Person, to: &Person, text: &str, age: u64) -> i64 {
+pub(crate) async fn stored(pool: &PgPool, from: &Person, to: &Person, text: &str, age: u64) -> i64 {
     sqlx::query_scalar(
         "INSERT INTO direct_messages (sender_id, recipient_id, text, created_at)
          VALUES ($1, $2, $3, clock_timestamp() - make_interval(secs => $4))
@@ -119,7 +121,7 @@ async fn next_answer(player: &mut Player) -> ServerMsg {
     }
 }
 
-async fn next_unread(player: &mut Player) -> Vec<DirectUnread> {
+pub(crate) async fn next_unread(player: &mut Player) -> Vec<DirectUnread> {
     match next_direct(player).await {
         ServerMsg::DirectUnread { conversations } => conversations,
         other => panic!("{other:?}"),
@@ -152,7 +154,7 @@ async fn refused(player: &mut Player, msg: ClientMsg) -> DirectRefusal {
     }
 }
 
-async fn history(
+pub(crate) async fn history(
     player: &mut Player,
     handle: &str,
     before: Option<MessageId>,
@@ -168,7 +170,7 @@ async fn history(
     }
 }
 
-fn texts(messages: &[DirectMessage]) -> Vec<&str> {
+pub(crate) fn texts(messages: &[DirectMessage]) -> Vec<&str> {
     messages.iter().map(|m| m.text.as_str()).collect()
 }
 
@@ -179,7 +181,7 @@ fn say_to(handle: &str) -> ClientMsg {
     }
 }
 
-fn read_up_to(handle: &str, upto: MessageId) -> ClientMsg {
+pub(crate) fn read_up_to(handle: &str, upto: MessageId) -> ClientMsg {
     ClientMsg::DirectRead {
         handle: handle.to_string(),
         upto,

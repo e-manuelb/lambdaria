@@ -31,6 +31,7 @@ use serde::de::DeserializeOwned;
 use sqlx::PgPool;
 use sqlx::postgres::PgTransaction;
 
+use super::hiding::{self, Hidden};
 use super::history::{self, Action};
 use super::reports::Cursor;
 use super::sanctions::{self, SanctionError};
@@ -42,7 +43,7 @@ use crate::config::Owners;
 use crate::db;
 use crate::object::Object;
 use crate::rooms::Notice;
-use crate::safety::Handle;
+use crate::safety::{Handle, Who};
 
 /// The panel's routes. `lib.rs` puts [`no_store`], the account routes' CORS
 /// and the Origin check around them.
@@ -54,6 +55,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/mod/reports/{id}/decide", post(decide))
         .route("/mod/reports/{id}/hold", post(hold))
         .route("/mod/reports/{id}/release", post(release))
+        .route("/mod/reports/{id}/hide-message", post(hide_message))
         .route("/mod/sanctions/{id}/lift", post(lift))
         .route("/mod/appeals", get(list_appeals))
         .route("/mod/appeals/{id}/decide", post(decide_appeal))
@@ -171,6 +173,10 @@ pub(crate) enum ModError {
     AlreadyClosed,
     /// The report is there, and nobody holds it.
     NotHeld,
+    /// The report was made from the player's card: there is no message.
+    NoMessage,
+    /// The report is about a message that was erased.
+    MessageGone,
     /// A held report could not be encrypted or decrypted.
     Seal(SealError),
     /// The account was deleted: its report can only be dismissed.
@@ -272,6 +278,8 @@ impl IntoResponse for ModError {
             ModError::AlreadyHeld => (StatusCode::CONFLICT, "already_held"),
             ModError::AlreadyClosed => (StatusCode::CONFLICT, "already_closed"),
             ModError::NotHeld => (StatusCode::CONFLICT, "not_held"),
+            ModError::NoMessage => (StatusCode::CONFLICT, "no_message"),
+            ModError::MessageGone => (StatusCode::CONFLICT, "message_gone"),
             ModError::Seal(error) => {
                 // Book ch. 19 (nested patterns): this error has three causes,
                 // and the owner needs to know which.
@@ -428,6 +436,37 @@ async fn release(
     })
     .await?;
     tracing::info!("a report was released");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /mod/reports/{id}/hide-message`: takes the reported message out of
+/// the chat for everyone but its author. 204 when it is hidden, also if it was
+/// before.
+async fn hide_message(
+    actor: Actor,
+    State(state): State<AppState>,
+    id: Result<Path<i64>, PathRejection>,
+) -> Result<StatusCode, ModError> {
+    let id = id_of(id)?;
+    let (owners, keys) = (&state.settings.owners, &state.settings.hold_keys);
+    // Unlike `store_and_tell`, nobody is told after an error: the notice says
+    // that the message is hidden, so it has to be. If only the answer of the
+    // commit was lost, asking again tells them.
+    let hidden = db::limited(pool(&state)?, async |tx| {
+        hiding::hide(tx, owners, keys, actor, id).await
+    })
+    .await?;
+    // The author is told nothing: a line that vanished would say who reported
+    // it, above all in a conversation of two.
+    match hidden {
+        Hidden::Chat { msg, author } => state.rooms.hide_message(msg, Who::Account(author)),
+        Hidden::Direct { msg, reader } => {
+            state.rooms.notify(reader, Notice::DirectHidden(msg));
+            // It may have been unread, and then the count is one less.
+            state.watchers.direct_changed(reader);
+        }
+    }
+    tracing::info!("a reported message was hidden");
     Ok(StatusCode::NO_CONTENT)
 }
 

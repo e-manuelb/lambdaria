@@ -51,6 +51,11 @@ track = "ruby"
 name = "prioridade.rb"
 command = "ruby prioridade.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "prioridade.cs"
+command = "dotnet run prioridade.cs"
+
 [[chapters.files]]
 name = "incidente-preferencias.log"
 role = "incident"
@@ -102,6 +107,11 @@ track = "ruby"
 name = "claim.rb"
 command = "ruby claim.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "claim.cs"
+command = "dotnet run claim.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -141,6 +151,11 @@ command = "node retentativa.ts"
 track = "ruby"
 name = "retentativa.rb"
 command = "ruby retentativa.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "retentativa.cs"
+command = "dotnet run retentativa.cs"
 
 [[chapters.files]]
 name = "incidente-particao.log"
@@ -187,6 +202,11 @@ command = "node campanha.ts"
 track = "ruby"
 name = "campanha.rb"
 command = "ruby campanha.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "campanha.cs"
+command = "dotnet run campanha.cs"
 
 [[chapters.files]]
 name = "incidente-8h.log"
