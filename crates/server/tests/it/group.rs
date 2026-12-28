@@ -1,0 +1,588 @@
+//! The lobby of a boss group over real sockets (M8 Task 6, ADR 061 and 062):
+//! who may open, join, take out and lead, what everyone in the arena sees,
+//! and that no way out leaves a sign or a registry entry behind.
+//!
+//! Nothing here waits a fixed time for a message: each test reads up to the
+//! one it expects, and fails after `FRAME_WAIT`.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use lambdaria_server::content::store::Catalog;
+use lambdaria_server::{GroupsHandle, Settings, app_and_groups, progress};
+use lambdaria_shared::progress::{ChapterProgress, Missing};
+use lambdaria_shared::protocol::{
+    BossId, BossRefusal, ClientMsg, GroupId, GroupRefusal, GroupSign, Lang, PlayerId, RoomKind,
+    ServerMsg,
+};
+use sqlx::PgPool;
+use tokio::net::TcpListener;
+
+use crate::support;
+use crate::support::chat::{FRAME_WAIT, Player, account, join, next_msg, send};
+use crate::support::study::m;
+use crate::support::world::{
+    ARENA_DOOR, ARENA_EXIT, JVM_MASTER, java_catalog, jvm, play_jvm_master, sail_from_dock,
+    walk_to, welcomed, world_settings,
+};
+
+const GOLEM: &str = "jvm-golem";
+/// The JVM's second boss: whoever fights it must have beaten the golem.
+const NULL_POINTER: &str = "jvm-null-pointer";
+/// A boss of another island, `core/algorithms`.
+const SORT_GOLEM: &str = "sort-golem";
+/// What both JVM bosses say to whoever cannot fight them yet.
+const LOCKED_LINE: &str = "Learn how code reaches the JVM first.";
+
+fn b(id: &str) -> BossId {
+    BossId::new(id).unwrap()
+}
+
+/// The server of one test, and a look at its groups.
+struct World {
+    addr: SocketAddr,
+    groups: GroupsHandle,
+    pool: PgPool,
+}
+
+impl World {
+    async fn start(pool: &PgPool) -> World {
+        let catalog: Arc<Catalog> = java_catalog(pool).await;
+        let settings = Settings {
+            // Mutes and blocks count as moves, and a test sends many.
+            moves_per_second: 1_000,
+            ..world_settings()
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        // Book ch. 13: see tests/support/mod.rs for why the server's pool is
+        // built before the spawn.
+        let (app, groups) =
+            app_and_groups(settings, Some(support::server_pool(pool)), Some(catalog));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        World {
+            addr,
+            groups,
+            pool: pool.clone(),
+        }
+    }
+
+    /// An account that may fight the golem, inside the JVM arena.
+    async fn fighter(&self, name: &str) -> Fighter {
+        self.fighter_in(name, Lang::En).await
+    }
+
+    async fn fighter_in(&self, name: &str, lang: Lang) -> Fighter {
+        let (id, cookie) = account(&self.pool, name, lang, 0).await;
+        let done = ChapterProgress {
+            required_done: 1,
+            extra_done: false,
+        };
+        progress::save_chapters(&self.pool, id, &m(JVM_MASTER), done, None)
+            .await
+            .unwrap();
+        let mut player = join(self.addr, Some(&cookie), lang).await;
+        let signs = into_arena(&mut player).await;
+        Fighter {
+            id,
+            cookie,
+            player,
+            signs,
+        }
+    }
+
+    /// Waits until the registry is empty.
+    async fn nothing_left(&self) {
+        let empty = async {
+            while self.groups.open() > 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(FRAME_WAIT, empty)
+            .await
+            .expect("every group leaves the registry");
+    }
+}
+
+/// An account and its player.
+struct Fighter {
+    id: i64,
+    cookie: String,
+    player: Player,
+    /// The signs the arena showed on arrival.
+    signs: Vec<GroupSign>,
+}
+
+/// From the plaza to the JVM arena. Returns the signs shown on arrival.
+async fn into_arena(player: &mut Player) -> Vec<GroupSign> {
+    sail_from_dock(player, jvm()).await;
+    walk_to(player, ARENA_DOOR).await;
+    send(player, ClientMsg::UseDoor).await;
+    let room = welcomed(player).await;
+    assert_eq!(room.key, RoomKind::Arena);
+    // Right after the hidden list, which `welcomed` read last.
+    match next_msg(&mut player.client).await {
+        ServerMsg::GroupSigns { signs } => signs,
+        other => panic!("expected GroupSigns, got {other:?}"),
+    }
+}
+
+/// What a member reads of their group.
+#[derive(Debug, PartialEq, Eq)]
+struct Lobby {
+    group: GroupId,
+    boss: BossId,
+    you: PlayerId,
+    /// The leader is always the first, so `lobby` checks it.
+    members: Vec<PlayerId>,
+}
+
+/// The next `GroupState`, skipping the news of the room. A refusal instead
+/// fails the test.
+async fn lobby(player: &mut Player) -> Lobby {
+    loop {
+        match next_msg(&mut player.client).await {
+            ServerMsg::GroupState {
+                group,
+                boss,
+                leader,
+                you,
+                members,
+                state,
+            } => {
+                assert_eq!(state, None, "no fight yet");
+                let members: Vec<PlayerId> = members.iter().map(|m| m.id).collect();
+                assert_eq!(members.first(), Some(&leader), "the oldest leads");
+                return Lobby {
+                    group,
+                    boss,
+                    you,
+                    members,
+                };
+            }
+            msg @ ServerMsg::GroupRefused { .. } => panic!("expected GroupState, got {msg:?}"),
+            _ => {}
+        }
+    }
+}
+
+/// Reads `GroupState`s until the members are `ids`.
+async fn members_are(player: &mut Player, ids: &[PlayerId]) {
+    while lobby(player).await.members != ids {}
+}
+
+/// Sends `msg` and returns the next `GroupRefused`.
+async fn refused(player: &mut Player, msg: ClientMsg) -> (GroupRefusal, Option<String>) {
+    send(player, msg).await;
+    refusal(player).await
+}
+
+async fn refusal(player: &mut Player) -> (GroupRefusal, Option<String>) {
+    loop {
+        if let ServerMsg::GroupRefused { reason, line } = next_msg(&mut player.client).await {
+            return (reason, line);
+        }
+    }
+}
+
+/// The next `GroupSign`.
+async fn sign(player: &mut Player) -> GroupSign {
+    loop {
+        if let ServerMsg::GroupSign { sign } = next_msg(&mut player.client).await {
+            return sign;
+        }
+    }
+}
+
+/// The group of the next `GroupSignGone`.
+async fn sign_gone(player: &mut Player) -> GroupId {
+    loop {
+        if let ServerMsg::GroupSignGone { group } = next_msg(&mut player.client).await {
+            return group;
+        }
+    }
+}
+
+fn no(reason: GroupRefusal) -> (GroupRefusal, Option<String>) {
+    (reason, None)
+}
+
+/// Opens a group against `boss` and returns its id.
+async fn open(player: &mut Player, boss: &str) -> GroupId {
+    send(player, ClientMsg::OpenGroup { boss: b(boss) }).await;
+    let lobby = lobby(player).await;
+    assert_eq!(
+        (lobby.boss, lobby.you, lobby.members),
+        (b(boss), player.id, vec![player.id])
+    );
+    lobby.group
+}
+
+/// Joins `group`, and reads up to the state with this player as the last:
+/// an older one may still wait from an earlier stay.
+async fn enter(player: &mut Player, group: GroupId) {
+    send(player, ClientMsg::JoinGroup { group }).await;
+    loop {
+        let lobby = lobby(player).await;
+        assert_eq!((lobby.group, lobby.you), (group, player.id));
+        if lobby.members.last() == Some(&player.id) {
+            return;
+        }
+    }
+}
+
+#[sqlx::test]
+async fn players_gather_and_the_arena_sees_their_sign(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia) = tokio::join!(world.fighter("Ana"), world.fighter("Bia"));
+    let (mut ana, mut bia) = (ana.player, bia.player);
+
+    let group = open(&mut ana, GOLEM).await;
+    assert_eq!(world.groups.open(), 1);
+    let shown = |leader: PlayerId, players: u8| GroupSign {
+        group,
+        leader,
+        boss: b(GOLEM),
+        players,
+        open: true,
+    };
+    assert_eq!(sign(&mut bia).await, shown(ana.id, 1));
+    // Alone, the leader cannot start.
+    assert_eq!(
+        refused(&mut ana, ClientMsg::StartGroup).await,
+        no(GroupRefusal::NeedTwo)
+    );
+
+    enter(&mut bia, group).await;
+    // The sign of two comes from the room, before or after this state from
+    // the group: Caio, below, checks it.
+    members_are(&mut ana, &[ana.id, bia.id]).await;
+    assert_eq!(
+        refused(&mut bia, ClientMsg::StartGroup).await,
+        no(GroupRefusal::NotLeader)
+    );
+
+    // Whoever arrives later gets the sign with the room.
+    let late = world.fighter("Caio").await;
+    assert_eq!(late.signs, [shown(ana.id, 2)]);
+    let mut caio = late.player;
+
+    // The leader leaves: the oldest member leads, and the sign moves.
+    send(&mut ana, ClientMsg::LeaveGroup).await;
+    members_are(&mut bia, &[bia.id]).await;
+    assert_eq!(sign(&mut caio).await, shown(bia.id, 1));
+    assert_eq!(
+        refused(&mut ana, ClientMsg::LeaveGroup).await,
+        no(GroupRefusal::NoGroup)
+    );
+
+    // The last one leaves: no group, no sign, and nothing to join.
+    send(&mut bia, ClientMsg::LeaveGroup).await;
+    assert_eq!(sign_gone(&mut caio).await, group);
+    assert_eq!(
+        refused(&mut caio, ClientMsg::JoinGroup { group }).await,
+        no(GroupRefusal::NotAvailable)
+    );
+    world.nothing_left().await;
+}
+
+#[sqlx::test]
+async fn a_full_group_refuses_and_a_removed_player_stays_out(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia, caio, davi, eva) = tokio::join!(
+        world.fighter("Ana"),
+        world.fighter("Bia"),
+        world.fighter("Caio"),
+        world.fighter("Davi"),
+        world.fighter("Eva"),
+    );
+    let (mut ana, mut bia, mut caio) = (ana.player, bia.player, caio.player);
+    let (mut davi, mut eva) = (davi.player, eva.player);
+    let group = open(&mut ana, GOLEM).await;
+    for player in [&mut bia, &mut caio, &mut davi] {
+        enter(player, group).await;
+    }
+    assert_eq!(
+        refused(&mut eva, ClientMsg::JoinGroup { group }).await,
+        no(GroupRefusal::NotAvailable)
+    );
+
+    // Only the leader takes a player out.
+    let remove = ClientMsg::RemoveFromGroup { player: caio.id };
+    assert_eq!(
+        refused(&mut bia, remove.clone()).await,
+        no(GroupRefusal::NotLeader)
+    );
+    send(&mut ana, remove).await;
+    assert_eq!(refusal(&mut caio).await, no(GroupRefusal::Removed));
+    members_are(&mut bia, &[ana.id, bia.id, davi.id]).await;
+
+    // Their place is free, but not for them, and they are in no group.
+    assert_eq!(
+        refused(&mut caio, ClientMsg::JoinGroup { group }).await,
+        no(GroupRefusal::Removed)
+    );
+    assert_eq!(
+        refused(&mut caio, ClientMsg::LeaveGroup).await,
+        no(GroupRefusal::NoGroup)
+    );
+    enter(&mut eva, group).await;
+    members_are(&mut ana, &[ana.id, bia.id, davi.id, eva.id]).await;
+
+    for player in [&mut ana, &mut bia, &mut davi, &mut eva] {
+        send(player, ClientMsg::LeaveGroup).await;
+    }
+    assert_eq!(sign_gone(&mut caio).await, group);
+    world.nothing_left().await;
+}
+
+/// A chapter, a review, a solo fight and the door each leave the group, and
+/// the others hear it.
+#[sqlx::test]
+async fn whatever_a_member_starts_instead_leaves_the_group(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia) = tokio::join!(world.fighter("Ana"), world.fighter("Bia"));
+    let (mut ana, mut bia) = (ana.player, bia.player);
+    let group = open(&mut ana, GOLEM).await;
+
+    let instead = [
+        ClientMsg::StartChapter {
+            master: m(JVM_MASTER),
+            chapter: 1,
+        },
+        ClientMsg::StartReview {
+            master: m(JVM_MASTER),
+        },
+        ClientMsg::StartBoss { boss: b(GOLEM) },
+    ];
+    for msg in instead {
+        enter(&mut bia, group).await;
+        members_are(&mut ana, &[ana.id, bia.id]).await;
+        send(&mut bia, msg).await;
+        members_are(&mut ana, &[ana.id]).await;
+        assert_eq!(
+            refused(&mut bia, ClientMsg::LeaveGroup).await,
+            no(GroupRefusal::NoGroup)
+        );
+    }
+
+    // The leader goes out through the door, and the group is Bia's.
+    enter(&mut bia, group).await;
+    walk_to(&mut ana, ARENA_EXIT).await;
+    send(&mut ana, ClientMsg::UseDoor).await;
+    let room = welcomed(&mut ana).await;
+    assert_eq!(room.key, RoomKind::Island);
+    members_are(&mut bia, &[bia.id]).await;
+    // From outside, a group cannot be had.
+    assert_eq!(
+        refused(&mut ana, ClientMsg::JoinGroup { group }).await,
+        no(GroupRefusal::NotInArena)
+    );
+    walk_to(&mut bia, ARENA_EXIT).await;
+    send(&mut bia, ClientMsg::UseDoor).await;
+    welcomed(&mut bia).await;
+    world.nothing_left().await;
+}
+
+/// The other way round: a group ends the solo fight, but only once it is
+/// had. `DrinkCoffee` tells the two apart: at full health it is refused as
+/// `NoCoffee` in a fight, and as `NoBattle` without one.
+#[sqlx::test]
+async fn a_group_ends_the_solo_fight_and_a_refusal_does_not(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let mut ana = world.fighter("Ana").await.player;
+    send(&mut ana, ClientMsg::StartBoss { boss: b(GOLEM) }).await;
+
+    let unknown = refused(&mut ana, ClientMsg::OpenGroup { boss: b("nobody") }).await;
+    let missing = Missing::UnknownBoss;
+    assert_eq!(unknown, no(GroupRefusal::Locked { missing }));
+    assert_eq!(coffee_refused(&mut ana).await, BossRefusal::NoCoffee);
+
+    open(&mut ana, GOLEM).await;
+    assert_eq!(coffee_refused(&mut ana).await, BossRefusal::NoBattle);
+    send(&mut ana, ClientMsg::LeaveGroup).await;
+    world.nothing_left().await;
+}
+
+async fn coffee_refused(player: &mut Player) -> BossRefusal {
+    send(player, ClientMsg::DrinkCoffee).await;
+    loop {
+        if let ServerMsg::BossRefused { reason, .. } = next_msg(&mut player.client).await {
+            return reason;
+        }
+    }
+}
+
+/// A closed tab, and the same account in a second one (ADR 039).
+#[sqlx::test]
+async fn a_closed_tab_and_a_taken_seat_leave_the_group(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia, caio) = tokio::join!(
+        world.fighter("Ana"),
+        world.fighter("Bia"),
+        world.fighter("Caio"),
+    );
+    let ana_cookie = ana.cookie;
+    let (mut ana, mut bia, mut caio) = (ana.player, bia.player, caio.player);
+    let group = open(&mut ana, GOLEM).await;
+    enter(&mut bia, group).await;
+    enter(&mut caio, group).await;
+    members_are(&mut ana, &[ana.id, bia.id, caio.id]).await;
+
+    // Book ch. 15 (Drop): dropping the socket closes it with no goodbye.
+    drop(bia);
+    members_are(&mut ana, &[ana.id, caio.id]).await;
+
+    // The leader's account opens the game again: its old place goes.
+    let mut again = join(world.addr, Some(&ana_cookie), Lang::En).await;
+    let first_ends = async { while let Some(Ok(_)) = ana.client.next().await {} };
+    tokio::time::timeout(FRAME_WAIT, first_ends)
+        .await
+        .expect("the first connection ends");
+    members_are(&mut caio, &[caio.id]).await;
+    assert_eq!(
+        refused(&mut again, ClientMsg::LeaveGroup).await,
+        no(GroupRefusal::NoGroup)
+    );
+
+    // The last member's tab closes too.
+    drop(caio);
+    world.nothing_left().await;
+}
+
+/// The joiner's own progress counts, as it is in the database at the join.
+#[sqlx::test]
+async fn a_boss_locked_for_the_joiner_is_refused_until_it_opens(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia) = tokio::join!(world.fighter("Ana"), world.fighter("Bia"));
+    let (ana_id, bia_id) = (ana.id, bia.id);
+    let (mut ana, mut bia) = (ana.player, bia.player);
+    let golem_first = (
+        GroupRefusal::Locked {
+            missing: Missing::Bosses(vec![b(GOLEM)]),
+        },
+        Some(LOCKED_LINE.to_string()),
+    );
+    let open_it = ClientMsg::OpenGroup {
+        boss: b(NULL_POINTER),
+    };
+    assert_eq!(refused(&mut ana, open_it).await, golem_first);
+    assert_eq!(world.groups.open(), 0);
+
+    // Beaten in another tab, say: neither connection was told.
+    progress::save_victory(&pool, ana_id, &b(GOLEM))
+        .await
+        .unwrap();
+    let group = open(&mut ana, NULL_POINTER).await;
+    assert_eq!(
+        refused(&mut bia, ClientMsg::JoinGroup { group }).await,
+        golem_first
+    );
+    progress::save_victory(&pool, bia_id, &b(GOLEM))
+        .await
+        .unwrap();
+    enter(&mut bia, group).await;
+
+    for player in [&mut ana, &mut bia] {
+        send(player, ClientMsg::LeaveGroup).await;
+    }
+    world.nothing_left().await;
+}
+
+/// A guest leads and joins on the first island of a track, where a guest may
+/// fight alone, and nowhere else. (No guest can enter a later island's arena,
+/// so the rule itself is also tested next to `boss::may_fight`.)
+#[sqlx::test]
+async fn a_guest_joins_on_a_first_island_only(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let mut guest = join(world.addr, None, Lang::En).await;
+    // The plaza is no arena.
+    let golem = ClientMsg::OpenGroup { boss: b(GOLEM) };
+    assert_eq!(
+        refused(&mut guest, golem).await,
+        no(GroupRefusal::NotInArena)
+    );
+    play_jvm_master(&mut guest).await;
+    let (signs, ana) = tokio::join!(into_arena(&mut guest), world.fighter("Ana"));
+    assert!(signs.is_empty());
+    let mut ana = ana.player;
+
+    let elsewhere = ClientMsg::OpenGroup {
+        boss: b(SORT_GOLEM),
+    };
+    assert_eq!(
+        refused(&mut guest, elsewhere).await,
+        no(GroupRefusal::NotInArena)
+    );
+    let group = open(&mut guest, GOLEM).await;
+    enter(&mut ana, group).await;
+    send(&mut guest, ClientMsg::LeaveGroup).await;
+    members_are(&mut ana, &[ana.id]).await;
+    enter(&mut guest, group).await;
+
+    drop((guest, ana));
+    world.nothing_left().await;
+}
+
+/// The Portuguese and the English arena of one island are two rooms.
+#[sqlx::test]
+async fn a_group_of_another_arena_is_not_there(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let mut ana = world.fighter("Ana").await.player;
+    let group = open(&mut ana, GOLEM).await;
+
+    let bia = world.fighter_in("Bia", Lang::Pt).await;
+    assert!(bia.signs.is_empty());
+    let mut bia = bia.player;
+    assert_ne!(bia.room, ana.room);
+    assert_eq!(
+        refused(&mut bia, ClientMsg::JoinGroup { group }).await,
+        no(GroupRefusal::NotAvailable)
+    );
+    // Still Ana's alone.
+    send(&mut ana, ClientMsg::LeaveGroup).await;
+    world.nothing_left().await;
+}
+
+/// A mute or a block, whoever of the two made it, takes the sign away and
+/// refuses with the words of a group that is not there; undone, both come
+/// back.
+#[sqlx::test]
+async fn a_mute_or_a_block_either_way_is_refused_alike(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia) = tokio::join!(world.fighter("Ana"), world.fighter("Bia"));
+    let (mut ana, mut bia) = (ana.player, bia.player);
+    let group = open(&mut ana, GOLEM).await;
+    let shown = sign(&mut bia).await;
+    let nobody = GroupId(group.0.wrapping_add(1));
+    let not_there = refused(&mut bia, ClientMsg::JoinGroup { group: nobody }).await;
+    assert_eq!(not_there, no(GroupRefusal::NotAvailable));
+
+    for by_leader in [true, false] {
+        let id = if by_leader { bia.id } else { ana.id };
+        for (hide, undo) in [
+            (ClientMsg::Mute { id }, ClientMsg::Unmute { id }),
+            (ClientMsg::Block { id }, ClientMsg::Unblock { id }),
+        ] {
+            let case = format!("{hide:?}, by the leader: {by_leader}");
+            let by = if by_leader { &mut ana } else { &mut bia };
+            send(by, hide).await;
+            assert_eq!(sign_gone(&mut bia).await, group, "{case}");
+            assert_eq!(
+                refused(&mut bia, ClientMsg::JoinGroup { group }).await,
+                not_there,
+                "{case}"
+            );
+            let by = if by_leader { &mut ana } else { &mut bia };
+            send(by, undo).await;
+            assert_eq!(sign(&mut bia).await, shown, "{case}");
+        }
+    }
+
+    // Nothing of it is left: Bia joins.
+    enter(&mut bia, group).await;
+    drop((ana, bia));
+    world.nothing_left().await;
+}
