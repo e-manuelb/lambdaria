@@ -1568,9 +1568,11 @@ async fn handle(
             break;
         }
     }
-    // Out of the lesson circle and the boss group before anything else waits.
+    // Out of the lesson circle, the boss group and the duel queue before
+    // anything else waits: a player who is gone must not be offered a duel.
     session.circle.leave();
     session.group.leave();
+    session.queue = None;
     // Whoever the server closes is done talking. A player who left is not: a
     // "bye" just before the tab is closed is still heard.
     if !session.closing {
@@ -1589,12 +1591,9 @@ async fn handle(
         member,
         check,
         duel,
-        queue,
         closing,
         ..
     } = session;
-    // A lost connection leaves the queue at once.
-    drop(queue);
     // The duel goes on without this connection, and its task hears of it
     // now.
     drop(duel);
@@ -2057,7 +2056,11 @@ impl Session {
                 let pool = self.chat.writer.as_ref().map(|writer| writer.pool.clone());
                 // Without them `starting` is dropped, which puts both back.
                 if let (Some(pool), Some(catalog)) = (pool, self.study.catalog.clone()) {
-                    starting.run(&self.rooms, &pool, &catalog).await;
+                    // Book ch. 16 (`move`): the task owns all it uses. It
+                    // runs beside this loop, which goes on reading, so this
+                    // player too can leave while the duel is starting.
+                    let rooms = Arc::clone(&self.rooms);
+                    tokio::spawn(starting.run(rooms, pool, catalog));
                 }
                 Next::Continue
             }
@@ -4545,6 +4548,39 @@ mod tests {
         };
         assert_eq!(u16::from(close.code), CLOSE_NO_RECONNECT);
         assert_eq!(close.reason.as_str(), CLOSE_REASON_REPLACED);
+    }
+
+    /// The duel may be told to this connection while it holds a place taken
+    /// after the duel's registration cleared the queue (a `JoinDuelQueue`
+    /// that was reading the database then). The duel here is registered
+    /// without touching the queue, so only `join_duel` can give the place up.
+    #[tokio::test]
+    async fn joining_a_duel_gives_up_the_queue_place() {
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let (socket, _client) = socket_pair().await;
+        let seat = rooms.take_seat(7);
+        let member = rooms.join_as(
+            Lang::Pt,
+            "Ana".to_string(),
+            crate::guest::look(),
+            Some(seat),
+            HashSet::new(),
+        );
+        let mut session = session(socket, Arc::clone(&rooms), member);
+        session.queue = Some(rooms.duels().queue().join(Joiner {
+            account: 7,
+            rating: rating::START,
+            progress: Progress::default(),
+            track: None,
+            hidden: HashSet::new(),
+        }));
+        let (_entry, _inbox) = rooms.duels().open([7, 8]).unwrap();
+
+        session.join_duel(false).await;
+
+        assert!(session.duel.is_some());
+        assert!(session.queue.is_none());
+        assert_eq!(rooms.duels().queue().len(), 0);
     }
 
     /// A pool whose every query fails at once: nothing listens on port 1.
