@@ -368,6 +368,51 @@ total: R$ 3500
 27 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
 ```
 
+```ruby name=mochila.rb
+nomes = %w[Violão Rádio Notebook]
+pesos = [1, 4, 3]
+valores = [1500, 3000, 2000]
+capacidade = 4
+
+# linha 0 e coluna 0 ficam com zero
+tabela = [Array.new(capacidade + 1, 0)]
+nomes.zip(pesos, valores) do |nome, peso, valor|
+  acima = tabela.last
+  linha = acima.dup # (A) sem o item
+  (peso..capacidade).each do |w|
+    # (B) item + melhor da sobra
+    linha[w] = [acima[w], valor + acima[w - peso]].max
+  end
+  tabela << linha
+  puts format("%-9s", nome) + linha.drop(1).map { format("%6d", it) }.join
+end
+
+# caminho de volta: mudou? o item entrou
+w = capacidade
+nomes.size.downto(1) do |i|
+  next if tabela[i][w] == tabela[i - 1][w]
+
+  puts "leva #{nomes[i - 1]}"
+  w -= pesos[i - 1]
+end
+puts "total: R$ #{tabela.last[capacidade]}"
+```
+
+```output
+Violão     1500  1500  1500  1500
+Rádio      1500  1500  1500  3000
+Notebook   1500  1500  2000  3500
+leva Notebook
+leva Violão
+total: R$ 3500
+```
+
+```notes
+10 = "Sem este item: a linha nova começa como cópia da de cima, o melhor que já se achou em cada espaço."
+13 = "A sobra é lida em `acima`: a linha de cima ainda não usou este item."
+22 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
+```
+
 ```panel
 kind = "table"
 title = "A receita aplicada à mochila"
@@ -738,6 +783,70 @@ hish × fish  subseq=3 substring=3 edição=1
 23 = "Edição: paga 1 e fica com a operação mais barata."
 ```
 
+```ruby name=palavras.rb
+# tabela de prefixos com as bordas já preenchidas
+def bordas(linhas, colunas, custo)
+  Array.new(linhas + 1) do |i|
+    Array.new(colunas + 1) { |j| i.zero? || j.zero? ? (i + j) * custo : 0 }
+  end
+end
+
+# diagonal e, à parte, as vizinhas de cima e da esquerda
+def redor(tabela, lin, col)
+  [tabela[lin - 1][col - 1], [tabela[lin - 1][col], tabela[lin][col - 1]]]
+end
+
+# percorre os pares de prefixos; a regra da célula vem no bloco
+def preencher(primeira, segunda, custo)
+  tabela = bordas(primeira.size, segunda.size, custo)
+  primeira.each_char.with_index(1) do |x, i|
+    segunda.each_char.with_index(1) do |y, j|
+      tabela[i][j] = yield(x == y, *redor(tabela, i, j))
+    end
+  end
+  tabela
+end
+
+def subsequencia(primeira, segunda)
+  tabela = preencher(primeira, segunda, 0) do |igual, diag, vizinhos|
+    igual ? diag + 1 : vizinhos.max
+  end
+  tabela.last.last
+end
+
+def substring(primeira, segunda)
+  tabela = preencher(primeira, segunda, 0) do |igual, diag, _|
+    igual ? diag + 1 : 0
+  end
+  tabela.map(&:max).max
+end
+
+def edicao(primeira, segunda)
+  tabela = preencher(primeira, segunda, 1) do |igual, diag, vizinhos|
+    igual ? diag : 1 + [diag, *vizinhos].min
+  end
+  tabela.last.last
+end
+
+[%w[fosh fish], %w[fosh fort], %w[hish fish]].each do |um, outro|
+  puts "#{um} x #{outro}  subseq=#{subsequencia(um, outro)} " \
+       "substring=#{substring(um, outro)} edição=#{edicao(um, outro)}"
+end
+```
+
+```output
+fosh x fish  subseq=3 substring=2 edição=1
+fosh x fort  subseq=2 substring=2 edição=2
+hish x fish  subseq=3 substring=3 edição=1
+```
+
+```notes
+4 = "Transformar \"fos\" na palavra vazia custa 3 remoções."
+26 = "Subsequência: não perde o que já tinha."
+33 = "Substring: o pedaço colado foi interrompido."
+40 = "Edição: paga 1 e fica com a operação mais barata."
+```
+
 ```panel
 kind = "list"
 title = "No backend"
@@ -1056,6 +1165,44 @@ células da tabela: 16.004
 12 = "Cada item é um nível de pilha: com dezenas de milhares de itens, StackOverflowError."
 ```
 
+```ruby name=mochila_memo.rb
+PESOS = [1000, 4000, 3000].freeze # g
+VALORES = [1500, 3000, 2000].freeze
+
+# melhor valor com os i primeiros itens em w;
+# o bloco só roda quando a chave ainda não existe
+melhor = Hash.new do |memo, (i, w)|
+  next memo[[i, w]] = 0 if i.zero? || w.zero? # borda
+
+  peso = PESOS[i - 1]
+  resultado = memo[[i - 1, w]] # (A)
+  if peso <= w
+    com_item = VALORES[i - 1] + memo[[i - 1, w - peso]]
+    resultado = [resultado, com_item].max
+  end
+  memo[[i, w]] = resultado
+end
+
+capacidade = 4000
+puts "melhor: R$ #{melhor[[PESOS.size, capacidade]]}"
+# chaves no memo, bordas inclusas (i == 0 ou w == 0)
+puts "chaves no memo: #{melhor.size}"
+celulas = (PESOS.size + 1) * (capacidade + 1)
+puts "células da tabela: #{celulas.to_s.reverse.scan(/\d{1,3}/).join(".").reverse}"
+```
+
+```output
+melhor: R$ 3500
+chaves no memo: 10
+células da tabela: 16.004
+```
+
+```notes
+1 = "A mesma mochila, em gramas: a tabela teria 4.001 colunas por linha."
+6 = "O bloco do `Hash.new` só roda quando a chave falta. A chave `[i, w]` é um array, comparado pelo conteúdo."
+10 = "Cada item é um nível de pilha: com dezenas de milhares de itens, SystemStackError."
+```
+
 # Quando a tabela não cabe
 
 - Escolher o que cabe num orçamento ou numa janela de tempo é mochila: o limite vira coluna.
@@ -1338,6 +1485,38 @@ melhor: R$ 3500
 11 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
 13 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
 18 = "A resposta: o maior v com minPeso[v] <= cap."
+```
+
+```ruby name=mochila_por_valor.rb
+# pesos em mg, valores em centenas de R$
+pesos = [1_000_000, 4_000_000, 3_000_000]
+valores = [15, 30, 20]
+capacidade = 4_000_000
+soma = valores.sum
+
+# min_peso[v]: menor peso que soma valor v
+min_peso = [0] + Array.new(soma, Float::INFINITY)
+pesos.zip(valores) do |peso, valor|
+  soma.downto(valor) do |v|
+    min_peso[v] = [min_peso[v], min_peso[v - valor] + peso].min
+  end
+end
+
+melhor = min_peso.rindex { it <= capacidade }
+colunas = (capacidade + 1).to_s.reverse.scan(/\d{1,3}/).join(".").reverse
+puts "colunas: #{soma + 1} em vez de #{colunas}"
+puts "melhor: R$ #{melhor * 100}"
+```
+
+```output
+colunas: 66 em vez de 4.000.001
+melhor: R$ 3500
+```
+
+```notes
+8 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
+10 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
+15 = "A resposta: o maior v com `min_peso[v]` <= capacidade."
 ```
 
 ## ideia.md

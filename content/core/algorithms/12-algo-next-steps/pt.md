@@ -385,6 +385,46 @@ TreeSet, primeiro > 5: 6
 31 = "sortedSetOf() e sortedMapOf() usam essas árvores."
 ```
 
+```ruby name=arvore.rb
+No = Struct.new(:chave, :menor, :maior)
+
+def inserir(raiz, chave)
+  return No.new(chave) if raiz.nil?
+
+  if chave < raiz.chave
+    raiz.menor = inserir(raiz.menor, chave)
+  elsif chave > raiz.chave
+    raiz.maior = inserir(raiz.maior, chave)
+  end
+  raiz # chave repetida: fica como está
+end
+
+def altura(galho)
+  return 0 if galho.nil?
+
+  1 + [altura(galho.menor), altura(galho.maior)].max
+end
+
+[[1, 2, 3, 4, 5, 6, 7], [4, 2, 6, 1, 3, 5, 7]].each do |ordem|
+  raiz = ordem.reduce(nil) { |r, chave| inserir(r, chave) }
+  puts "inseri #{ordem} -> altura #{altura(raiz)}"
+end
+
+# o Ruby não traz árvore balanceada: array ordenado e busca binária
+ordenado = [4, 2, 6, 1, 3, 5, 7].sort
+puts "primeiro maior que 5: #{ordenado.bsearch { it > 5 }}"
+```
+
+```output
+inseri [1, 2, 3, 4, 5, 6, 7] -> altura 7
+inseri [4, 2, 6, 1, 3, 5, 7] -> altura 3
+primeiro maior que 5: 6
+```
+
+```notes
+22 = "Os mesmos 7 números, só muda a ordem."
+```
+
 ## incidente-pilha.log
 
 {{quiz:c1-incident-1}}
@@ -719,6 +759,45 @@ oi nós: nenhuma
 ```notes
 6 = "Cada palavra é achada pelo hashCode(). sortedSetOf() deixa a saída em ordem."
 13 = "Fica só o que está nos dois conjuntos: é o E da busca."
+```
+
+```ruby name=indice.rb
+# palavra -> conjunto de páginas onde ela aparece
+def indexar(paginas)
+  indice = Hash.new { |h, palavra| h[palavra] = Set.new }
+  paginas.each do |pagina, texto|
+    texto.split.each { |palavra| indice[palavra] << pagina }
+  end
+  indice
+end
+
+def buscar(indice, consulta)
+  conjuntos = consulta.split.map { indice.fetch(it, Set.new) }
+  conjuntos.reduce(:&).to_a
+end
+
+paginas = {
+  "A" => "oi tudo bem por lá",
+  "B" => "oi aqui é o adit",
+  "C" => "lá vamos nós"
+}
+indice = indexar(paginas)
+["oi", "oi adit", "oi lá vamos"].each do |consulta|
+  achadas = buscar(indice, consulta)
+  lista = achadas.empty? ? "nenhuma" : "[#{achadas.join(", ")}]"
+  puts "#{consulta}: #{lista}"
+end
+```
+
+```output
+oi: [A, B]
+oi adit: [B]
+oi lá vamos: nenhuma
+```
+
+```notes
+3 = "Cada palavra é achada por hash. O bloco cria um `Set` novo para cada palavra inédita."
+12 = "Fica só o que está nos dois conjuntos: é o E da busca."
 ```
 
 # Certeza ou memória: filtro de Bloom
@@ -1196,6 +1275,57 @@ memória: 16 bytes, para 1 ou 1 milhão
 41 = "Com 50 itens, 86 das 128 lâmpadas estão acesas: as k de um item novo já tinham sido acesas por outros. Esse é o alarme falso."
 ```
 
+```ruby name=bloom.rb
+require "openssl"
+
+class Bloom
+  def initialize(tamanho, funcoes)
+    @m = tamanho
+    @k = funcoes
+    @bits = Array.new(tamanho, false)
+  end
+
+  # duas funções base a partir de um SHA-256; a i-ésima é a + i*b
+  def posicoes(chave)
+    a, b = OpenSSL::Digest::SHA256.digest(chave).unpack("L>L>")
+    Array.new(@k) { (a + (it * b)) % @m }
+  end
+
+  def adicionar(chave) = posicoes(chave).each { @bits[it] = true }
+
+  def talvez_contem?(chave) = posicoes(chave).all? { @bits[it] }
+
+  def bytes = (@m + 7) / 8
+end
+
+filtro = Bloom.new(128, 3)
+filtro.adicionar("phish.example")
+puts "phish.example: #{filtro.talvez_contem?("phish.example")}"
+puts "bank.example: #{filtro.talvez_contem?("bank.example")}"
+(1..49).each { filtro.adicionar("site-#{it}.example") }
+falsos = (1..1000).count { filtro.talvez_contem?("test-#{it}.test") }
+formula = (1 - Math.exp(-3.0 * 50 / 128))**3
+medido = format("%.1f", falsos / 10.0).tr(".", ",")
+calculado = format("%.1f", formula * 100).tr(".", ",")
+puts "falsos positivos: #{medido}%"
+puts "fórmula (1-e^(-kn/m))^k: #{calculado}%"
+puts "memória do filtro: #{filtro.bytes} bytes"
+```
+
+```output
+phish.example: true
+bank.example: false
+falsos positivos: 37,0%
+fórmula (1-e^(-kn/m))^k: 32,9%
+memória do filtro: 16 bytes
+```
+
+```notes
+12 = "Dois hashes geram os k: a + i·b."
+18 = "Basta uma apagada para ter certeza."
+28 = "Com 50 itens, boa parte das 128 lâmpadas já está acesa: as k de um item novo podem ter sido acesas por outros. É o alarme falso."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1605,6 +1735,48 @@ login da ana: true
 25 = "O sal aleatório é guardado junto da chave, para a conferência refazer a conta."
 ```
 
+```ruby name=senhas.rb
+require "openssl"
+require "securerandom"
+
+# resumo rápido, sem sal
+def rapido(senha) = OpenSSL::Digest::SHA256.hexdigest(senha)
+
+# scrypt: lento e com muita memória, com o sal de cada usuário
+def lento(senha, sal)
+  OpenSSL::KDF.scrypt(senha, salt: sal, N: 2**14, r: 8, p: 1, length: 32)
+end
+
+def confere?(tentativa, sal, guardado)
+  OpenSSL.fixed_length_secure_compare(lento(tentativa, sal), guardado)
+end
+
+senha = "laranja123"
+%w[ana bia].each do |usuario|
+  puts "rápido #{usuario}: #{rapido(senha)[0, 16]}..."
+end
+
+sal_ana = SecureRandom.random_bytes(16)
+sal_bia = SecureRandom.random_bytes(16)
+hash_ana = lento(senha, sal_ana)
+hash_bia = lento(senha, sal_bia)
+puts "scrypt, ana igual a bia? #{hash_ana == hash_bia}"
+puts "login de ana: #{confere?(senha, sal_ana, hash_ana)}"
+```
+
+```output
+rápido ana: 5391cf64932e26fe...
+rápido bia: 5391cf64932e26fe...
+scrypt, ana igual a bia? false
+login de ana: true
+```
+
+```notes
+9 = "scrypt vem no `openssl`: cada tentativa gasta tempo e cerca de 16 MB, para o atacante e para você. bcrypt e Argon2 vêm de gems."
+18 = "Só os 8 primeiros bytes, em hexadecimal, para caber na tela."
+21 = "O sal aleatório é guardado junto do hash, para a conferência refazer a conta."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - A rubro-negra garante que o caminho mais longo tenha no máximo o dobro do mais curto: altura até ~2 log n, ainda O(log n).
@@ -1889,6 +2061,41 @@ com o triplo de itens: 44%
 13 = "Na prática, o BloomFilter.create(funnel, expected, 0.01) do Guava faz essa conta."
 15 = "O k ideal é ~0,7 × bits por item."
 24 = "A fórmula da página: (1 − e^(−k·n/m))^k, com o painel calculado para n, recebendo 3n."
+```
+
+```ruby name=dimensionar.rb
+# bits por item e k ideais para a taxa de erro pedida
+def dimensionar(erro)
+  bits = -Math.log(erro) / (Math.log(2)**2)
+  [bits, (bits * Math.log(2)).round]
+end
+
+itens = 100_000_000
+[0.1, 0.01, 0.001].each do |erro|
+  bits, k = dimensionar(erro)
+  mb = (bits * itens / 8 / 1_000_000).round
+  taxa = format("%4.1f", erro * 100).tr(".", ",")
+  por_item = format("%4.1f", bits).tr(".", ",")
+  funcoes = k.to_s.rjust(2)
+  puts "#{taxa}%: #{por_item} bits/item, k=#{funcoes}, #{mb} MB"
+end
+
+# o mesmo filtro, com o triplo dos itens previstos
+bits, k = dimensionar(0.01)
+erro = (1 - Math.exp(-k * 3 / bits))**k
+puts "com o triplo dos itens: #{(erro * 100).round}%"
+```
+
+```output
+10,0%:  4,8 bits/item, k= 3, 60 MB
+ 1,0%:  9,6 bits/item, k= 7, 120 MB
+ 0,1%: 14,4 bits/item, k=10, 180 MB
+com o triplo dos itens: 44%
+```
+
+```notes
+3 = "Os bits por item dependem só da taxa de erro. O k ideal é ~0,7 × bits por item."
+19 = "A fórmula da página: (1 − e^(−k·n/m))^k, com o filtro calculado para n, recebendo 3n."
 ```
 
 ## incidente-bloom.log
