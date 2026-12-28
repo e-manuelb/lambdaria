@@ -34,6 +34,15 @@ pub(super) fn keep_focus(window: NodeRef<Div>, watch: impl Fn() + 'static) {
         };
         if opened != Some(true) || focus_is_lost() {
             let _ = window.focus();
+        } else {
+            // The same change may take the button away only after this effect,
+            // so look again once the page has been drawn.
+            // Book ch. 13 (`move`): the closure runs later, so it owns `window`.
+            request_animation_frame(move || {
+                if focus_is_lost() {
+                    let _ = window.focus();
+                }
+            });
         }
         true
     });

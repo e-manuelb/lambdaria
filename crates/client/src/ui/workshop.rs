@@ -563,15 +563,21 @@ pub(super) fn card_view(ws: Workshop, lang: Lang) -> AnyView {
         t(lang, key)
     };
     view! {
-        // The second click of a double click on "Open" lands here, on the card
-        // the first one opened: it must not close it.
+        // The second click of a double click on "Open" lands on the veil or, on
+        // a phone, on a button of the card the first one opened: it must not
+        // close it. `capture`: the card hears the click before its buttons.
         <div class="bm-veil" on:click=move |ev| {
             if !second_click(&ev) {
                 close.run(());
             }
         }></div>
         <div class="bm-ask" role="dialog" aria-modal="true" aria-labelledby="bm-dl-t"
-            tabindex="-1" node_ref=ask>
+            tabindex="-1" node_ref=ask
+            on:click:capture=move |ev| {
+                if second_click(&ev) {
+                    ev.stop_propagation();
+                }
+            }>
             <Panel>
                 <TitleBar title=title icon=Icon::Download id="bm-dl-t"
                     close_label=t(lang, "dialog-close") on_close=close />
