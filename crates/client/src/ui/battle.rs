@@ -2515,8 +2515,9 @@ mod tests {
         answered(&mut play, false, BossPick::Answer(Pick::Option(1)), 75);
         let html = play_screen(&play);
         for mark in ["Your pick", "Right answer"] {
-            // Closed before the mark: the line of code, then the box.
-            let after = format!("</span></span><small>{mark}</small></span>");
+            // Closed before the mark: the last piece of code, its line and
+            // the box that scrolls. Two would also pass with the mark inside.
+            let after = format!("</span></span></span><small>{mark}</small></span>");
             assert!(html.contains(&after), "{after} in {html}");
         }
     }
