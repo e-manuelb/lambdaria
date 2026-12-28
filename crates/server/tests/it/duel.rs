@@ -1235,6 +1235,122 @@ async fn a_sender_who_starts_a_lesson_takes_the_invite_back(pool: PgPool) {
     assert_eq!(news(&mut a).await, refusal(None, InviteRefusal::Busy));
 }
 
+/// Sends a duel invite to the friend under `handle`.
+async fn invite_friend(from: &mut Dueler, handle: &str) {
+    from.send(ClientMsg::InviteFriend {
+        handle: handle.to_string(),
+        kind: InviteKind::Duel,
+    })
+    .await;
+}
+
+/// The friend path is judged like the room path: each reason refuses the
+/// send itself, and the friend is told nothing.
+#[sqlx::test]
+async fn a_friend_duel_invite_is_judged_when_sent(pool: PgPool) {
+    let (addr, duels) = invite_server(&pool).await;
+    let (entrants, _, [mut a, mut b]) = pair(&pool, addr, [3, 3]).await;
+    let [ana, bruno] = [entrants[0].id, entrants[1].id];
+    let handle = befriend(&pool, ana, bruno).await;
+    let not_available = refusal(None, InviteRefusal::NotAvailable);
+
+    for (hidden, by, of) in [
+        (BLOCK, ana, bruno),
+        (BLOCK, bruno, ana),
+        (MUTE, ana, bruno),
+        (MUTE, bruno, ana),
+    ] {
+        hide(&pool, hidden, by, of).await;
+        invite_friend(&mut a, &handle).await;
+        assert_eq!(news(&mut a).await, not_available);
+        for table in ["DELETE FROM blocks", "DELETE FROM mutes"] {
+            sqlx::query(table).execute(&pool).await.unwrap();
+        }
+    }
+    nothing_came(&mut b).await;
+
+    // In a duel already.
+    let caio = entrant(&pool, "Caio", Lang::En, 3).await;
+    duels.start([bruno, caio.id], false).await.expect("a duel");
+    b.started().await;
+    invite_friend(&mut a, &handle).await;
+    assert_eq!(news(&mut a).await, not_available);
+    b.send(ClientMsg::LeaveDuel).await;
+    forgotten(&duels).await;
+
+    // Too soon after a dismissal, and free again ten minutes later.
+    let sent = ServerMsg::InviteSent {
+        handle: handle.clone(),
+        kind: InviteKind::Duel,
+    };
+    invite_friend(&mut a, &handle).await;
+    assert_eq!(news(&mut a).await, sent);
+    let ServerMsg::Invited { invite, .. } = news(&mut b).await else {
+        panic!("expected Invited");
+    };
+    b.send(ClientMsg::DismissInvite { invite }).await;
+    handled(&mut b).await;
+    invite_friend(&mut a, &handle).await;
+    assert_eq!(news(&mut a).await, not_available);
+    nothing_came(&mut b).await;
+    forward(601).await;
+    invite_friend(&mut a, &handle).await;
+    assert_eq!(news(&mut a).await, sent);
+}
+
+#[sqlx::test]
+async fn a_friend_duel_invite_needs_topics_in_common(pool: PgPool) {
+    let (addr, _duels) = invite_server(&pool).await;
+    let (entrants, _, [mut a, mut b]) = pair(&pool, addr, [2, 6]).await;
+    let handle = befriend(&pool, entrants[0].id, entrants[1].id).await;
+    invite_friend(&mut a, &handle).await;
+    let too_few = refusal(None, InviteRefusal::TooFewTopics);
+    assert_eq!(news(&mut a).await, too_few);
+    nothing_came(&mut b).await;
+}
+
+#[sqlx::test]
+async fn a_friend_duel_invite_is_refused_while_studying(pool: PgPool) {
+    let (addr, _duels) = invite_server(&pool).await;
+    let (entrants, _, [mut a, mut b]) = pair(&pool, addr, [3, 3]).await;
+    let handle = befriend(&pool, entrants[0].id, entrants[1].id).await;
+    let lesson = ClientMsg::StartChapter {
+        master: m("round-trip-time"),
+        chapter: 1,
+    };
+    begin(&mut a, lesson).await;
+    invite_friend(&mut a, &handle).await;
+    assert_eq!(news(&mut a).await, refusal(None, InviteRefusal::Busy));
+    nothing_came(&mut b).await;
+}
+
+/// A boss fight gives up the place in the queue and takes the invite back.
+#[sqlx::test]
+async fn a_sender_who_starts_a_boss_takes_the_invite_back(pool: PgPool) {
+    let (addr, duels) = invite_server(&pool).await;
+    let (entrants, ids, [mut a, mut b]) = pair(&pool, addr, [3, 3]).await;
+    // Ana finished the master the boss asks for.
+    let done = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    let master = m("round-trip-time");
+    progress::save_chapters(&pool, entrants[0].id, &master, done, None)
+        .await
+        .unwrap();
+    let invite = challenge(&mut a, ids[1], &mut b).await;
+    a.queue().await;
+
+    let boss = BossId::new("lag-wraith").unwrap();
+    a.send(ClientMsg::StartBoss { boss }).await;
+    assert_eq!(a.next().await, OUT);
+    assert_eq!(duels.queued(), 0);
+    b.send(ClientMsg::AcceptInvite { invite }).await;
+    let expired = refusal(Some(invite), InviteRefusal::Expired);
+    assert_eq!(news(&mut b).await, expired);
+    assert_eq!(duels.players(), 0);
+}
+
 #[sqlx::test]
 async fn an_inviter_who_left_the_game_starts_nothing(pool: PgPool) {
     let (addr, duels) = invite_server(&pool).await;
