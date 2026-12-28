@@ -92,6 +92,35 @@ online:  screen=[milk, eggs] server=[milk, eggs]
 16 = "Forget a change only after the server has taken it."
 ```
 
+```typescript name=outbox.ts
+const screen: string[] = [];
+const pending: string[] = [];
+const server: string[] = [];
+const show = (list: string[]): string => `[${list.join(", ")}]`;
+
+for (const item of ["milk", "eggs"]) {
+  screen.push(item);
+  pending.push(item);
+}
+console.log(`offline: screen=${show(screen)} server=${show(server)}`);
+// the network is back
+while (pending.length > 0) {
+  server.push(pending[0]!);
+  pending.shift();
+}
+console.log(`online:  screen=${show(screen)} server=${show(server)}`);
+```
+
+```output
+offline: screen=[milk, eggs] server=[]
+online:  screen=[milk, eggs] server=[milk, eggs]
+```
+
+```notes
+7 = "The change is visible at once and waits to be sent."
+14 = "Forget a change only after the server has taken it."
+```
+
 ## incidente-tela-parada.log
 
 {{quiz:c1-incident-1}}
@@ -161,6 +190,34 @@ after pull:  12
 ```notes
 7 = "The screen is the confirmed value plus what is still pending."
 18 = "Changes the server already holds leave the pending list."
+```
+
+```typescript name=rebase.ts
+type Add = { id: string; amount: number };
+
+function screen(confirmed: number, pending: Add[]): number {
+  for (const op of pending) confirmed += op.amount;
+  return confirmed;
+}
+
+let pending: Add[] = [];
+pending.push({ id: "p1", amount: 2 });
+pending.push({ id: "p2", amount: 1 });
+console.log(`before pull: ${screen(5, pending)}`);
+// pull: 5 + 4 from another device + p1, already applied
+const acknowledged = new Set(["p1"]);
+pending = pending.filter((op) => !acknowledged.has(op.id));
+console.log(`after pull:  ${screen(11, pending)}`);
+```
+
+```output
+before pull: 8
+after pull:  12
+```
+
+```notes
+4 = "The screen is the confirmed value plus what is still pending."
+14 = "Changes the server already holds leave the pending list."
 ```
 
 ## incidente-buraco.log
@@ -237,6 +294,46 @@ true
 ```notes
 7 = "Each replica only raises its own number, so the highest one is the newest."
 20 = "Merging what was already merged changes nothing."
+```
+
+```typescript name=counter.ts
+type Counter = Map<string, number>;
+
+function merge(a: Counter, b: Counter): Counter {
+  const out = new Map(a);
+  for (const [replica, n] of b) {
+    out.set(replica, Math.max(out.get(replica) ?? 0, n));
+  }
+  return out;
+}
+
+function total(counter: Counter): number {
+  return [...counter.values()].reduce((sum, n) => sum + n, 0);
+}
+
+function show(counter: Counter): string {
+  const parts = [...counter].sort().map(([replica, n]) => `${replica}=${n}`);
+  return `{${parts.join(", ")}}`;
+}
+
+const phone: Counter = new Map([["phone", 3]]);
+const laptop: Counter = new Map([["laptop", 2]]);
+const once = merge(phone, laptop);
+console.log(`${show(once)} = ${total(once)}`);
+const again = merge(once, phone);
+console.log(`${show(again)} = ${total(again)}`);
+console.log(show(merge(laptop, phone)) === show(once));
+```
+
+```output
+{laptop=2, phone=3} = 5
+{laptop=2, phone=3} = 5
+true
+```
+
+```notes
+6 = "Each replica only raises its own number, so the highest one is the newest."
+24 = "Merging what was already merged changes nothing."
 ```
 
 ## armadilha.java

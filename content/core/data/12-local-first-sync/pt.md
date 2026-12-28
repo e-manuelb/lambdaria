@@ -92,6 +92,35 @@ online:  tela=[leite, ovos] servidor=[leite, ovos]
 16 = "Esqueça a mudança só depois que o servidor a recebeu."
 ```
 
+```typescript name=caixa-de-saida.ts
+const tela: string[] = [];
+const pendentes: string[] = [];
+const servidor: string[] = [];
+const mostrar = (lista: string[]): string => `[${lista.join(", ")}]`;
+
+for (const item of ["leite", "ovos"]) {
+  tela.push(item);
+  pendentes.push(item);
+}
+console.log(`offline: tela=${mostrar(tela)} servidor=${mostrar(servidor)}`);
+// a rede voltou
+while (pendentes.length > 0) {
+  servidor.push(pendentes[0]!);
+  pendentes.shift();
+}
+console.log(`online:  tela=${mostrar(tela)} servidor=${mostrar(servidor)}`);
+```
+
+```output
+offline: tela=[leite, ovos] servidor=[]
+online:  tela=[leite, ovos] servidor=[leite, ovos]
+```
+
+```notes
+7 = "A mudança aparece na hora e espera o envio."
+14 = "Esqueça a mudança só depois que o servidor a recebeu."
+```
+
 ## incidente-tela-parada.log
 
 {{quiz:c1-incident-1}}
@@ -161,6 +190,34 @@ depois do pull: 12
 ```notes
 7 = "A tela é o valor confirmado mais o que ainda está pendente."
 18 = "O que o servidor já tem sai da lista de pendentes."
+```
+
+```typescript name=reaplicar.ts
+type Soma = { id: string; valor: number };
+
+function tela(confirmado: number, pendentes: Soma[]): number {
+  for (const op of pendentes) confirmado += op.valor;
+  return confirmado;
+}
+
+let pendentes: Soma[] = [];
+pendentes.push({ id: "p1", valor: 2 });
+pendentes.push({ id: "p2", valor: 1 });
+console.log(`antes do pull:  ${tela(5, pendentes)}`);
+// pull: 5 + 4 de outro aparelho + p1, já aplicada
+const confirmadas = new Set(["p1"]);
+pendentes = pendentes.filter((op) => !confirmadas.has(op.id));
+console.log(`depois do pull: ${tela(11, pendentes)}`);
+```
+
+```output
+antes do pull:  8
+depois do pull: 12
+```
+
+```notes
+4 = "A tela é o valor confirmado mais o que ainda está pendente."
+14 = "O que o servidor já tem sai da lista de pendentes."
 ```
 
 ## incidente-buraco.log
@@ -237,6 +294,46 @@ true
 ```notes
 7 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
 20 = "Juntar o que já foi juntado não muda nada."
+```
+
+```typescript name=contador.ts
+type Contador = Map<string, number>;
+
+function juntar(a: Contador, b: Contador): Contador {
+  const saida = new Map(a);
+  for (const [replica, n] of b) {
+    saida.set(replica, Math.max(saida.get(replica) ?? 0, n));
+  }
+  return saida;
+}
+
+function total(contador: Contador): number {
+  return [...contador.values()].reduce((soma, n) => soma + n, 0);
+}
+
+function mostrar(contador: Contador): string {
+  const partes = [...contador].sort().map(([replica, n]) => `${replica}=${n}`);
+  return `{${partes.join(", ")}}`;
+}
+
+const celular: Contador = new Map([["celular", 3]]);
+const notebook: Contador = new Map([["notebook", 2]]);
+const uma = juntar(celular, notebook);
+console.log(`${mostrar(uma)} = ${total(uma)}`);
+const outra = juntar(uma, celular);
+console.log(`${mostrar(outra)} = ${total(outra)}`);
+console.log(mostrar(juntar(notebook, celular)) === mostrar(uma));
+```
+
+```output
+{celular=3, notebook=2} = 5
+{celular=3, notebook=2} = 5
+true
+```
+
+```notes
+6 = "Cada réplica só aumenta o próprio número, então o maior é o mais novo."
+24 = "Juntar o que já foi juntado não muda nada."
 ```
 
 ## armadilha.java

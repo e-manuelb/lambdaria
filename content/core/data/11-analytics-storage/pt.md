@@ -89,6 +89,33 @@ ordenada:    3 sequências
 18 = "Valores iguais ficam lado a lado."
 ```
 
+```typescript name=sequencias.ts
+function contarSequencias(coluna: string[]): number {
+  let total = 0;
+  let anterior: string | undefined;
+  for (const valor of coluna) {
+    if (valor !== anterior) total++;
+    anterior = valor;
+  }
+  return total;
+}
+
+const pais = ["BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT"];
+console.log(`como chegou: ${contarSequencias(pais)} sequências`);
+pais.sort();
+console.log(`ordenada:    ${contarSequencias(pais)} sequências`);
+```
+
+```output
+como chegou: 8 sequências
+ordenada:    3 sequências
+```
+
+```notes
+5 = "Uma sequência nova só começa quando o valor muda."
+13 = "Valores iguais ficam lado a lado."
+```
+
 ## incidente-edicoes.log
 
 {{quiz:c1-incident-1}}
@@ -142,6 +169,30 @@ misturados: abriu 3 de 3
 
 ```notes
 9 = "O intervalo só diz que o valor pode estar lá."
+```
+
+```typescript name=grupos-de-linhas.ts
+function buscar(rotulo: string, grupos: number[][], dia: number): void {
+  let abertos = 0;
+  for (const grupo of grupos) {
+    const menor = Math.min(...grupo);
+    const maior = Math.max(...grupo);
+    if (dia >= menor && dia <= maior) abertos++;
+  }
+  console.log(`${rotulo}: abriu ${abertos} de ${grupos.length}`);
+}
+
+buscar("por dia   ", [[1, 4, 6, 9], [11, 14, 17, 19], [21, 23, 26, 29]], 17);
+buscar("misturados", [[1, 14, 26, 9], [11, 4, 17, 29], [21, 23, 6, 19]], 17);
+```
+
+```output
+por dia   : abriu 1 de 3
+misturados: abriu 3 de 3
+```
+
+```notes
+6 = "O intervalo só diz que o valor pode estar lá."
 ```
 
 ## armadilha.java
@@ -208,6 +259,28 @@ pedidos: 3, total: 50
 11 = "Nada falha; a soma só fica menor."
 ```
 
+```typescript name=arquivos-crus.ts
+const arquivos = ["pedido=1;total=30", "pedido=2;total=20", "pedido=3;valor=50"];
+let soma = 0;
+for (const linha of arquivos) {
+  for (const par of linha.split(";")) {
+    if (par.startsWith("total=")) {
+      soma += Number(par.slice("total=".length));
+    }
+  }
+}
+console.log(`pedidos: ${arquivos.length}, total: ${soma}`);
+```
+
+```output
+pedidos: 3, total: 50
+```
+
+```notes
+1 = "O terceiro arquivo foi gravado com o campo renomeado."
+6 = "Nada falha; a soma só fica menor."
+```
+
 ## incidente-pastas.log
 
 {{quiz:c3-incident-1}}
@@ -258,6 +331,29 @@ trocando:  [30, 20]
 ```notes
 8 = "O mesmo dia é processado duas vezes."
 10 = "Trocar é tirar a fatia e gravar de novo."
+```
+
+```typescript name=reexecucao.ts
+const registros = [30, 20];
+const anexado: number[] = [];
+const trocado: number[] = [];
+for (let vez = 1; vez <= 2; vez++) {
+  anexado.push(...registros);
+  trocado.length = 0;
+  trocado.push(...registros);
+}
+console.log(`anexando:  [${anexado.join(", ")}]`);
+console.log(`trocando:  [${trocado.join(", ")}]`);
+```
+
+```output
+anexando:  [30, 20, 30, 20]
+trocando:  [30, 20]
+```
+
+```notes
+4 = "O mesmo dia é processado duas vezes."
+6 = "Trocar é tirar a fatia e gravar de novo."
 ```
 
 ```panel
