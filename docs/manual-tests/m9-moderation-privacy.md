@@ -3,13 +3,13 @@
 The moderation half: the panel (M9 Tasks 11 and 12), with the queue of reports,
 one report and the decision, the history, the moderators and the held reports;
 then the appeals, of the player and of the owner, and "My reports" (Task 14);
-the reset of a name (Task 15); and the reports of questions (Task 24). How to
-decide a case is in the [moderation handbook](../moderation.md). The privacy
-half comes with Task 25.
+the reset of a name (Task 15); the reports of questions (Task 24); and hiding a
+reported message (Task 26B). How to decide a case is in the
+[moderation handbook](../moderation.md). The privacy half comes with Task 25.
 
-There are two runs. **On this machine**, P1 to P83, with three dev users, and a
-fourth, `dora`, for P40: that is everything from "Set up" on. **On staging**,
-S1 to S15, with real sign-ins and no access to the database: the last section.
+There are two runs. **On this machine**, P1 to P90, with three dev users, and a
+fourth, `dora`, for P40 and P84 to P90: that is everything from "Set up" on.
+**On staging**, S1 to S16, with real sign-ins and no access to the database: the last section.
 
 ## Set up
 
@@ -50,8 +50,8 @@ FROM reports, generate_series(1, 35) ORDER BY id LIMIT 35;
 
 ### Turn on the held reports
 
-Only for P23 to P32. The key is a secret, also on a test machine: make one for
-the run and keep it out of files and notes. In the shell that starts the server,
+Only for P23 to P32 and P87. The key is a secret, also on a test machine: make
+one for the run and keep it out of files and notes. In the shell that starts the server,
 with `LAMBDARIA_OWNERS` set as above:
 
 ```sh
@@ -458,6 +458,49 @@ A debug build shows each state without a server at
 `http://127.0.0.1:8081/?map=plaza&moderation=questions&role=moderator`; the
 states are listed at the top of `crates/client/src/debug.rs`.
 
+## Hiding a message
+
+"Hide message", beside the marked line of a report (Task 26B). Alice is the owner
+and carla a moderator; bob writes, dora reports. The guest is a window with no
+sign-in, in the plaza. Direct messages have no screen in the game yet.
+
+- [ ] **P84 Hide it.** Bob writes in the plaza; dora and the guest are there, and
+  dora reports the line. As carla, open that report, press "Hide message" and
+  confirm: with no reload, the line and the bubble go for dora and the guest, and
+  stay for bob, who reads no notice. If the chat of one of them was closed, the
+  line is no longer counted as unread. The report is still open, with its copy
+  and "Hidden from other players".
+- [ ] **P85 Who may not.** A report from a player's card has no button. With bob as
+  a moderator too, carla is refused in the window and alice is not. For a line of
+  alice's, alice is refused. A refusal leaves the line on every screen. Then remove
+  bob's role.
+- [ ] **P86 A direct message.** Dora reports one from bob, and carla hides it with the
+  button. The rest is read with two WebSocket clients, one for each of them: dora's
+  gets `message_hidden` with the place `direct` and bob's gets nothing; asked
+  for again, the conversation has the message for bob and not for dora, and it is not
+  counted as unread.
+- [ ] **P87 A held report.** As alice, hold a report and hide its message from "Held
+  reports": it works, and the content is the same. For the refusal, use another
+  held report: open it, restart the server without `LAMBDARIA_HOLD_KEYS`, and
+  with no reload press "Hide message" and confirm. The window says that the key
+  is missing, and `hidden_at` stays empty. Then put the key back.
+- [ ] **P88 Nothing was deleted.** In `psql`, the message still has its text, with
+  `hidden_at` filled. Bob's "Download my data" has the text and nothing about
+  hiding. "History" has one line, also after two people hid the same message:
+  open the report in two profiles, as alice and as carla, and confirm in both.
+- [ ] **P89 Already gone, and no connection.** Delete the message in `psql` and open
+  the report: "This message no longer exists." Open another report, stop the
+  server and confirm: the window stays, with the error. Start the server and
+  press it again: it works.
+- [ ] **P90 Small screens and the keyboard.** Do P84 at 390x844, 360x800 and 320
+  wide, in PT and EN, in Light and Night. Tab reaches the button. "Cancel" and
+  Escape give the focus back to it, and after the message is hidden the focus is
+  on "Hidden from other players".
+
+A debug build shows each state without a server at
+`http://127.0.0.1:8081/?map=plaza&moderation=hide-report`; the other words that start
+with `hide-` are listed at the top of `crates/client/src/debug.rs`.
+
 ## On staging
 
 The moderation half on `https://staging.lambdaria.dev` (Task 16, Step 2). Each
@@ -521,6 +564,10 @@ and S9 in Portuguese and on a phone.
   and closes it.
 - [ ] **S15 The access ends** (P19). The owner removes the moderator, who is refused on
   the next click.
+- [ ] **S16 A hidden message** (P84). Before S15, while the moderator still has the
+  role: they report a line of the player, open the report and hide the message. A
+  guest in the room no longer sees it, and the player still does. Then dismiss the
+  report, before S15.
 
 **After:** no sanction is active and no report is open or held. The history keeps
 the test for at least 1 year, and the reports stay 30 or 90 days, as any other.
@@ -542,3 +589,4 @@ the test for at least 1 year, and the reports stay 30 or 90 days, as any other.
 | S13 | not run | | |
 | S14 | not run | | |
 | S15 | not run | | |
+| S16 | not run | | |

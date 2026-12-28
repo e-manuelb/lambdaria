@@ -194,6 +194,18 @@ mod-held-cannot-open = This report’s content won’t open. Nothing was erased.
 mod-already-held = This report was already held.
 mod-already-released = This report was already released. The list was updated.
 mod-held-not-found = This report no longer exists. The list was updated.
+# Hiding the reported message from the players.
+mod-hide = Hide message
+mod-hide-title = Hide this message?
+mod-hide-lead = Other players stop seeing this message.
+mod-hide-author = Its author still sees it and is not told.
+mod-hide-report = The report keeps its copy and stays as it is.
+mod-hide-final = This can’t be undone.
+mod-hide-confirm = Hide message
+mod-hide-sending = Hiding the message…
+mod-hide-hidden = Hidden from other players
+mod-hide-gone = This message no longer exists.
+mod-hide-no-key = The server is missing the key, so the message can’t be hidden. Nothing changed.
 # The moderators, for the owner.
 mod-team-intro = Only add adults you know.
 mod-team-login = GitHub username

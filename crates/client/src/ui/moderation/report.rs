@@ -7,7 +7,7 @@ use lambdaria_shared::moderation::{
 use leptos::prelude::*;
 
 use super::held::status_chip;
-use super::{ModState, Problem, TITLE_ID};
+use super::{ModState, Problem, TITLE_ID, hide};
 use crate::chat_wait::LocalTime;
 use crate::i18n::Lang;
 use crate::i18n::panel::{t, t_text, t_with};
@@ -78,6 +78,7 @@ pub fn ReportView(
         Opened::Ready(report) => Some(facts(
             lang.get(),
             &report,
+            hide::action(lang.get(), state, &report),
             content_name,
             unix_now(),
             local_time,
@@ -144,10 +145,12 @@ pub fn foot(lang: Lang, state: ModState, report: &ReportDetail) -> AnyView {
 }
 
 /// All that the report says. Whatever a player wrote goes on the page as
-/// text: Leptos escapes it, and nothing here makes a link of it.
+/// text: Leptos escapes it, and nothing here makes a link of it. `action`
+/// stands beside the reported line.
 pub fn facts(
     lang: Lang,
     report: &ReportDetail,
+    mut action: Option<AnyView>,
     content_name: Callback<Named, Option<String>>,
     now: u64,
     clock: impl Fn(u64) -> LocalTime,
@@ -161,7 +164,13 @@ pub fn facts(
     let context = if report.context.is_empty() {
         view! { <p class="report-small">{text("mod-no-context")}</p> }.into_any()
     } else {
-        let lines: Vec<_> = report.context.iter().map(|line| said(lang, line)).collect();
+        let mut lines = Vec::new();
+        for line in &report.context {
+            // Book ch. 6 (`Option::take`): the first reported line gets the
+            // action, and `None` stays for the others.
+            let beside = if line.reported { action.take() } else { None };
+            lines.push(said(lang, line, beside));
+        }
         view! { <div class="mod-said">{lines}</div> }.into_any()
     };
     let reporter = if report.reporter_name.trim().is_empty() {
@@ -206,8 +215,8 @@ pub fn facts(
 }
 
 /// A line of the saved conversation. The one reported has a flag, and a word
-/// for screen readers, not only another colour.
-fn said(lang: Lang, line: &ContextLineView) -> impl IntoView + use<> {
+/// for screen readers, not only another colour. `action` stands beside it.
+fn said(lang: Lang, line: &ContextLineView, action: Option<AnyView>) -> AnyView {
     let nobody = line.sender.trim().is_empty();
     let sender = if nobody {
         t(lang, "mod-unknown-author")
@@ -221,13 +230,21 @@ fn said(lang: Lang, line: &ContextLineView) -> impl IntoView + use<> {
             " "
         }
     });
-    view! {
-        <p class:mod-bad=line.reported>
-            {flag}
-            <b class:mod-nobody=nobody>{sender}</b>
-            " "
-            {line.text.clone()}
-        </p>
+    let words = view! {
+        {flag}
+        <b class:mod-nobody=nobody>{sender}</b>
+        " "
+        {line.text.clone()}
+    };
+    match action {
+        Some(action) => view! {
+            <div class="mod-bad mod-hit">
+                <p>{words}</p>
+                {action}
+            </div>
+        }
+        .into_any(),
+        None => view! { <p class:mod-bad=line.reported>{words}</p> }.into_any(),
     }
 }
 

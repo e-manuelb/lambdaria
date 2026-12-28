@@ -267,12 +267,44 @@
   color: var(--text);
 }
 /* The flag stands in the line, before the name. */
-.mod-said svg {
+.mod-said p svg {
   display: inline-block;
   width: 16px;
   height: 16px;
   margin-right: var(--s1);
   vertical-align: -2px;
+}
+/* The reported line, with what can be done about it, or what was: under the
+   words when the two do not fit side by side. */
+.mod-hit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  padding: 4px 6px 4px var(--s2);
+  border-left: 3px solid var(--danger-edge);
+}
+.mod-hit > p {
+  flex: 1 1 320px;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.mod-hit > button,
+.mod-hit-state {
+  margin-left: auto;
+}
+.mod-hit-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  color: var(--text);
+  font-size: var(--fs-small);
+  font-weight: 700;
+}
+.mod-hit-state svg {
+  width: 16px;
+  height: 16px;
 }
 /* The reports about one question: which one and how many, what they say, and
    the button under them. */
@@ -419,6 +451,9 @@
   }
   .mod-people {
     grid-template-columns: 1fr;
+  }
+  .mod-hit > p {
+    flex-basis: 100%;
   }
   /* The mark and the button share the line under the text. */
   .mod-urgent .mod-about {

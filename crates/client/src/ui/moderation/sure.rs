@@ -1,5 +1,6 @@
 //! The small window that asks once more before anything is changed: for a
-//! decision, a hold, a release, a lift, and a change of the team.
+//! decision, a hold, a release, a hidden message, a lift, and a change of the
+//! team.
 
 use leptos::prelude::*;
 

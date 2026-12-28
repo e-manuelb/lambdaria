@@ -195,6 +195,18 @@ mod-held-cannot-open = O conteúdo desta denúncia não abre. Nada foi apagado.
 mod-already-held = Esta denúncia já estava guardada.
 mod-already-released = Esta denúncia já tinha sido liberada. A lista foi atualizada.
 mod-held-not-found = Esta denúncia não existe mais. A lista foi atualizada.
+# Hiding the reported message from the players.
+mod-hide = Ocultar mensagem
+mod-hide-title = Ocultar a mensagem?
+mod-hide-lead = Os outros jogadores deixam de ver esta mensagem.
+mod-hide-author = Quem escreveu continua vendo e não recebe aviso.
+mod-hide-report = A denúncia guarda a cópia e continua como está.
+mod-hide-final = Não dá para desfazer.
+mod-hide-confirm = Ocultar mensagem
+mod-hide-sending = Ocultando a mensagem…
+mod-hide-hidden = Oculta para os outros jogadores
+mod-hide-gone = Esta mensagem não existe mais.
+mod-hide-no-key = Falta a chave no servidor, então não dá para ocultar. Nada mudou.
 # The moderators, for the owner.
 mod-team-intro = Só adicione adultos que você conhece.
 mod-team-login = Usuário do GitHub

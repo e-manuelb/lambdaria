@@ -12,10 +12,12 @@
 //! again; this only keeps the panel from offering what it would refuse.
 // Book ch. 7 (modules): `pages` is the list every tab is made of; `held`,
 // `history`, `team`, `appeals` and `questions` have what only those lists
-// need. The desk, which holds them all together, stays here.
+// need, and `hide` what hiding a reported message does. The desk, which holds
+// them all together, stays here.
 
 pub mod appeals;
 pub mod held;
+pub mod hide;
 pub mod history;
 pub mod pages;
 pub mod questions;
@@ -25,8 +27,9 @@ use std::collections::BTreeMap;
 
 use lambdaria_shared::moderation::{
     AppealEntry, AppointRequest, Appointment, DISMISSED_REPORT_DAYS, Decision, HeldSummary,
-    HistoryEntry, MAX_MOD_MESSAGE_CHARS, ModMessage, ModMessageError, ModeratorView, REPORTS_PAGE,
-    ReportDetail, ReportStatus, ReportSummary, Role, SanctionKind, SanctionLength, lengths,
+    HistoryEntry, MAX_MOD_MESSAGE_CHARS, MessageState, ModMessage, ModMessageError, ModeratorView,
+    REPORTS_PAGE, ReportDetail, ReportStatus, ReportSummary, Role, SanctionKind, SanctionLength,
+    lengths,
 };
 use lambdaria_shared::protocol::ReportCategory;
 use lambdaria_shared::text::clean_line;
@@ -456,6 +459,8 @@ pub enum Step {
     Hold,
     /// Whether to release it.
     Release,
+    /// Whether to hide the reported message from the players.
+    Hide,
     History,
     /// Whether to lift the sanction of an entry.
     Lift,
@@ -714,6 +719,13 @@ pub struct SendHold {
     pub hold: bool,
 }
 
+/// A report whose message is to be hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SendHide {
+    pub n: u32,
+    pub id: i64,
+}
+
 /// A sanction to lift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SendLift {
@@ -755,8 +767,8 @@ pub struct Desk {
     /// the history, so the focus finds its row.
     lifting: Option<HistoryEntry>,
     /// The Fluent key of what went wrong with the last request, on the window
-    /// it belongs to: a hold, a release, or one of another tab. A
-    /// decision has its own, in its form.
+    /// it belongs to: a hold, a release, a hidden message, or one of another
+    /// tab. A decision has its own, in its form.
     problem: Option<&'static str>,
     /// The report opened last. It stays after going back to the queue, so
     /// the focus finds its row.
@@ -766,6 +778,13 @@ pub struct Desk {
     /// The held reports were just left for the queue, so the focus finds the
     /// button that opens them.
     left_held: bool,
+    /// The window about hiding the message was just left for the report, so
+    /// the focus finds its button, or the line that took the button's place.
+    left_hide: bool,
+    /// The number of a request for the report on the screen that nothing waits
+    /// for: hiding its message may have worked without its answer, and the
+    /// report says whether it did. Any later request makes it old.
+    reloading: Option<u32>,
     report: Option<Opened>,
     form: Option<Form>,
     /// What was written about a report that then left the screen by no wish of
@@ -780,9 +799,9 @@ pub struct Desk {
     /// How the last thing went, until the page shows it in a notice.
     notice: Option<Outcome>,
     /// The number of the last request that is not for a list (a report, a
-    /// decision, a hold, a lift, a change of the team, the end of an appeal or
-    /// of the reports about a question), and whether its answer is still to
-    /// come.
+    /// decision, a hold, a hidden message, a lift, a change of the team, the
+    /// end of an appeal or of the reports about a question), and whether its
+    /// answer is still to come.
     asked: u32,
     waiting: bool,
 }
@@ -815,6 +834,12 @@ impl Desk {
         self.left_held
     }
 
+    /// Whether the report was reached by leaving the window about hiding its
+    /// message.
+    pub fn left_hide(&self) -> bool {
+        self.left_hide
+    }
+
     pub fn form(&self) -> Option<&Form> {
         self.form.as_ref()
     }
@@ -838,11 +863,18 @@ impl Desk {
     }
 
     /// What a confirmation confirmed is on its way: a decision, a hold, a
-    /// release, a lift, a change of the team, or the end of an appeal.
+    /// release, a hidden message, a lift, a change of the team, or the end of
+    /// an appeal.
     pub fn sending(&self) -> bool {
         let confirming = matches!(
             self.step,
-            Step::Hold | Step::Release | Step::Lift | Step::Appoint | Step::Remove | Step::Appeal
+            Step::Hold
+                | Step::Release
+                | Step::Hide
+                | Step::Lift
+                | Step::Appoint
+                | Step::Remove
+                | Step::Appeal
         );
         self.form.as_ref().is_some_and(|form| form.sending) || (confirming && self.waiting)
     }
@@ -860,6 +892,7 @@ impl Desk {
     fn next(&mut self) -> u32 {
         self.asked = self.asked.wrapping_add(1);
         self.waiting = true;
+        self.reloading = None;
         self.asked
     }
 
@@ -931,6 +964,8 @@ impl Desk {
         self.at = None;
         self.origin = Origin::Queue;
         self.left_held = false;
+        self.left_hide = false;
+        self.reloading = None;
         self.report = None;
         self.form = None;
         self.notice = None;
@@ -991,6 +1026,7 @@ impl Desk {
         self.step = step;
         self.problem = None;
         self.waiting = false;
+        self.left_hide = false;
     }
 
     /// "Cancel" and "Back": one step back. What was confirmed is waited for.
@@ -1019,6 +1055,7 @@ impl Desk {
             }
             Step::Report => self.show_reports(self.origin, None),
             Step::Hold | Step::Release => self.show(Step::Report),
+            Step::Hide => self.leave_hide(),
             Step::Decide => self.step = Step::Report,
             Step::Confirm => self.step = Step::Decide,
             Step::Lift => self.show(Step::History),
@@ -1050,6 +1087,7 @@ impl Desk {
             | Step::Confirm
             | Step::Hold
             | Step::Release
+            | Step::Hide
             | Step::Lift
             | Step::Appoint
             | Step::Remove
@@ -1080,6 +1118,7 @@ impl Desk {
     /// Leaves the report for the list `origin`.
     fn show_reports(&mut self, origin: Origin, notice: Option<Outcome>) {
         self.show(origin.step());
+        self.reloading = None;
         self.report = None;
         self.form = None;
         self.notice = notice;
@@ -1118,9 +1157,12 @@ impl Desk {
     pub fn poll(&mut self, page_hidden: bool) -> Option<Page<Cursor>> {
         let open = match self.step {
             Step::Queue => true,
-            Step::Report | Step::Decide | Step::Confirm | Step::Hold | Step::Release => {
-                self.origin == Origin::Queue
-            }
+            Step::Report
+            | Step::Decide
+            | Step::Confirm
+            | Step::Hold
+            | Step::Release
+            | Step::Hide => self.origin == Origin::Queue,
             _ => false,
         };
         if should_poll(open, page_hidden) {
@@ -1216,7 +1258,13 @@ impl Desk {
     /// The answer to a request for a report. Returns the list to ask for
     /// again, when the report is no longer in it.
     pub fn report_came(&mut self, n: u32, answer: Result<ReportDetail, ModError>) -> Option<Ask> {
-        if !self.is_awaited(n) {
+        if self.reloading == Some(n) {
+            self.reloading = None;
+            // The report on the screen stays when no newer one came.
+            if matches!(&answer, Err(why) if !why.ends_it()) {
+                return None;
+            }
+        } else if !self.is_awaited(n) {
             return None;
         }
         let id = self.at?;
@@ -1423,6 +1471,72 @@ impl Desk {
                 Step::Hold
             });
         }
+    }
+
+    // ---- The reported message ----
+
+    /// "Hide message" beside the marked line.
+    pub fn ask_hide(&mut self, role: Option<Role>) {
+        let Some(Opened::Ready(report)) = &self.report else {
+            return;
+        };
+        if self.step == Step::Report && hide::may_hide(report, role) {
+            self.show(Step::Hide);
+        }
+    }
+
+    /// "Hide message" on its confirmation: what to send, once.
+    pub fn hide(&mut self) -> Option<SendHide> {
+        if self.step != Step::Hide || self.waiting {
+            return None;
+        }
+        let id = self.at?;
+        self.problem = None;
+        Some(SendHide { n: self.next(), id })
+    }
+
+    /// The answer to it. The report stays where it is, with what is written
+    /// about it: hiding a message decides nothing. Without an answer the
+    /// message may be hidden all the same, so the report is asked for again,
+    /// behind the window.
+    pub fn message_hidden(
+        &mut self,
+        n: u32,
+        answer: Result<MessageState, ModError>,
+    ) -> Option<Ask> {
+        if !self.is_awaited(n) {
+            return None;
+        }
+        match answer {
+            Ok(state) => {
+                if let Some(Opened::Ready(report)) = &mut self.report {
+                    report.message = Some(state);
+                }
+                self.leave_hide();
+                None
+            }
+            Err(why) if why.ends_it() => {
+                self.end(why);
+                None
+            }
+            Err(why) => {
+                self.problem = Some(hide::hide_error(why));
+                if !why.may_pass() {
+                    return None;
+                }
+                let id = self.at?;
+                // Not `next`: nothing on the screen waits for this one.
+                self.asked = self.asked.wrapping_add(1);
+                self.reloading = Some(self.asked);
+                Some(AskReport { n: self.asked, id }.into())
+            }
+        }
+    }
+
+    /// From the window about hiding the message back to its report.
+    fn leave_hide(&mut self) {
+        self.show(Step::Report);
+        self.left_hide = true;
     }
 
     /// What the confirmation of a release has to say about this report beyond
@@ -3582,6 +3696,254 @@ pub mod tests {
             assert_eq!(held_ids(&desk), [1, 3]);
             assert_eq!(desk.take_notice(), Some(key.into()));
         }
+    }
+
+    // ---- The reported message ----
+
+    /// Report `id`, about a message the players still see.
+    fn with_message(id: i64) -> ReportDetail {
+        ReportDetail {
+            message: Some(MessageState::Shown),
+            ..report(id)
+        }
+    }
+
+    /// A panel on report 2 of the queue, about a message that shows.
+    fn on_message() -> Desk {
+        let mut desk = with_queue();
+        let ask = desk.open_report(2);
+        desk.report_came(ask.n, Ok(with_message(2)));
+        desk
+    }
+
+    /// The same, about to hide it.
+    fn to_hide() -> Desk {
+        let mut desk = on_message();
+        desk.ask_hide(Some(Role::Moderator));
+        assert_eq!(desk.step(), Step::Hide);
+        desk
+    }
+
+    /// What the report on the screen says of its message.
+    fn message_of(desk: &Desk) -> Option<MessageState> {
+        match desk.report() {
+            Some(Opened::Ready(report)) => report.message,
+            _ => None,
+        }
+    }
+
+    /// The report asked for again behind the window.
+    fn asked_again(ask: Option<Ask>) -> AskReport {
+        match ask {
+            Some(Ask::Report(ask)) => ask,
+            other => panic!("not a report: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn it_asks_once_more() {
+        let mut desk = on_message();
+        assert_eq!(desk.hide(), None, "not from the report itself");
+        desk.ask_hide(Some(Role::Moderator));
+        assert_eq!(desk.step(), Step::Hide);
+        assert_eq!(message_of(&desk), Some(MessageState::Shown), "not yet");
+        // Left without a change, by each way out.
+        let cancel: fn(&mut Desk) = |desk| {
+            desk.back();
+        };
+        let escape: fn(&mut Desk) = |desk| {
+            desk.escape();
+        };
+        for leave in [cancel, escape, Desk::dismiss, Desk::tap_outside] {
+            let mut desk = to_hide();
+            assert!(!desk.left_hide());
+            leave(&mut desk);
+            assert_eq!(desk.step(), Step::Report);
+            assert!(desk.left_hide(), "the focus goes back to the button");
+            assert_eq!(message_of(&desk), Some(MessageState::Shown));
+            assert_eq!(desk.hide(), None);
+        }
+        // Confirmed, it goes out once, and nothing leaves the window until
+        // the answer comes.
+        let sent = desk.hide().unwrap();
+        assert_eq!(sent.id, 2);
+        assert!(desk.sending());
+        assert_eq!(desk.hide(), None, "once");
+        desk.back();
+        desk.dismiss();
+        assert_eq!(desk.step(), Step::Hide);
+        assert!(
+            desk.message_hidden(sent.n, Ok(MessageState::Hidden))
+                .is_none()
+        );
+        assert_eq!(desk.step(), Step::Report);
+        assert_eq!(message_of(&desk), Some(MessageState::Hidden));
+        assert!(desk.left_hide(), "the focus goes to the line of the state");
+        // There is no second time from here.
+        desk.ask_hide(Some(Role::Moderator));
+        assert_eq!(desk.step(), Step::Report);
+    }
+
+    #[test]
+    fn hiding_keeps_the_report_open() {
+        let mut desk = on_message();
+        write_ban(&mut desk);
+        desk.back();
+        assert_eq!(desk.step(), Step::Report);
+        desk.ask_hide(Some(Role::Moderator));
+        let sent = desk.hide().unwrap();
+        desk.message_hidden(sent.n, Ok(MessageState::Hidden));
+        // Still in the queue, still to decide, and nothing says it is done.
+        assert_eq!(ids(&desk.queue), [1, 2, 3]);
+        assert_eq!(desk.at(), Some(2));
+        assert_eq!(desk.take_notice(), None);
+        let Some(Opened::Ready(report)) = desk.report() else {
+            panic!("the report stays on the screen");
+        };
+        assert_eq!(report.status, ReportStatus::Open);
+        // And what was written about it is still there.
+        desk.decide(Role::Moderator);
+        assert_eq!(desk.step(), Step::Decide);
+        assert!(!desk.left_hide());
+        assert_eq!(desk.form().unwrap().action(), Some(Action::Ban));
+        desk.review();
+        assert!(desk.confirm().is_some());
+    }
+
+    #[test]
+    fn a_message_that_is_gone_ends_the_question() {
+        let mut desk = to_hide();
+        let sent = desk.hide().unwrap();
+        assert_eq!(desk.message_hidden(sent.n, Ok(MessageState::Gone)), None);
+        assert_eq!((desk.step(), desk.problem()), (Step::Report, None));
+        assert_eq!(message_of(&desk), Some(MessageState::Gone));
+    }
+
+    #[test]
+    fn a_refusal_stays_in_the_window() {
+        for (why, key) in [
+            (ModError::OwnAccount, "mod-error-own-account"),
+            (ModError::TargetIsOwner, "mod-error-target-owner"),
+            (ModError::TargetIsModerator, "mod-error-target-moderator"),
+            (ModError::NoHoldKey, "mod-hide-no-key"),
+            (ModError::NotFound, "mod-error-not-found"),
+            (ModError::Refused, "mod-error-refused"),
+        ] {
+            let mut desk = to_hide();
+            let sent = desk.hide().unwrap();
+            assert_eq!(desk.message_hidden(sent.n, Err(why)), None, "{why:?}");
+            assert_eq!((desk.step(), desk.problem()), (Step::Hide, Some(key)));
+            assert!(!desk.sending());
+            assert_eq!(message_of(&desk), Some(MessageState::Shown));
+            // Pressed again, the error goes while it is sent.
+            let sent = desk.hide().unwrap();
+            assert_eq!(desk.problem(), None);
+            desk.message_hidden(sent.n, Ok(MessageState::Hidden));
+            assert_eq!(message_of(&desk), Some(MessageState::Hidden));
+        }
+        // An account that can no longer moderate sees nothing more.
+        let mut desk = to_hide();
+        let sent = desk.hide().unwrap();
+        desk.message_hidden(sent.n, Err(ModError::NoRole));
+        assert_eq!(desk.step(), Step::Ended(ModError::NoRole));
+        assert_eq!(desk.report(), None);
+    }
+
+    #[test]
+    fn without_an_answer_the_report_is_loaded_again_behind_the_window() {
+        for why in [ModError::Offline, ModError::Busy, ModError::Broken] {
+            let mut desk = to_hide();
+            let sent = desk.hide().unwrap();
+            let ask = asked_again(desk.message_hidden(sent.n, Err(why)));
+            assert_eq!(ask.id, 2);
+            let in_window = (Step::Hide, Some(why.key()));
+            assert_eq!((desk.step(), desk.problem()), in_window);
+            assert!(!desk.sending(), "it can be pressed again");
+            // It had worked: the window stays with its error, and the report
+            // behind it is the new one.
+            let hidden = ReportDetail {
+                message: Some(MessageState::Hidden),
+                ..report(2)
+            };
+            assert_eq!(desk.report_came(ask.n, Ok(hidden)), None);
+            assert_eq!((desk.step(), desk.problem()), in_window);
+            assert_eq!(message_of(&desk), Some(MessageState::Hidden));
+            // Pressed again, the server says yes again.
+            let mut retried = desk.clone();
+            let sent = retried.hide().unwrap();
+            retried.message_hidden(sent.n, Ok(MessageState::Hidden));
+            assert_eq!(retried.step(), Step::Report);
+            // Or left: the report shows what became of the message.
+            desk.back();
+            assert_eq!(desk.step(), Step::Report);
+            assert_eq!(message_of(&desk), Some(MessageState::Hidden));
+        }
+        // With no connection the report does not come either: nothing changes.
+        let mut desk = to_hide();
+        let sent = desk.hide().unwrap();
+        let ask = asked_again(desk.message_hidden(sent.n, Err(ModError::Offline)));
+        let before = message_of(&desk);
+        assert_eq!(desk.report_came(ask.n, Err(ModError::Offline)), None);
+        assert_eq!(desk.problem(), Some("mod-error-offline"));
+        assert_eq!((desk.step(), message_of(&desk)), (Step::Hide, before));
+    }
+
+    #[test]
+    fn a_late_answer_about_a_message_changes_nothing() {
+        // The answer of the hiding, once the panel was closed or shows
+        // another report.
+        let mut desk = to_hide();
+        let sent = desk.hide().unwrap();
+        desk.taken_over();
+        let closed = desk.clone();
+        desk.message_hidden(sent.n, Ok(MessageState::Hidden));
+        assert_eq!(desk, closed);
+        desk.open();
+        let ask = desk.open_report(3);
+        desk.report_came(ask.n, Ok(with_message(3)));
+        let third = desk.clone();
+        desk.message_hidden(sent.n, Ok(MessageState::Hidden));
+        assert_eq!(desk, third);
+
+        // The report loaded again, once another one is open.
+        let mut desk = to_hide();
+        let sent = desk.hide().unwrap();
+        let old = asked_again(desk.message_hidden(sent.n, Err(ModError::Offline)));
+        desk.back();
+        desk.back();
+        let ask = desk.open_report(3);
+        desk.report_came(old.n, Ok(with_message(2)));
+        assert_eq!(desk.report(), Some(&Opened::Loading));
+        desk.report_came(ask.n, Ok(with_message(3)));
+        assert_eq!(desk.at(), Some(3));
+
+        // And one from before a second try that worked: "shown" is old news.
+        let mut desk = to_hide();
+        let sent = desk.hide().unwrap();
+        let old = asked_again(desk.message_hidden(sent.n, Err(ModError::Broken)));
+        let sent = desk.hide().unwrap();
+        desk.message_hidden(sent.n, Ok(MessageState::Hidden));
+        desk.report_came(old.n, Ok(with_message(2)));
+        assert_eq!(message_of(&desk), Some(MessageState::Hidden));
+    }
+
+    #[test]
+    fn a_held_message_is_hidden_by_an_owner() {
+        let mut desk = on_held();
+        let ask = desk.open_held_report(2);
+        let held = ReportDetail {
+            message: Some(MessageState::Shown),
+            ..held_report(2)
+        };
+        desk.report_came(ask.n, Ok(held));
+        desk.ask_hide(Some(Role::Moderator));
+        assert_eq!(desk.step(), Step::Report);
+        desk.ask_hide(OWNER);
+        let sent = desk.hide().unwrap();
+        assert_eq!(desk.message_hidden(sent.n, Ok(MessageState::Hidden)), None);
+        assert_eq!(desk.origin(), Origin::Held);
+        assert_eq!(message_of(&desk), Some(MessageState::Hidden));
+        assert_eq!(held_ids(&desk), [1, 2, 3], "it stays held");
     }
 
     #[test]

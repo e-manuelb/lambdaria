@@ -57,7 +57,7 @@ pub mod terms;
 pub mod toast;
 pub mod workshop;
 
-use lambdaria_shared::protocol::{Look, PlayerId};
+use lambdaria_shared::protocol::{Look, MessageId, MessagePlace, PlayerId};
 use leptos::prelude::*;
 
 use crate::api::{ApiError, Me, MeAnswer};
@@ -147,6 +147,18 @@ pub struct MenuLine {
 pub enum Pop {
     Card(Picked),
     Menu(MenuLine),
+}
+
+impl Pop {
+    /// Whether this is the menu of that very message: it closes when a
+    /// moderator hides the line (M9 Task 26B).
+    pub fn is_about(&self, place: MessagePlace, msg: MessageId) -> bool {
+        // Book ch. 19 (match guards): the arm holds only when the `if` does.
+        match self {
+            Pop::Menu(line) if place == MessagePlace::Chat => line.quote.msg == msg,
+            _ => false,
+        }
+    }
 }
 
 /// Space between a card or menu and what it opens beside, and the least
@@ -499,8 +511,6 @@ pub fn Banner(lang: RwSignal<Lang>, key: &'static str, info: bool) -> impl IntoV
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::protocol::MessageId;
-
     use super::*;
     use crate::css;
 
@@ -836,6 +846,16 @@ mod tests {
             anchor: Anchor::default(),
         });
         (card, menu)
+    }
+
+    /// M9 Task 26B: only the menu of the hidden line closes.
+    #[test]
+    fn a_menu_is_about_its_own_line() {
+        let (card, menu) = pops();
+        assert!(menu.is_about(MessagePlace::Chat, MessageId(7)));
+        assert!(!menu.is_about(MessagePlace::Chat, MessageId(8)));
+        assert!(!menu.is_about(MessagePlace::Direct, MessageId(7)));
+        assert!(!card.is_about(MessagePlace::Chat, MessageId(7)));
     }
 
     #[test]

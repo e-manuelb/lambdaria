@@ -37,6 +37,7 @@ pub enum Icon {
     // State and notices.
     Lock,
     Unlock,
+    EyeOff,
     Bell,
     Hourglass,
     Bolt,
@@ -114,7 +115,7 @@ pub(crate) const CLASSES: &[(char, &str)] = &[
 impl Icon {
     /// Every icon, for `?uiSheet` and the tests.
     #[cfg(any(test, debug_assertions))]
-    pub const ALL: [Icon; 67] = [
+    pub const ALL: [Icon; 68] = [
         Icon::Book,
         Icon::Pack,
         Icon::Hammer,
@@ -129,6 +130,7 @@ impl Icon {
         Icon::Flag,
         Icon::Lock,
         Icon::Unlock,
+        Icon::EyeOff,
         Icon::Bell,
         Icon::Hourglass,
         Icon::Bolt,
@@ -386,6 +388,20 @@ impl Icon {
                 ".#++++++++#.",
                 ".##########.",
                 "............",
+                "............",
+            ],
+            Icon::EyeOff => &[
+                "............",
+                "..........##",
+                "....####.##.",
+                "..##++++##..",
+                ".#+++###+##.",
+                "#++++##++++#",
+                "#+++##+++++#",
+                ".##+##+++##.",
+                "..###++++#..",
+                ".##.####....",
+                "##..........",
                 "............",
             ],
             Icon::Bell => &[

@@ -4,11 +4,12 @@
 
 use lambdaria_shared::moderation::{
     AppealDecision, AppealEntry, AppealOutcome, AppointRequest, Appointment, Decision, HeldSummary,
-    HistoryEntry, ModeratorView, QuestionReports, ReportDetail, ReportSummary,
+    HistoryEntry, MessageState, ModeratorView, QuestionReports, ReportDetail, ReportSummary,
 };
 
 use crate::api::{moderate, remove_moderator_url};
 use crate::mod_common::{ModError, read, read_done};
+use crate::moderation::hide::read_hidden;
 use crate::moderation::{AppealsAfter, Cursor, HeldAfter, Page, QuestionsAfter};
 
 /// One page of the moderation queue.
@@ -51,6 +52,14 @@ pub async fn hold_report(base: &str, id: i64, hold: bool) -> Result<(), ModError
     let url = format!("{base}/mod/reports/{id}/{what}");
     let (status, body) = moderate("POST", &url, None).await?;
     read_done(status, &body)
+}
+
+/// `POST {base}/mod/reports/{id}/hide-message`: hides the reported message
+/// from the players. A second time is a success too.
+pub async fn hide_message(base: &str, id: i64) -> Result<MessageState, ModError> {
+    let url = format!("{base}/mod/reports/{id}/hide-message");
+    let (status, body) = moderate("POST", &url, None).await?;
+    read_hidden(status, &body)
 }
 
 /// `POST {base}/mod/sanctions/{id}/lift`: ends the sanction now.
