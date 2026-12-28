@@ -27,6 +27,11 @@ lang = "java"
 command = "java Propriedade.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "propriedade.kt"
+command = "kotlinc propriedade.kt -include-runtime -d propriedade.jar && java -jar propriedade.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "propriedade.py"
 command = "python3 propriedade.py"
@@ -82,6 +87,11 @@ lang = "java"
 command = "java Mutacao.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "mutacao.kt"
+command = "kotlinc mutacao.kt -include-runtime -d mutacao.jar && java -jar mutacao.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "mutacao.py"
 command = "python3 mutacao.py"
@@ -130,6 +140,11 @@ name = "Sequencias.java"
 role = "example"
 lang = "java"
 command = "java Sequencias.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "sequencias.kt"
+command = "kotlinc sequencias.kt -include-runtime -d sequencias.jar && java -jar sequencias.jar"
 
 [[chapters.files.variants]]
 track = "python"

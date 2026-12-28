@@ -130,6 +130,66 @@ C equals C'? false
 52 = "Same tree, same message, different parents: different commits. This is what rebase does."
 ```
 
+```kotlin name=git_objects.kt
+import java.security.MessageDigest
+
+// name = SHA-1 of "type size\u0000content"
+fun sha1(type: String, c: ByteArray): ByteArray {
+    val header = "$type ${c.size}\u0000"
+    return MessageDigest.getInstance("SHA-1")
+        .digest(header.toByteArray() + c)
+}
+
+fun commit(tree: String, parent: String?,
+        msg: String): String {
+    val who = "Ana Souza <ana@example.com>" +
+        " 1700000000 -0300"
+    val t = buildString {
+        append("tree $tree\n")
+        if (parent != null) append("parent $parent\n")
+        append("author $who\n")
+        append("committer $who\n")
+        append("\n$msg\n")
+    }
+    return sha1("commit", t.toByteArray()).toHexString()
+}
+
+fun main() {
+    val blob = sha1("blob",
+        "Charge via Pix\n".toByteArray())
+    val entry = "100644 README.md\u0000".toByteArray() +
+        blob // binary hash, not hex
+    val tree = sha1("tree", entry).toHexString()
+    val root = commit(tree, null, "First commit")
+    println("blob   ${blob.toHexString()}")
+    println("tree   $tree")
+    println("commit $root")
+
+    val other = commit(tree, null, "First!")
+    val c = commit(tree, root, "C")
+    val c2 = commit(tree, other, "C")
+    println("C  $c")
+    println("C' $c2")
+    println("C equals C'? ${c == c2}")
+}
+```
+
+```output
+blob   a107215fcda4d3a4bd693f365a1f0c661db1a0da
+tree   476eeeb2bf1020953c053110c94b57634cd19d2d
+commit 365395d6ba84a24e0208a13287954c7f4661533a
+C  a56abad63236e7a97acc95ebcab4a27d7652493a
+C' 7a624c3866b2770e764a91e4a37c7c2f8341ef18
+C equals C'? false
+```
+
+```notes
+5 = "This is what `git hash-object` computes: the type, the size, a zero byte and the content."
+16 = "Here the cascade is born: the parent's hash is text inside the commit. New parent, new hash."
+28 = "In the tree the hash goes in as binary, 20 bytes, not hexadecimal."
+35 = "Same tree, same message, different parents: different commits. This is what rebase does."
+```
+
 ```python name=git_objects.py
 from hashlib import sha1
 
@@ -528,6 +588,38 @@ timeout=CONFLICT
 
 ```notes
 17 = "Without the base you can't tell who changed it: only comparing with it separates \"only us\" from \"only them\"."
+```
+
+```kotlin name=three_way.kt
+val keys = listOf("port", "pool", "log", "retry", "timeout")
+val base = listOf("8080", "10", "INFO", "3", "3s")
+val ours = listOf("8080", "20", "INFO", "5", "5s")
+val theirs = listOf("8080", "10", "DEBUG", "5", "8s")
+
+fun merge(b: String, o: String, t: String): String = when {
+    o == t && o == b -> "$o (nobody touched it)"
+    o == t -> "$o (both, same)"
+    o == b -> "$t (only them)"
+    t == b -> "$o (only us)"
+    else -> "CONFLICT"
+}
+
+fun main() {
+    for ((i, key) in keys.withIndex())
+        println("$key=" + merge(base[i], ours[i], theirs[i]))
+}
+```
+
+```output
+port=8080 (nobody touched it)
+pool=20 (only us)
+log=DEBUG (only them)
+retry=5 (both, same)
+timeout=CONFLICT
+```
+
+```notes
+6 = "Without the base you can't tell who changed it: only comparing with it separates \"only us\" from \"only them\"."
 ```
 
 ```python name=three_way.py
