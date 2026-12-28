@@ -57,6 +57,12 @@ track = "ruby"
 name = "arvore.rb"
 command = "ruby arvore.rb"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "arvore.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app arvore.cpp && ./app"
+
+
 [[chapters.files]]
 name = "incidente-pilha.log"
 role = "incident"
@@ -113,6 +119,12 @@ track = "ruby"
 name = "indice.rb"
 command = "ruby indice.rb"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "indice.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app indice.cpp && ./app"
+
+
 [[chapters]]
 index = 3
 
@@ -156,6 +168,12 @@ command = "kotlinc bloom.kt -include-runtime -d bloom.jar && java -jar bloom.jar
 track = "ruby"
 name = "bloom.rb"
 command = "ruby bloom.rb"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "bloom.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app bloom.cpp && ./app"
+
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -258,6 +276,12 @@ command = "kotlinc dimensionar.kt -include-runtime -d dimensionar.jar && java -j
 track = "ruby"
 name = "dimensionar.rb"
 command = "ruby dimensionar.rb"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "dimensionar.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app dimensionar.cpp && ./app"
+
 
 [[chapters.files]]
 name = "incidente-bloom.log"

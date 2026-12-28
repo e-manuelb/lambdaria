@@ -45,6 +45,11 @@ track = "kotlin"
 name = "rodadas.kt"
 command = "kotlinc rodadas.kt -include-runtime -d rodadas.jar && java -jar rodadas.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "rodadas.rb"
+command = "ruby rodadas.rb"
+
 [[chapters.files]]
 name = "incidente-wsdl.txt"
 role = "incident"
@@ -84,6 +89,11 @@ command = "node protobuf.ts"
 track = "kotlin"
 name = "protobuf.kt"
 command = "kotlinc protobuf.kt -include-runtime -d protobuf.jar && java -jar protobuf.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "protobuf.rb"
+command = "ruby protobuf.rb"
 
 [[chapters.files]]
 name = "armadilha.proto"
@@ -150,6 +160,11 @@ command = "node resolvers.ts"
 track = "kotlin"
 name = "resolvers.kt"
 command = "kotlinc resolvers.kt -include-runtime -d resolvers.jar && java -jar resolvers.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "resolvers.rb"
+command = "ruby resolvers.rb"
 
 [[chapters]]
 index = 5

@@ -413,6 +413,64 @@ total: R$ 3500
 22 = "Different from the row above? Then the item went in: subtract its weight and move up."
 ```
 
+```cpp name=knapsack.cpp
+#include <algorithm>
+#include <print>
+#include <string>
+#include <vector>
+
+int main() {
+    const std::vector<std::string> name = {"Guitar", "Radio", "Laptop"};
+    const std::vector<int> weight = {1, 4, 3};
+    const std::vector<int> value = {1500, 3000, 2000};
+    const int W = 4, n = static_cast<int>(name.size());
+    // row 0 and column 0 stay zero
+    std::vector<std::vector<int>> t(n + 1, std::vector<int>(W + 1, 0));
+    for (int i = 1; i <= n; ++i) {
+        const int p = weight[i - 1];
+        for (int w = 1; w <= W; ++w) {
+            int a = t[i - 1][w]; // (A) without the item
+            if (p > w) {
+                t[i][w] = a;
+                continue;
+            }
+            // (B) item + best of the leftover
+            int b = value[i - 1] + t[i - 1][w - p];
+            t[i][w] = std::max(a, b);
+        }
+        std::print("{:<9}", name[i - 1]);
+        for (int w = 1; w <= W; ++w) {
+            std::print("{:6}", t[i][w]);
+        }
+        std::println("");
+    }
+    // way back: changed? the item went in
+    int w = W;
+    for (int i = n; i >= 1; --i) {
+        if (t[i][w] != t[i - 1][w]) {
+            std::println("take {}", name[i - 1]);
+            w -= weight[i - 1];
+        }
+    }
+    std::println("total: R$ {}", t[n][W]);
+}
+```
+
+```output
+Guitar     1500  1500  1500  1500
+Radio      1500  1500  1500  3000
+Laptop     1500  1500  2000  3500
+take Laptop
+take Guitar
+total: R$ 3500
+```
+
+```notes
+16 = "Without this item: the best the rows above already found in this space."
+22 = "The leftover is read at i - 1: the row above has not used this item yet."
+34 = "Changed from the one above? Then the item went in: subtract the weight and climb."
+```
+
 ```panel
 kind = "table"
 title = "The recipe applied to the knapsack"
@@ -847,6 +905,63 @@ hish x fish  subseq=3 substring=3 edit=1
 40 = "Edit: pay 1 and keep the cheapest operation."
 ```
 
+```cpp name=words.cpp
+#include <algorithm>
+#include <cstddef>
+#include <print>
+#include <string>
+#include <vector>
+
+void compare(const std::string& a, const std::string& b) {
+    const std::size_t m = a.size(), n = b.size();
+    std::vector<std::vector<int>> seq(m + 1, std::vector<int>(n + 1, 0));
+    auto sub = seq;
+    auto ed = seq;
+    for (std::size_t i = 0; i <= m; ++i)
+        ed[i][0] = static_cast<int>(i);
+    for (std::size_t j = 0; j <= n; ++j)
+        ed[0][j] = static_cast<int>(j);
+    int longest = 0;
+    for (std::size_t i = 1; i <= m; ++i) {
+        for (std::size_t j = 1; j <= n; ++j) {
+            const int diag = ed[i - 1][j - 1];
+            const int up = ed[i - 1][j];
+            const int left = ed[i][j - 1];
+            if (a[i - 1] == b[j - 1]) {
+                seq[i][j] = seq[i - 1][j - 1] + 1;
+                sub[i][j] = sub[i - 1][j - 1] + 1;
+                ed[i][j] = diag;
+            } else {
+                seq[i][j] = std::max(seq[i - 1][j], seq[i][j - 1]);
+                sub[i][j] = 0;
+                ed[i][j] = 1 + std::min({diag, up, left});
+            }
+            longest = std::max(longest, sub[i][j]);
+        }
+    }
+    std::println("{} x {}  subseq={} substring={} edit={}", a, b, seq[m][n], longest, ed[m][n]);
+}
+
+int main() {
+    compare("fosh", "fish");
+    compare("fosh", "fort");
+    compare("hish", "fish");
+}
+```
+
+```output
+fosh x fish  subseq=3 substring=2 edit=1
+fosh x fort  subseq=2 substring=2 edit=2
+hish x fish  subseq=3 substring=3 edit=1
+```
+
+```notes
+13 = "Turning \"fos\", the start of fosh, into the empty word: 3 removals."
+27 = "Subsequence: gains no letter, but loses nothing it already had."
+28 = "Substring: the glued piece was interrupted."
+29 = "Edit: pays 1, keeps the cheapest operation."
+```
+
 ```panel
 kind = "list"
 title = "In the backend"
@@ -1203,6 +1318,63 @@ table cells: 16,004
 10 = "Each item is one stack level: with tens of thousands of items, SystemStackError."
 ```
 
+```cpp name=knapsack_memo.cpp
+#include <algorithm>
+#include <map>
+#include <print>
+#include <string>
+#include <utility>
+#include <vector>
+
+const std::vector<int> weight = {1000, 4000, 3000}; // g
+const std::vector<int> value = {1500, 3000, 2000};
+std::map<std::pair<int, int>, int> memo;
+
+// best value with the first i items in w
+int best(int i, int w) {
+    if (i == 0 || w == 0)
+        return 0; // edge
+    const std::pair key{i, w};
+    if (auto saved = memo.find(key); saved != memo.end()) {
+        return saved->second;
+    }
+    const int p = weight[i - 1];
+    int r = best(i - 1, w); // (A)
+    if (p <= w)
+        r = std::max(r, value[i - 1] + best(i - 1, w - p));
+    memo[key] = r;
+    return r;
+}
+
+// thousands separator, set by hand
+std::string grouped(long long v) {
+    std::string s = std::to_string(v);
+    for (int at = static_cast<int>(s.size()) - 3; at > 0; at -= 3) {
+        s.insert(at, 1, ',');
+    }
+    return s;
+}
+
+int main() {
+    const int W = 4000, n = static_cast<int>(weight.size());
+    std::println("best: R$ {}", best(n, W));
+    std::println("states computed: {}", memo.size());
+    std::println("table cells: {}", grouped((n + 1) * (W + 1)));
+}
+```
+
+```output
+best: R$ 3500
+states computed: 5
+table cells: 16,004
+```
+
+```notes
+8 = "The same knapsack, in grams: the table would have 4,001 columns per row."
+17 = "Already written down? Return it without recomputing."
+21 = "Each item is one recursion level: with too many items, the stack overflows."
+```
+
 # When the table does not fit
 
 - Choosing what fits in a budget or a time window is a knapsack: the limit becomes a column.
@@ -1517,6 +1689,62 @@ best: R$ 3500
 8 = "The minimum weight to reach value 0 is 0; the rest starts unreachable."
 10 = "Backwards, like the single row of ch. 3: each item goes in once."
 15 = "The answer: the largest v with `min_weight[v]` <= capacity."
+```
+
+```cpp name=knapsack_by_value.cpp
+#include <algorithm>
+#include <limits>
+#include <numeric>
+#include <print>
+#include <string>
+#include <vector>
+
+// thousands separator, set by hand
+std::string grouped(long long v) {
+    std::string s = std::to_string(v);
+    for (int at = static_cast<int>(s.size()) - 3; at > 0; at -= 3) {
+        s.insert(at, 1, ',');
+    }
+    return s;
+}
+
+int main() {
+    // weights in mg, values in hundreds of R$
+    const std::vector<int> weight = {1'000'000, 4'000'000, 3'000'000};
+    const std::vector<int> value = {15, 30, 20};
+    const long long W = 4'000'000;
+    const int sum = std::accumulate(value.begin(), value.end(), 0);
+    // min_weight[v]: smallest weight that adds up to value v
+    constexpr long long none = std::numeric_limits<long long>::max();
+    std::vector<long long> min_weight(sum + 1, none);
+    min_weight[0] = 0;
+    for (std::size_t i = 0; i < weight.size(); ++i) {
+        for (int v = sum; v >= value[i]; --v) {
+            const long long s = min_weight[v - value[i]];
+            if (s == none)
+                continue;
+            min_weight[v] = std::min(min_weight[v], s + weight[i]);
+        }
+    }
+    int best = 0;
+    for (int v = 0; v <= sum; ++v) {
+        if (min_weight[v] <= W)
+            best = v;
+    }
+    std::println("columns: {} instead of {}", grouped(sum + 1), grouped(W + 1));
+    std::println("best: R$ {}", best * 100);
+}
+```
+
+```output
+columns: 66 instead of 4,000,001
+best: R$ 3500
+```
+
+```notes
+26 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
+28 = "Back to front, like the single row of ch. 3: each item goes in once."
+37 = "The answer: the largest v with min_weight[v] <= W."
 ```
 
 ## ideia.md
