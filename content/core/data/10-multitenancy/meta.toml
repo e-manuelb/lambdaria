@@ -25,6 +25,11 @@ lang = "java"
 command = "java Upgrade.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "atualizacao.kt"
+command = "kotlinc atualizacao.kt -include-runtime -d atualizacao.jar && java -jar atualizacao.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "atualizacao.py"
 command = "python3 atualizacao.py"
@@ -59,6 +64,11 @@ name = "InvoiceCache.java"
 role = "example"
 lang = "java"
 command = "java InvoiceCache.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "cache_de_faturas.kt"
+command = "kotlinc cache_de_faturas.kt -include-runtime -d cache_de_faturas.jar && java -jar cache_de_faturas.jar"
 
 [[chapters.files.variants]]
 track = "python"
@@ -108,6 +118,11 @@ lang = "java"
 command = "java Turns.java"
 
 [[chapters.files.variants]]
+track = "kotlin"
+name = "rodizio.kt"
+command = "kotlinc rodizio.kt -include-runtime -d rodizio.jar && java -jar rodizio.jar"
+
+[[chapters.files.variants]]
 track = "python"
 name = "rodizio.py"
 command = "python3 rodizio.py"
@@ -142,6 +157,11 @@ name = "Placement.java"
 role = "example"
 lang = "java"
 command = "java Placement.java"
+
+[[chapters.files.variants]]
+track = "kotlin"
+name = "alocacao.kt"
+command = "kotlinc alocacao.kt -include-runtime -d alocacao.jar && java -jar alocacao.jar"
 
 [[chapters.files.variants]]
 track = "python"

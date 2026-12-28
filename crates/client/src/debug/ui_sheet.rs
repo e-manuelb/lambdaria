@@ -11,7 +11,7 @@
 
 use leptos::prelude::*;
 
-use crate::i18n::{Lang, lang_from_tag, t, t_text, t_with};
+use crate::i18n::{Arg, Lang, lang_from_tag, project, t, t_text};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{
     AnswerOption, Button, ButtonKind, CheckBox, Chip, EmptyState, Field, IconButton, Mark, Notice,
@@ -288,7 +288,8 @@ fn Everything(theme: &'static str, lang: Lang) -> impl IntoView {
         </Panel>
         <br />
         <Panel>
-            <EmptyState mark=Mark::Icon(Icon::Bell)>{t_with(lang, "oncall-empty", &[("n", 3)])}
+            <EmptyState mark=Mark::Icon(Icon::Bell)>
+                {project::t_args(lang, "oncall-empty", &[("n", Arg::Num(3))])}
             </EmptyState>
         </Panel>
 

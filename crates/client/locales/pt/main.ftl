@@ -660,120 +660,12 @@ dock-open-map = Ver o mapa inteiro
 crossing-to = Rumo à { $place }
 crossing-route-aria = Travessia: { $pct } %
 
-# M4.5 Task 10: build mode's project screen (reference `m4-5-build-mode`,
-# keys.md), with the texts of M4.6 Task 18. The keys `workshop-*` are the
-# Bench tab's.
+# Build mode: the HUD's button, and what the players' other screens show too.
+# The project panel's own texts are in `project.ftl`.
 hud-build = Projeto
 build-title = Modo construção
-build-tab-project = Projeto
-build-tab-workshop = Bancada
-build-tab-oncall = Plantão
-build-track = Trilha { $track }
 build-external = { $label } (abre o GitHub numa nova aba)
-build-intro = Seu projeto é um repositório seu no GitHub, criado a partir do modelo da trilha. Os testes rodam no seu GitHub; o Lambdaria só lê o resultado e nunca roda o seu código.
-build-step-create = Crie seu projeto
-build-step-create-hint = Abre o GitHub no modelo { $template }. Dê um nome e deixe o repositório público.
-build-create-button = Criar meu projeto no GitHub
-build-step-link = Cole o endereço e vincule
-build-link-label = Endereço do repositório
-build-link-placeholder = https://github.com/voce/seu-repo
-build-link-button = Vincular
-build-linking = Vinculando…
-build-refused-bad-url = Isso não parece um endereço de repositório. Use o formato https://github.com/voce/seu-repo.
-build-refused-not-found = Não achamos esse repositório. Confira o endereço e se ele já foi criado.
-build-refused-private = Esse repositório é privado. Deixe-o público nas configurações dele no GitHub e tente de novo.
-build-refused-not-yours = Esse repositório não é seu. O projeto precisa estar na sua própria conta do GitHub (@{ $login }).
-build-refused-wrong-template = Esse repositório não foi criado a partir de { $template }. Crie um novo no modelo com o botão “Use this template”.
-build-refused-already-linked = Você já tem um projeto de { $track } vinculado. Desvincule o atual antes de vincular outro.
-build-refused-no-project = A trilha { $track } ainda não tem projeto para vincular.
-build-dormant = O projeto desta trilha ainda não abriu. Enquanto isso, pratique na Bancada.
-build-dormant-only = O projeto desta trilha ainda não abriu.
-build-open-workshop = Abrir a Bancada
-build-branch = branch { $branch }
-build-linked-on = vinculado em { $date }
-build-stages-title = Etapas
-build-stages-count = { $done } de { $n } com insígnia
-build-stage-n = Etapa { $n }
-build-stage-passed = Passou
-build-stage-failed = Os testes falharam
-build-stage-not-checked = Não verificada
-build-stage-waiting = Esperando a ilha
-build-stage-follows = Segue a ilha { $island }
-build-stage-waiting-hint = Passou; vença a ilha { $island } para ganhar a insígnia.
-build-next-title = Próxima etapa
-build-open-guide = Abrir o guia ({ $path })
-build-check-button = Conferir meus testes
-build-checking = Verificando…
-build-last-check = Última verificação: hoje { at-time }
-build-xp = XP de projeto: { $xp } · fora de rankings
-build-too-soon = Você verificou há pouco. Tente de novo { at-time }.
-build-busy = O GitHub está ocupado agora. Tente de novo { at-time }.
-build-relink = Não achamos o branch { $branch }. Vincule de novo.
-build-relink-button = Vincular de novo
-build-show-repo = Mostrar o link do repositório no meu perfil
-build-show-repo-off = Desligado: só você vê o link.
-build-show-repo-on = Ligado: quem abrir seu perfil vê o link.
 build-unlink = Desvincular
-build-unlink-title = Desvincular { $repo }?
-build-unlink-body = Isso remove o vínculo e os resultados das etapas do Lambdaria. O repositório no GitHub não é alterado.
-build-unlink-loss = Suas insígnias e o XP de projeto desta trilha somem.
-build-cancel = Cancelar
-build-complete-title = Portfólio completo
-build-complete-body = As { $n } etapas passaram. Este projeto ganhou a insígnia de portfólio.
-workshop-intro = Exercícios curtos de { $track } que rodam aqui no seu navegador. Nada vai para o servidor.
-workshop-local-note = As marcas de feito ficam só neste navegador.
-workshop-exercises = Exercícios
-workshop-count = { $done } de { $n } feitos
-workshop-exercise-n = Exercício { $n }
-workshop-done = Feito
-workshop-open = Abrir
-workshop-empty = Esta trilha ainda não tem exercícios na Bancada.
-workshop-download-title = { $track }: { $size } MB, baixar uma vez?
-workshop-download-body = O navegador guarda o arquivo para as próximas vezes. Ele vem do servidor do próprio Lambdaria.
-workshop-download-mobile = Você está no celular: isso pode gastar seus dados móveis.
-workshop-download = Baixar
-workshop-not-now = Agora não
-workshop-downloading = Baixando { $track }…
-workshop-progress = { $got } de { $size } MB
-workshop-download-failed-title = O download falhou
-workshop-download-failed-body = Confira a conexão e tente de novo.
-workshop-retry = Tentar de novo
-workshop-ide-title = Bancada · { $title }
-workshop-statement = Enunciado
-workshop-editor-keys = Tab indenta o código. Para sair do campo pelo teclado, aperte Esc e depois Tab.
-workshop-mark-done = Marcar como feito
-workshop-mark-hint = Os testes precisam passar antes
-workshop-running = Rodando os testes…
-workshop-run-idle = Toque em Executar para rodar os testes de { $file }.
-workshop-run-pass = { $passed } de { $total } testes passaram
-workshop-run-fail = { $failed ->
-    [one] 1 teste falhou
-   *[other] { $failed } testes falharam
-}
-workshop-run-error = O código parou com um erro:
-workshop-run-timeout = Parado após { $s } s: o código demorou demais (laço infinito?)
-workshop-marked-toast = Exercício marcado como feito neste navegador.
-workshop-mark-not-kept = Este navegador não deixou guardar a marca: ela some ao recarregar.
-oncall-intro = Incidentes de treino no seu próprio projeto. Cada um vira uma issue no seu repositório; você conserta e fecha com um commit.
-oncall-no-project = Vincule seu projeto na aba Projeto para receber incidentes.
-oncall-go-project = Abrir a aba Projeto
-# The incident list (M4.5 Task 20).
-oncall-give-me = Me dá um incidente
-oncall-how-title = Como funciona
-oncall-how-1 = O Lambdaria abre o GitHub com a issue já preenchida e a etiqueta { $label }.
-oncall-how-2 = Você confere e cria a issue com o seu próprio clique.
-oncall-how-3 = Conserte e feche com um commit que diga “Fixes #n”. Com o CI verde, o incidente fecha.
-oncall-needs = Pede a etapa { $n }
-oncall-state-closed = Resolvido
-oncall-state-open = Esperando você · CI vermelho
-oncall-state-offered = Oferecido
-oncall-state-locked = Trancado até a etapa { $n }
-oncall-open-issue = Abrir a issue no GitHub
-oncall-view-issue = Ver a issue #{ $n }
-oncall-empty = Passe a etapa { $n } para receber incidentes.
-oncall-none-left = Nenhum incidente novo agora. Passe a próxima etapa para liberar outros.
-oncall-no-catalog = Os incidentes desta trilha ainda estão sendo preparados.
-oncall-stale = A lista estava desatualizada. Tente de novo.
 # Build mode on the profile (M4.5 Task 11): the insignias and the project
 # XP on the own profile and on a player card.
 insignia-stage = Insígnia da etapa { $n }: { $title }

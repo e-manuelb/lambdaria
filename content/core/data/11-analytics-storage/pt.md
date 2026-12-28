@@ -89,6 +89,36 @@ ordenada:    3 sequências
 18 = "Valores iguais ficam lado a lado."
 ```
 
+```kotlin name=sequencias.kt
+fun sequencias(coluna: List<String>): Int {
+    var total = 0
+    var anterior: String? = null
+    for (valor in coluna) {
+        if (valor != anterior) total++
+        anterior = valor
+    }
+    return total
+}
+
+fun main() {
+    val pais = mutableListOf(
+        "BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT")
+    println("como chegou: ${sequencias(pais)} sequências")
+    pais.sort()
+    println("ordenada:    ${sequencias(pais)} sequências")
+}
+```
+
+```output
+como chegou: 8 sequências
+ordenada:    3 sequências
+```
+
+```notes
+5 = "Uma sequência nova só começa quando o valor muda."
+15 = "Valores iguais ficam lado a lado."
+```
+
 ```go name=sequencias.go
 package main
 
@@ -228,6 +258,36 @@ misturados: abriu 3 de 3
 
 ```notes
 9 = "O intervalo só diz que o valor pode estar lá."
+```
+
+```kotlin name=grupos_de_linhas.kt
+fun buscar(rotulo: String, grupos: List<IntArray>, dia: Int) {
+    var abertos = 0
+    for (grupo in grupos) {
+        val menor = grupo.min()
+        val maior = grupo.max()
+        if (dia in menor..maior) abertos++
+    }
+    println("$rotulo: abriu $abertos de ${grupos.size}")
+}
+
+fun main() {
+    buscar("por dia   ", listOf(
+        intArrayOf(1, 4, 6, 9), intArrayOf(11, 14, 17, 19),
+        intArrayOf(21, 23, 26, 29)), 17)
+    buscar("misturados", listOf(
+        intArrayOf(1, 14, 26, 9), intArrayOf(11, 4, 17, 29),
+        intArrayOf(21, 23, 6, 19)), 17)
+}
+```
+
+```output
+por dia   : abriu 1 de 3
+misturados: abriu 3 de 3
+```
+
+```notes
+6 = "O intervalo só diz que o valor pode estar lá."
 ```
 
 ```go name=grupos_de_linhas.go
@@ -372,6 +432,28 @@ pedidos: 3, total: 50
 11 = "Nada falha; a soma só fica menor."
 ```
 
+```kotlin name=arquivos_crus.kt
+fun main() {
+    val arquivos = listOf(
+        "pedido=1;total=30", "pedido=2;total=20", "pedido=3;valor=50")
+    var soma = 0
+    for (linha in arquivos)
+        for (par in linha.split(";"))
+            if (par.startsWith("total="))
+                soma += par.removePrefix("total=").toInt()
+    println("pedidos: ${arquivos.size}, total: $soma")
+}
+```
+
+```output
+pedidos: 3, total: 50
+```
+
+```notes
+3 = "O terceiro arquivo foi gravado com o campo renomeado."
+9 = "Nada falha; a soma só fica menor."
+```
+
 ```go name=arquivos_crus.go
 package main
 
@@ -498,6 +580,31 @@ trocando:  [30, 20]
 ```notes
 8 = "O mesmo dia é processado duas vezes."
 10 = "Trocar é tirar a fatia e gravar de novo."
+```
+
+```kotlin name=reexecucao.kt
+fun main() {
+    val registros = listOf(30, 20)
+    val anexado = mutableListOf<Int>()
+    val trocado = mutableListOf<Int>()
+    repeat(2) {
+        anexado.addAll(registros)
+        trocado.clear()
+        trocado.addAll(registros)
+    }
+    println("anexando:  $anexado")
+    println("trocando:  $trocado")
+}
+```
+
+```output
+anexando:  [30, 20, 30, 20]
+trocando:  [30, 20]
+```
+
+```notes
+5 = "O mesmo dia é processado duas vezes."
+7 = "Trocar é tirar a fatia e gravar de novo."
 ```
 
 ```go name=reexecucao.go
