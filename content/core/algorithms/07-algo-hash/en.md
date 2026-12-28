@@ -306,6 +306,52 @@ djb2      : longest list = 1
 5 = "Cuts to 32 bits, always the same way: the machine stays consistent."
 ```
 
+```php name=hash_table.php
+<?php
+
+declare(strict_types=1);
+
+function firstLetter(string $s, int $n): int
+{
+    return ord($s[0]) % $n;
+}
+
+function djb2(string $s, int $n): int
+{
+    $h = 5381;
+    foreach (str_split($s) as $c) {
+        $h = ($h * 33 + ord($c)) & 0xFFFFFFFF;
+    }
+    return $h % $n;
+}
+
+function fill(string $name, callable $hash): void
+{
+    $items = ["avocado", "apple", "almond", "anise", "acorn",
+        "arugula", "asparagus", "artichoke"];
+    $slots = array_fill(0, 16, 0);
+    foreach ($items as $item) {
+        $slots[$hash($item, 16)]++;
+    }
+    echo $name, ": longest list = ", max($slots), "\n";
+}
+
+echo "8 items in 16 slots: factor ", 8 / 16, "\n";
+fill("1st letter", firstLetter(...));
+fill("djb2      ", djb2(...));
+```
+
+```output
+8 items in 16 slots: factor 0.5
+1st letter: longest list = 8
+djb2      : longest list = 1
+```
+
+```notes
+7 = "They all start with \"a\": 97 % 16 = 1. Everything in slot 1."
+14 = "Cuts to 32 bits, always the same way. A PHP array does this math inside, and keeps insertion order, not key order."
+```
+
 ```panel
 kind = "list"
 title = "Machines that don't work"
@@ -696,6 +742,70 @@ fun main() {
 ## armadilha.kt
 
 {{quiz:c2-trap-6}}
+
+# Too full: the array doubles by itself {track=php}
+
+- A PHP array is a hash table: its size is a power of 2, at least 8, and it doubles when it fills up.
+- Doubling redoes the slot index, because the number of slots changed.
+- It costs O(n), rarely: each insertion is amortized O(1).
+- O(1) is the average case: keys that all collide form one chain, O(n). PHP never turns a chain into a tree.
+
+## ideia.md
+
+```md
+# The array resizes itself
+- **Capacity**: 8, 16, 32, 64... It doubles when a new key finds no room.
+- Doubling rebuilds the index: **slot = hash and size**.
+- An **int** key is its own hash; a string's hash is a calculation over its bytes.
+```
+
+```panel
+kind = "table"
+title = "Room in the array"
+header = ["Keys", "Capacity"]
+rows = [
+  ["1 to 8", "8"],
+  ["9 to 16", "16"],
+  ["17 to 32", "32"],
+]
+```
+
+## capacity.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+$map = [];
+$map["k0"] = 0;
+$before = memory_get_usage();
+for ($i = 2; $i <= 40; $i++) {
+    $key = "k$i"; // built before measuring
+    $value = $i;
+    $map[$key] = $value;
+    $now = memory_get_usage();
+    if ($now - $before > 200) {
+        echo "item $i: the table doubled\n";
+    }
+    unset($key);
+    $before = memory_get_usage();
+}
+```
+
+```output
+item 9: the table doubled
+item 17: the table doubled
+item 33: the table doubled
+```
+
+```notes
+12 = "A jump in memory is the new, bigger table."
+```
+
+## armadilha.php
+
+{{quiz:c2-trap-7}}
 
 # hashCode picks the slot, equals decides
 
@@ -1195,6 +1305,80 @@ key changed: null (size 1)
 
 {{quiz:c3-incident-6}}
 
+# The key is an int or a string {track=php}
+
+- An array takes only int or string keys, and they compare by value.
+- `"8"` becomes the int 8, `"08"` stays a string, `true` becomes 1, and a float loses its fraction.
+- An object as a key throws TypeError. SplObjectStorage takes objects, by identity.
+- To find by content, build a string from fields that don't change.
+
+## ideia.md
+
+```md
+# Two kinds of key
+- **Array**: int or string. Equal value, same entry.
+- **Cast**: `"8"` and `8` are one key; `"08"` and `8` are two.
+- **SplObjectStorage** and **WeakMap**: each object is its own key, even with equal fields.
+- Key by content: a string such as zip, a separator, weight.
+- A key that changes later is not found by its new value.
+```
+
+```panel
+kind = "flow"
+title = "What $map[$key] does"
+steps = [
+  "int or string",
+  "hash",
+  "equal key",
+  "value",
+]
+```
+
+## contract.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+final class Cpf
+{
+    public function __construct(public string $n)
+    {
+    }
+}
+
+$seen = new SplObjectStorage();
+$seen[new Cpf("123")] = true;
+echo "object: ", isset($seen[new Cpf("123")]) ? "found" : "missing", "\n";
+
+/** @var array<int|string, bool> $byNumber */
+$byNumber = [];
+$byNumber[new Cpf("123")->n] = true;
+echo "field: ", isset($byNumber["123"]) ? "found" : "missing", "\n";
+
+try {
+    // @phpstan-ignore-next-line (on purpose)
+    $byNumber[new Cpf("123")] = true;
+} catch (TypeError $e) {
+    echo $e->getMessage(), "\n";
+}
+```
+
+```output
+object: missing
+field: found
+Cannot access offset of type Cpf on array
+```
+
+```notes
+12 = "Two equal objects, two keys: the second `new` is another one."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-7}}
+
 # Seen it, count and cache
 
 - Three uses solve almost everything: "seen it?" with HashSet, "how many?" with merge, and cache.
@@ -1439,6 +1623,48 @@ duplicate: m2
 1 = "Lowercase only? An IntArray(26) indexed by c - 'a' is a hash table whose function is the letter itself."
 2 = "Adds 1 in the key's slot, or creates it with 1."
 3 = "Walks the String, not the map: the text is what gives the order."
+```
+
+```php name=uses.php
+<?php
+
+declare(strict_types=1);
+
+function firstUnique(string $s): int
+{
+    $count = [];
+    foreach (str_split($s) as $c) {
+        $count[$c] = ($count[$c] ?? 0) + 1;
+    }
+    for ($i = 0; $i < strlen($s); $i++) {
+        if ($count[$s[$i]] === 1) {
+            return $i;
+        }
+    }
+    return -1;
+}
+
+$seen = [];
+foreach (["m1", "m2", "m3", "m2"] as $id) {
+    if (isset($seen[$id])) {
+        echo "duplicate: $id\n";
+    }
+    $seen[$id] = true;
+}
+
+$s = "aabbcdc";
+$i = firstUnique($s);
+echo "1st unique: '{$s[$i]}' at index $i\n";
+```
+
+```output
+duplicate: m2
+1st unique: 'd' at index 5
+```
+
+```notes
+9 = "Adds 1 in the key's slot, or creates it with 1."
+21 = "isset goes by the hash: one lookup, however many ids there are."
 ```
 
 ## armadilha.java
@@ -1829,6 +2055,95 @@ ring: 2196 change node
 
 ```notes
 22 = "ceilingEntry is the \"next one clockwise\": the same TreeMap from ch. 1. Past the end, it wraps to the start."
+```
+
+```php name=mod_vs_ring.php
+<?php
+
+declare(strict_types=1);
+
+// 32-bit multiply without overflowing PHP's int
+function mul32(int $a, int $b): int
+{
+    $high = ($a * ($b >> 16)) & 0xFFFF;
+    return ($a * ($b & 0xFFFF) + ($high << 16)) & 0xFFFFFFFF;
+}
+
+// Java's hashCode and the MurmurHash3 mixer
+function mix(string $s): int
+{
+    $h = 0;
+    foreach (str_split($s) as $c) {
+        $h = (31 * $h + ord($c)) & 0xFFFFFFFF;
+    }
+    $h = mul32($h ^ ($h >> 16), 0x85ebca6b);
+    $h = mul32($h ^ ($h >> 13), 0xc2b2ae35);
+    return $h ^ ($h >> 16);
+}
+
+// signed 32-bit, then the remainder, as Java's floorMod
+function mod(string $key, int $n): int
+{
+    $h = mix($key);
+    $signed = $h >= 2 ** 31 ? $h - 2 ** 32 : $h;
+    return ($signed % $n + $n) % $n;
+}
+
+// 100 points per server on the ring
+/** @return array{list<int>, array<int, int>} */
+function ring(int $n): array
+{
+    $owner = [];
+    for ($node = 0; $node < $n; $node++) {
+        for ($v = 0; $v < 100; $v++) {
+            $owner[mix("$node#$v")] = $node;
+        }
+    }
+    ksort($owner);
+    return [array_keys($owner), $owner];
+}
+
+/** @param array{list<int>, array<int, int>} $ring */
+function onRing(array $ring, string $key): int
+{
+    [$points, $owner] = $ring;
+    $point = mix($key);
+    $lo = 0;
+    $hi = count($points);
+    while ($lo < $hi) { // first point >= the key's
+        $mid = ($lo + $hi) >> 1;
+        if ($points[$mid] < $point) {
+            $lo = $mid + 1;
+        } else {
+            $hi = $mid;
+        }
+    }
+    return $owner[$points[$lo % count($points)]];
+}
+
+$r4 = ring(4);
+$r5 = ring(5);
+$n = 10_000;
+$byMod = $byRing = 0;
+for ($i = 0; $i < $n; $i++) {
+    $key = "order:$i";
+    $byMod += (int) (mod($key, 4) !== mod($key, 5));
+    $byRing += (int) (onRing($r4, $key) !== onRing($r5, $key));
+}
+echo "4 -> 5 nodes, $n keys\n";
+echo "% n : $byMod change node\n";
+echo "ring: $byRing change node\n";
+```
+
+```output
+4 -> 5 nodes, 10000 keys
+% n : 7912 change node
+ring: 2196 change node
+```
+
+```notes
+6 = "PHP's int has 64 bits and turns into float past its limit: multiply in two halves."
+53 = "The first point at or after the key is the \"next one clockwise\". Past the end, it wraps to the start."
 ```
 
 ```panel

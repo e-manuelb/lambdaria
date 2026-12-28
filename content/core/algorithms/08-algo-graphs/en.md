@@ -331,6 +331,58 @@ stack (DFS): thom
 18 = "Marks on removal: peggy, friend of alice and bob, is queued twice. Marking on enqueue avoids it."
 ```
 
+```php name=seller.php
+<?php
+
+declare(strict_types=1);
+
+const GRAPH = [
+    "you" => ["alice", "bob", "claire"],
+    "alice" => ["peggy"],
+    "bob" => ["anuj", "peggy"],
+    "claire" => ["thom", "jonny"],
+    "anuj" => [], "peggy" => [],
+    "thom" => [], "jonny" => [],
+];
+// alice is a direct friend; thom, 2nd degree
+const SELLS = ["alice" => true, "thom" => true];
+
+function search(bool $queue): string
+{
+    $waiting = new SplQueue();
+    foreach (GRAPH["you"] as $friend) {
+        $waiting->push($friend);
+    }
+    $seen = [];
+    while (!$waiting->isEmpty()) {
+        $p = $queue ? $waiting->shift() : $waiting->pop();
+        if (isset($seen[$p])) {
+            continue; // already seen
+        }
+        $seen[$p] = true;
+        if (isset(SELLS[$p])) {
+            return $p;
+        }
+        foreach (GRAPH[$p] as $friend) {
+            $waiting->push($friend);
+        }
+    }
+    return "nobody";
+}
+
+echo "queue (BFS): ", search(true), "\n";
+echo "stack (DFS): ", search(false), "\n";
+```
+
+```output
+queue (BFS): alice
+stack (DFS): thom
+```
+
+```notes
+24 = "Front: BFS. End: DFS."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -726,6 +778,57 @@ piano: 35 via book → lp → drums → piano
 ```notes
 22 = "Only here does the node close: no future path comes out cheaper than the smallest in the queue."
 28 = "Stale entry: the queue doesn't update prices, so I add it again and ignore the repeat."
+```
+
+```php name=dijkstra.php
+<?php
+
+declare(strict_types=1);
+
+const GRAPH = [
+    "book" => ["poster" => 0, "lp" => 5],
+    "poster" => ["bass" => 30, "drums" => 35],
+    "lp" => ["bass" => 15, "drums" => 20],
+    "bass" => ["piano" => 20],
+    "drums" => ["piano" => 10],
+    "piano" => [],
+];
+
+/** @var array<string, int> $costs */
+$costs = ["book" => 0];
+$parents = [];
+$closed = [];
+$queue = new SplMinHeap();
+$queue->insert([0, "book"]);
+while (!$queue->isEmpty()) {
+    [$cost, $u] = $queue->extract();
+    if (isset($closed[$u])) {
+        continue;
+    }
+    $closed[$u] = true;
+    foreach (GRAPH[$u] as $v => $weight) {
+        $newCost = $cost + $weight;
+        if ($newCost < ($costs[$v] ?? PHP_INT_MAX)) {
+            $costs[$v] = $newCost;
+            $parents[$v] = $u;
+            $queue->insert([$newCost, $v]);
+        }
+    }
+}
+$route = [];
+for ($n = "piano"; $n !== null; $n = $parents[$n] ?? null) {
+    array_unshift($route, $n);
+}
+echo "piano: {$costs["piano"]} via ", implode(" → ", $route), "\n";
+```
+
+```output
+piano: 35 via book → lp → drums → piano
+```
+
+```notes
+18 = "Smallest cost first. SplPriorityQueue does the opposite."
+25 = "The node only closes here."
 ```
 
 ## armadilha.java
@@ -1138,6 +1241,79 @@ build: [domain, api, infra, app]
 cycle: left over [app, api, infra, domain]
 ```
 
+```php name=kahn.php
+<?php
+
+declare(strict_types=1);
+
+/**
+ * @param array<string, list<string>> $deps
+ * @return list<string>
+ */
+function order(array $deps): array
+{
+    $pending = [];
+    $unlocks = [];
+    foreach ($deps as $module => $needs) {
+        $pending[$module] = count($needs);
+        foreach ($needs as $need) {
+            $unlocks[$need][] = $module;
+        }
+    }
+    $ready = new SplQueue();
+    foreach ($pending as $module => $count) {
+        if ($count === 0) {
+            $ready->enqueue($module);
+        }
+    }
+    $order = [];
+    while (!$ready->isEmpty()) {
+        $module = $ready->dequeue();
+        $order[] = $module;
+        foreach ($unlocks[$module] ?? [] as $next) {
+            if (--$pending[$next] === 0) {
+                $ready->enqueue($next);
+            }
+        }
+    }
+    return $order;
+}
+
+/** @param array<string, list<string>> $deps */
+function build(array $deps): void
+{
+    $order = order($deps);
+    if (count($order) === count($deps)) {
+        echo "build: [", implode(", ", $order), "]\n";
+        return;
+    }
+    $left = array_diff(array_keys($deps), $order);
+    echo "cycle: left over [", implode(", ", $left), "]\n";
+}
+
+// module -> what it depends on
+$deps = [
+    "app" => ["api", "infra"],
+    "api" => ["domain"],
+    "infra" => ["domain"],
+    "domain" => [],
+];
+build($deps);
+$deps["domain"] = ["app"];
+build($deps);
+```
+
+```output
+build: [domain, api, infra, app]
+cycle: left over [app, api, infra, domain]
+```
+
+```notes
+14 = "Pending = incoming arrows."
+42 = "Comparing sizes detects the cycle."
+58 = "This arrow closes a loop."
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -1505,6 +1681,82 @@ order → payment → order
 ```notes
 16 = "Gray = still on the current path: a back edge, and that's a cycle. It's Spring's bean \"currently in creation\"."
 23 = "Black: reaching it from another branch isn't a loop. In the 1st test, payment is already black."
+```
+
+```php name=cycle.php
+<?php
+
+declare(strict_types=1);
+
+const WHITE = 0;
+const GRAY = 1; // still on the current path
+const BLACK = 2;
+
+/**
+ * @param array<int, list<int>> $graph
+ * @param array<int, int> $color
+ * @param list<int> $trail
+ */
+function hasCycle(array $graph, int $u, array &$color,
+    array &$trail): bool
+{
+    $color[$u] = GRAY;
+    $trail[] = $u;
+    foreach ($graph[$u] as $v) {
+        if ($color[$v] === GRAY) {
+            $trail[] = $v;
+            return true;
+        }
+        if ($color[$v] === WHITE
+            && hasCycle($graph, $v, $color, $trail)) {
+            return true;
+        }
+    }
+    array_pop($trail);
+    $color[$u] = BLACK;
+    return false;
+}
+
+/**
+ * @param list<string> $names
+ * @param list<array{int, int}> $arrows
+ */
+function check(array $names, array $arrows): void
+{
+    $graph = array_fill(0, count($names), []);
+    foreach ($arrows as [$from, $to]) {
+        $graph[$from][] = $to;
+    }
+    $color = array_fill(0, count($names), WHITE);
+    foreach (array_keys($names) as $u) {
+        $trail = [];
+        if ($color[$u] === WHITE
+            && hasCycle($graph, $u, $color, $trail)) {
+            $start = (int) array_search(end($trail), $trail, true);
+            $cycle = array_slice($trail, $start);
+            echo implode(" → ",
+                array_map(fn (int $x) => $names[$x], $cycle)), "\n";
+            return;
+        }
+    }
+    echo "no cycle\n";
+}
+
+$services = ["controller", "order", "payment"];
+// controller uses both; order uses payment
+check($services, [[0, 1], [0, 2], [1, 2]]);
+// and now payment uses order back
+check($services, [[0, 1], [1, 2], [2, 1]]);
+```
+
+```output
+no cycle
+order → payment → order
+```
+
+```notes
+20 = "Gray = on the current path: a cycle."
+30 = "Black = done."
 ```
 
 ```panel

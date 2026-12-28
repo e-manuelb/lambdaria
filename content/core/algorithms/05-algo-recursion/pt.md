@@ -232,6 +232,37 @@ pop  fat(3) = 6
 4 = "fat(3) pausa aqui: o `x *` só roda quando fat(2) voltar."
 ```
 
+```php name=pilha.php
+<?php
+
+declare(strict_types=1);
+
+function fat(int $x, string $recuo): int
+{
+    echo "{$recuo}push fat($x)\n";
+    $r = $x === 1 ? 1
+        : $x * fat($x - 1, "$recuo  ");
+    echo "{$recuo}pop  fat($x) = $r\n";
+    return $r;
+}
+
+fat(3, "");
+```
+
+```output
+push fat(3)
+  push fat(2)
+    push fat(1)
+    pop  fat(1) = 1
+  pop  fat(2) = 2
+pop  fat(3) = 6
+```
+
+```notes
+10 = "Caso-base: responde sem chamar ninguém."
+11 = "fat(3) pausa aqui: o `$x *` só roda quando fat(2) voltar."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -756,6 +787,92 @@ pilha explicita: 100000
 34 = "Só para a demonstração: em produção não se captura Error."
 ```
 
+# Uma pilha que vai até a memória acabar {track=php}
+
+- O PHP não fixa profundidade: o teto é o `memory_limit`. Bater nele é erro fatal, não exceção.
+- Sem eliminação de cauda: recursão só com profundidade limitada; senão, loop com um array como pilha.
+
+## ideia.md
+
+```md
+# O teto é a memória
+- Cada chamada tira um quadro do `memory_limit`.
+- Encheu: **Allowed memory size exhausted**. O `catch` não vê.
+- Mesmo uma chamada na última posição abre um quadro novo.
+```
+
+```panel
+kind = "table"
+title = "Recursão ou loop?"
+header = ["Entrada", "Profundidade", "Escolha"]
+rows = [
+  ["árvore balanceada", "log n", "recursão"],
+  ["lista ou árvore degenerada", "n", "loop com um array"],
+  ["JSON (JavaScript Object Notation) aninhado de terceiros", "sem limite", "loop"],
+]
+```
+
+## incidente-importacao.log
+
+{{quiz:c2-incident-7}}
+
+## soma_aninhada.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+/** @param array<mixed> $lista */
+function recursiva(array $lista): int
+{
+    $total = 0;
+    foreach ($lista as $e) {
+        $total += is_int($e) ? $e : recursiva($e);
+    }
+    return $total;
+}
+
+/** @param array<mixed> $raiz */
+function explicita(array $raiz): int
+{
+    $pendentes = [$raiz];
+    $total = 0;
+    while ($pendentes !== []) {
+        $e = array_pop($pendentes);
+        if (is_int($e)) {
+            $total += $e;
+        } else {
+            array_push($pendentes, ...$e);
+        }
+    }
+    return $total;
+}
+
+// [1, [1, [1, ...]]] com 100.000 niveis
+$raiz = [1];
+for ($i = 1; $i < 100_000; $i++) {
+    $raiz = [1, $raiz];
+}
+
+echo "recursiva: ", recursiva($raiz), "\n";
+echo "pilha explicita: ", explicita($raiz), "\n";
+json_encode($raiz);
+echo "json_encode: ", json_last_error_msg(), "\n";
+```
+
+```output
+recursiva: 100000
+pilha explicita: 100000
+json_encode: Maximum stack depth exceeded
+```
+
+```notes
+10 = "100.000 níveis cabem em 128 MB."
+21 = "O pop da pilha de chamada, num array seu."
+39 = "O `json_encode` para em 512 níveis por padrão."
+```
+
 # Fibonacci: o custo é tempo, não pilha
 
 - fib(n) = fib(n-1) + fib(n-2) chama duas vezes por chamada e refaz as mesmas contas: tempo exponencial, perto de O(2ⁿ).
@@ -1150,6 +1267,72 @@ fibComLoop(90) = 2880067194370816120
 3 = "`Long`: fib(47) já não cabe num `Int`."
 6 = "Duas chamadas: a árvore dobra a cada nível."
 25 = "Já calculou? O `?.let` devolve: cada fib(k) é calculado uma vez."
+```
+
+```php name=fibonacci.php
+<?php
+
+declare(strict_types=1);
+
+function fib(int $n, int &$chamadas): int
+{
+    $chamadas++;
+    if ($n < 2) {
+        return $n; // caso-base
+    }
+    return fib($n - 1, $chamadas) + fib($n - 2, $chamadas);
+}
+
+function fibComLoop(int $n): int
+{
+    [$a, $b] = [0, 1];
+    for ($i = 0; $i < $n; $i++) {
+        [$a, $b] = [$b, $a + $b];
+    }
+    return $a;
+}
+
+/** @param array<int, int> $caderno */
+function fibMemo(int $n, array &$caderno, int &$chamadas): int
+{
+    $chamadas++;
+    if ($n < 2) {
+        return $n;
+    }
+    if (isset($caderno[$n])) {
+        return $caderno[$n];
+    }
+    $resposta = fibMemo($n - 1, $caderno, $chamadas)
+        + fibMemo($n - 2, $caderno, $chamadas);
+    $caderno[$n] = $resposta;
+    return $resposta;
+}
+
+echo " n | resposta | simples | memo | loop\n";
+foreach ([10, 20, 30] as $n) {
+    $simples = 0;
+    $resultado = fib($n, $simples);
+    $memo = 0;
+    $caderno = [];
+    fibMemo($n, $caderno, $memo);
+    printf("%2d | %8d | %7d | %4d | %d\n", $n, $resultado, $simples, $memo, $n);
+}
+echo "fibComLoop(90) = ", fibComLoop(90), "\n";
+```
+
+```output
+ n | resposta | simples | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fibComLoop(90) = 2880067194370816120
+```
+
+```notes
+5 = "`&$chamadas`: passado por referência, então toda chamada soma no mesmo contador."
+11 = "Duas chamadas: a árvore dobra a cada nível."
+18 = "O `int` tem 64 bits num PHP de 64 bits: depois de fib(92) a soma vira `float`."
+30 = "Já calculei? Só leio: cada fib(k) é calculado uma vez."
 ```
 
 # Mais fundo: o que o entrevistador cava

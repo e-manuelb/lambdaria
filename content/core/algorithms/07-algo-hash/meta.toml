@@ -50,6 +50,11 @@ track = "kotlin"
 name = "tabela_hash.kt"
 command = "kotlinc tabela_hash.kt -include-runtime -d tabela_hash.jar && java -jar tabela_hash.jar"
 
+[[chapters.files.variants]]
+track = "php"
+name = "tabela_hash.php"
+command = "php tabela_hash.php"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -164,6 +169,26 @@ name = "armadilha.kt"
 role = "trap"
 lang = "kotlin"
 slot = "c2-trap-6"
+
+[[chapters.variants]]
+track = "php"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "capacidade.php"
+role = "example"
+lang = "php"
+command = "php capacidade.php"
+
+[[chapters.variants.files]]
+name = "armadilha.php"
+role = "trap"
+lang = "php"
+slot = "c2-trap-7"
 
 [[chapters]]
 index = 3
@@ -286,6 +311,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-6"
 
+[[chapters.variants]]
+track = "php"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contrato.php"
+role = "example"
+lang = "php"
+command = "php contrato.php"
+
+[[chapters.variants.files]]
+name = "incidente-cache.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-7"
+
 [[chapters]]
 index = 4
 
@@ -324,6 +369,11 @@ command = "node usos.ts"
 track = "kotlin"
 name = "usos.kt"
 command = "kotlinc usos.kt -include-runtime -d usos.jar && java -jar usos.jar"
+
+[[chapters.files.variants]]
+track = "php"
+name = "usos.php"
+command = "php usos.php"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -376,3 +426,8 @@ command = "node mod-vs-anel.ts"
 track = "kotlin"
 name = "mod_vs_anel.kt"
 command = "kotlinc mod_vs_anel.kt -include-runtime -d mod_vs_anel.jar && java -jar mod_vs_anel.jar"
+
+[[chapters.files.variants]]
+track = "php"
+name = "mod_vs_anel.php"
+command = "php mod_vs_anel.php"
