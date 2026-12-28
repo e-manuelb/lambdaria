@@ -259,7 +259,10 @@ mod tests {
         page.groups.on_server(&members(&[LIA]));
         assert_eq!(page.follow(5.0), []);
         let open = page.open();
-        assert_eq!(page.door.said(1, Ok(ToPage::Ready)), [open.clone()]);
+        assert_eq!(
+            page.door.said(1, Ok(ToPage::Ready)),
+            std::slice::from_ref(&open)
+        );
         let Act::Send(ToPanel::Open { lang, view }) = open else {
             panic!("{open:?}");
         };
@@ -399,7 +402,10 @@ mod tests {
         assert_eq!(page.groups.connection_lost(false), None);
         assert_eq!(page.follow(1.0), []);
         let open = page.open();
-        assert_eq!(page.door.said(1, Ok(ToPage::Ready)), [open.clone()]);
+        assert_eq!(
+            page.door.said(1, Ok(ToPage::Ready)),
+            std::slice::from_ref(&open)
+        );
         let Act::Send(ToPanel::Open { view, .. }) = open else {
             panic!("{open:?}");
         };
