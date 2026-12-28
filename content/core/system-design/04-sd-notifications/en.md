@@ -276,6 +276,32 @@ and the campaign goes on in its own topic
 2 = "3 to 4 workers. More workers don't get past the provider quota."
 ```
 
+```csharp name=priority.cs
+const int SendsPerSec = 3_333;
+
+var s = OtpWait([new("campaign", 8_000_000), new("otp", 1)]);
+Console.WriteLine($"single topic: OTP waits {s} s ({s / 60} min)");
+
+Console.WriteLine($"own topic: waits {OtpWait([new("otp", 1)])} s");
+Console.WriteLine("and the campaign goes on in its own topic");
+
+// seconds until the worker reaches the OTP
+static long OtpWait(IEnumerable<Batch> queue) =>
+    queue.TakeWhile(b => b.Kind != "otp").Sum(b => b.Count) / SendsPerSec;
+
+record Batch(string Kind, long Count);
+```
+
+```output
+single topic: OTP waits 2400 s (40 min)
+own topic: waits 0 s
+and the campaign goes on in its own topic
+```
+
+```notes
+1 = "3 to 4 workers. More workers don't get past the provider quota."
+```
+
 ```panel
 kind = "bars"
 title = "OTP wait"
@@ -616,6 +642,58 @@ t=200 redelivery: ALREADY_SENT
 34 = "SENT only after the provider's 200."
 ```
 
+```csharp name=claim.cs
+var delivery = new Delivery();
+Show("worker A", 0); // A dies
+Show("redelivery", 30);
+Show("worker B", 121);
+delivery.MarkSent(); // SENT only after the 200
+Show("redelivery", 200);
+
+void Show(string who, long t) =>
+    Console.WriteLine($"t={t} {who}: {delivery.Claim(t)}");
+
+enum ClaimResult { Claimed, InFlight, AlreadySent }
+
+enum Status { Pending, Sending, Sent }
+
+sealed class Delivery
+{
+    private Status _status = Status.Pending;
+    private long _leaseUntil;
+
+    // UPDATE ... WHERE PENDING
+    //   OR (SENDING AND lease_until < now)
+    public ClaimResult Claim(long now)
+    {
+        if (_status is Status.Sent)
+        {
+            return ClaimResult.AlreadySent;
+        }
+        if (_status is Status.Sending && _leaseUntil >= now)
+        {
+            return ClaimResult.InFlight;
+        }
+        (_status, _leaseUntil) = (Status.Sending, now + 120); // 2 minutes
+        return ClaimResult.Claimed;
+    }
+
+    public void MarkSent() => _status = Status.Sent;
+}
+```
+
+```output
+t=0 worker A: Claimed
+t=30 redelivery: InFlight
+t=121 worker B: Claimed
+t=200 redelivery: AlreadySent
+```
+
+```notes
+32 = "The conditional UPDATE is atomic in the database: only one worker wins."
+5 = "SENT only after the provider's 200."
+```
+
 ```panel
 kind = "text"
 title = "The claim UPDATE"
@@ -950,6 +1028,61 @@ email-D exhausts: DLT at t=15
 
 ```notes
 10 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
+```
+
+```csharp name=retry.cs
+Msg[] queue = [new("email-A", 3), new("otp-B", 0), new("otp-C", 0)];
+Console.WriteLine("-- retries on the partition");
+var t = 0;
+foreach (var m in queue)
+{
+    t = Attempt(m, t).Time; // the partition waits
+    Console.WriteLine($"{m.Id} leaves at t={t}");
+}
+Console.WriteLine("-- retry topics");
+foreach (var m in queue) // each in its own
+{
+    Console.WriteLine($"{m.Id} leaves at t={Attempt(m).Time}");
+}
+var (sent, end) = Attempt(new("email-D", 9));
+var fate = sent ? "sent" : "DLT";
+Console.WriteLine($"email-D exhausts: {fate} at t={end}");
+
+// up to 5 attempts; waits 1, 2, 4 and 8 s
+static (bool Sent, int Time) Attempt(Msg m, int time = 0)
+{
+    for (var i = 0; i < 5; i++)
+    {
+        if (i >= m.Failures)
+        {
+            return (true, time);
+        }
+        if (i < 4)
+        {
+            time += 1 << i;
+        }
+    }
+    return (false, time);
+}
+
+record Msg(string Id, int Failures);
+```
+
+```output
+-- retries on the partition
+email-A leaves at t=7
+otp-B leaves at t=7
+otp-C leaves at t=7
+-- retry topics
+email-A leaves at t=7
+otp-B leaves at t=0
+otp-C leaves at t=0
+email-D exhausts: DLT at t=15
+```
+
+```notes
+23 = "A push sender over `HttpClient` finds the provider's answer in the exception's `StatusCode`: `NotFound` is 404 and `Gone` is 410."
+29 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
 ```
 
 ```panel
@@ -1334,6 +1467,70 @@ from zero: duplicates=65 received=100 skipped=0
 ```notes
 14 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
 28 = "In the same transaction as the deliveries, or right after publishing."
+```
+
+```csharp name=campaign.cs
+Scenario("from checkpoint", fromZero: false);
+Scenario("from zero", fromZero: true);
+
+static void Scenario(string name, bool fromZero)
+{
+    var campaign = new Campaign();
+    var checkpoint = campaign.Run(0, crashAt: 65);
+    campaign.Run(fromZero ? 0 : checkpoint);
+    var n = campaign.Received;
+    Console.WriteLine($"{name}: duplicates={campaign.Duplicates} "
+        + $"received={n} skipped={Campaign.Total - n}");
+}
+
+sealed class Campaign
+{
+    public const int Total = 100;
+    private const int Page = 10;
+
+    private readonly HashSet<string> _uniques = [];
+
+    public int Duplicates { get; private set; }
+    public int Received => _uniques.Count;
+
+    // unique key: campaign + user + channel
+    private void Publish(int user)
+    {
+        if (!_uniques.Add($"c7:{user}:push"))
+        {
+            Duplicates++; // becomes a no-op
+        }
+    }
+
+    // runs pages from start; crashes at user "crashAt"
+    public int Run(int start, int crashAt = -1)
+    {
+        var checkpoint = start;
+        for (var p = start; p < Total; p += Page)
+        {
+            for (var u = p; u < p + Page; u++)
+            {
+                if (u == crashAt)
+                {
+                    return checkpoint;
+                }
+                Publish(u);
+            }
+            checkpoint = p + Page; // after each page
+        }
+        return checkpoint;
+    }
+}
+```
+
+```output
+from checkpoint: duplicates=5 received=100 skipped=0
+from zero: duplicates=65 received=100 skipped=0
+```
+
+```notes
+27 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
+47 = "In the same transaction as the deliveries, or right after publishing."
 ```
 
 ## incidente-8h.log
