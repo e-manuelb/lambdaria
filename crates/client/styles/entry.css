@@ -287,46 +287,8 @@ main.front .chat-btn {
 }
 
 /* ---- The old look ----
-   Used by the workshop, the dock and the build screens until their own tasks
-   of M4.6; nothing above uses it. */
-.btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 48px;
-  margin: 0;
-  padding: 0 16px;
-  border-radius: 12px;
-  border: 2px solid transparent;
-  font: 700 15px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
-  cursor: pointer;
-}
-.btn svg {
-  width: 22px;
-  height: 22px;
-  flex: none;
-}
-.btn.primary {
-  /* The lines of a mark of the new set take the text's colour, by day and at
-     night. */
-  --ico-line: #1d1a24;
-  background: #ffd75e;
-  color: #1d1a24;
-  border-color: #b8962e;
-  box-shadow: 0 3px 0 #8a6d1c;
-}
-.btn.ghost {
-  background: transparent;
-  color: #f4efe4;
-  border-color: #5a5168;
-}
-.btn:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-  box-shadow: none;
-}
+   What is left of it; nothing above uses it. `.fl` is still on the list of
+   exercises beside the code (src/ui/ide/workshop.rs). */
 .fl {
   display: block;
   margin: 12px 0 6px;
