@@ -846,7 +846,7 @@ fun main() {
 
 ```notes
 7 = "Só aparece no pico, quando o heap cresce até o máximo."
-15 = "O GC só limpa o heap; ele não sabe que o resto conta para o mesmo limite."
+16 = "O GC só limpa o heap; ele não sabe que o resto conta para o mesmo limite."
 ```
 
 ## incidente-oom.log

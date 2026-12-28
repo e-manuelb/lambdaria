@@ -846,7 +846,7 @@ fun main() {
 
 ```notes
 7 = "It only shows up at the peak, when the heap grows to its maximum."
-15 = "The GC only cleans the heap; it doesn't know the rest counts against the same limit."
+16 = "The GC only cleans the heap; it doesn't know the rest counts against the same limit."
 ```
 
 ## incidente-oom.log
