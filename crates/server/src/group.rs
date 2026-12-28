@@ -1089,6 +1089,33 @@ mod tests {
         nothing_left(&groups, &mut room).await;
     }
 
+    /// A refusal that does not fit takes its member out at once: the others
+    /// are never told again that they are here.
+    #[tokio::test]
+    async fn a_member_too_slow_for_a_refusal_is_out() {
+        let groups = Arc::new(Groups::default());
+        let (arena, _room) = arena();
+        let (mut one, group) = opened(&groups, &arena).await;
+        let mut slow = GroupLink::new(Arc::clone(&groups));
+        slow.join(group, &arena, player(2)).await.unwrap();
+        assert_eq!(state(&mut one).await.1, [1, 2]);
+
+        // Their queue holds the state above, so the last refusal is one too
+        // many.
+        for _ in 0..MEMBER_QUEUE {
+            slow.remove(PlayerId(1)).unwrap();
+        }
+        assert_eq!(state(&mut one).await.1, [1]);
+
+        assert_eq!(state(&mut slow).await.1, [1, 2]);
+        for _ in 1..MEMBER_QUEUE {
+            assert_eq!(next(&mut slow).await, refused(GroupRefusal::NotLeader));
+        }
+        assert_eq!(next(&mut slow).await, refused(GroupRefusal::NoGroup));
+        assert!(!slow.in_group());
+        assert!(one.in_group());
+    }
+
     /// The last member leaves as somebody joins, on two threads: the join
     /// gets the group or is refused, and never a group that is not there.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

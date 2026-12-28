@@ -2632,13 +2632,8 @@ impl Session {
                 InviteRefusal::NotAvailable
             });
         }
-        let invites = self.rooms.invites();
-        let groups = self.rooms.groups();
-        // The sender may be entering a boss group at this very moment. Their
-        // account counts in it before their invites are withdrawn, so this
-        // last look closes the gap between the two.
         let claim =
-            || !groups.has_account(from) && invites.claim(id, me, tokio::time::Instant::now());
+            || invites::claim_duel(&self.rooms, id, [from, me], tokio::time::Instant::now());
         match duel::start_invited(&self.rooms, pool, &catalog, [from, me], claim).await {
             Ok(_) => Ok(()),
             // Run out, withdrawn, taken by another accept, or its sender is
