@@ -156,7 +156,7 @@ ordenada:    3 sequências
 from itertools import groupby
 
 def contar_sequencias(coluna):
-    # groupby only joins equal neighbours
+    # groupby junta apenas vizinhos iguais
     return sum(1 for _ in groupby(coluna))
 
 pais = ["BR", "PT", "DE", "BR", "PT", "DE", "BR", "BR", "PT"]
