@@ -345,6 +345,52 @@ a tela mostra 5 e lê 3906 KB
 30 = "A saída: coleção `avaliacoes` com `produtoId` indexado, e um resumo no produto."
 ```
 
+```ruby name=avaliacoes.rb
+KB = 1024
+MB = KB * KB
+POR_AVALIACAO = 200 # bytes (suposição)
+BASE = 500 # produto sem avaliações
+
+def relatar(count, doc, embutido, separado)
+  puts "#{count} avaliações:"
+  puts "  documento: #{doc / KB} KB"
+  puts "  embutido gravou #{embutido / MB} MB"
+  puts "  separado gravou #{separado / KB} KB"
+end
+
+doc = BASE
+embutido = separado = 0
+(1..20_000).each do |n|
+  doc += POR_AVALIACAO
+  embutido += doc # regrava tudo
+  separado += POR_AVALIACAO # 1 doc novo
+  relatar(n, doc, embutido, separado) if [1_000, 20_000].include?(n)
+end
+
+teto = 16 * MB # 16 MiB por documento
+puts "teto: #{(teto - BASE) / POR_AVALIACAO} avaliações"
+puts "a tela mostra 5 e lê #{doc / KB} KB"
+```
+
+```output
+1000 avaliações:
+  documento: 195 KB
+  embutido gravou 95 MB
+  separado gravou 195 KB
+20000 avaliações:
+  documento: 3906 KB
+  embutido gravou 38158 MB
+  separado gravou 3906 KB
+teto: 83883 avaliações
+a tela mostra 5 e lê 3906 KB
+```
+
+```notes
+17 = "Cada `$push` regrava o documento inteiro: o custo de uma avaliação nova cresce com o tamanho do produto."
+22 = "16 MiB é o limite do BSON (Binary JSON, JSON Binário), o formato do documento. A lentidão chega muito antes."
+24 = "A saída: coleção `avaliacoes` com `produtoId` indexado, mais um resumo no produto."
+```
+
 # Um documento, uma operação
 
 - Uma operação num documento só é atômica: $push e $inc na mesma updateOne vão juntos, sem transação.
@@ -365,9 +411,25 @@ a tela mostra 5 e lê 3906 KB
 ```
 
 ```notes
-4 = "Em cluster sharded, só desde a 4.2. Modelar para mudar um documento só sai mais barato."
+4 = "Em cluster sharded, só desde a 4.2. Mudar um documento só é mais barato."
 5 = "`@CompoundIndex` só declara: desde o Spring Data 3.0, `auto-index-creation` vem desligado."
-6 = "Compare chaves examinadas (totalKeysExamined) com devolvidos (nReturned): perto de 1 para 1 é bom."
+6 = "totalKeysExamined perto de nReturned é bom."
+```
+
+```ruby name=ideia.md
+# Um documento, uma operação
+- Uma operação num documento só é **atômica**, mesmo mexendo em vários campos.
+- Mudar um array em Ruby e dar `save` manda `$set` com o **array inteiro**: **sobrescreve** quem gravou no meio.
+- Entre documentos, **transação multi-documento**: existe desde a 4.0 em replica set, e custa mais.
+- Índice composto pela regra **ESR** (Equality, Sort, Range: Igualdade, Ordenação, Intervalo).
+- No `explain`, **COLLSCAN** lê a coleção toda; **IXSCAN** vai pelo índice.
+```
+
+```notes
+3 = "No Mongoid, `push` e `inc` soltos são dois updates; dentro de `atomically`, saem num só."
+4 = "Em cluster sharded, só desde a 4.2. Mudar um documento só é mais barato."
+5 = "No Mongoid, `index` só declara: quem cria é `rake db:mongoid:create_indexes`, no deploy."
+6 = "totalKeysExamined perto de nReturned é bom."
 ```
 
 ```panel
@@ -661,6 +723,56 @@ push+inc no banco: 5 itens, R$ 207,30
 ```notes
 22 = "Um só `UpdateOne` leva as duas mudanças: o item e o total não se separam."
 43 = "`FindOne` + `ReplaceOne`: o 2º grava cópia velha. Esperado: 5 itens."
+```
+
+```ruby name=item_perdido.rb
+Pedido = Data.define(:itens, :total) do
+  def com_item(item, preco)
+    Pedido.new(itens: [*itens, item], total: total + preco)
+  end
+end
+
+LOCK = Mutex.new
+
+def novo
+  Pedido.new(
+    itens: ["CAF-500 x2", "FIL-103", "CAN-01"], total: 11_730
+  )
+end
+
+def mostrar(rotulo, pedido)
+  total = pedido.total
+  puts "#{rotulo}: #{pedido.itens.size} itens, " \
+       "R$ #{total / 100},#{total % 100}"
+end
+
+preco = 4500 # centavos
+# dois cliques em "Adicionar caneca"
+db = {}
+db[981] = novo
+r1 = db[981] # find do 1º clique
+r2 = db[981] # find do 2º clique
+db[981] = r1.com_item("CAN-01", preco) # save
+db[981] = r2.com_item("CAN-01", preco) # save
+mostrar("save inteiro", db[981])
+
+db[981] = novo
+# updateOne com $push e $inc: o servidor
+# aplica a mudança na versão atual
+2.times do
+  LOCK.synchronize { db[981] = db[981].com_item("CAN-01", preco) }
+end
+mostrar("push+inc no banco", db[981])
+```
+
+```output
+save inteiro: 4 itens, R$ 162,30
+push+inc no banco: 5 itens, R$ 207,30
+```
+
+```notes
+28 = "É o `find` + `save` da armadilha: o 2º save grava a cópia lida antes do 1º. Esperado: 5 itens."
+35 = "Aqui o `Mutex` faz o papel do servidor. O MongoDB garante isso por documento: seu código não pega lock."
 ```
 
 ## incidente-indice.log
@@ -1002,6 +1114,66 @@ func main() {
 46 = "O MongoDB guarda o desfeito num arquivo .bson à parte. Ninguém avisa o cliente."
 ```
 
+```ruby name=write_concern_replica_set.rb
+No = Data.define(:nome, :oplog) do
+  def to_s = "#{nome}[#{oplog.join(", ")}]"
+end
+
+def no(nome) = No.new(nome: nome, oplog: ["980"])
+
+def gravar(primeiro, segundo, majority)
+  primeiro.oplog << "990" # grava no primário
+  segundo.oplog << "990" if majority
+end
+
+# 2. A cai antes de replicar mais
+# 3. eleição entre B e C
+def eleger(primeiro, segundo)
+  primeiro.oplog.size >= segundo.oplog.size ? primeiro : segundo
+end
+
+def desfazer(old, eleito)
+  desfeito = old.oplog - eleito.oplog
+  desfeito.empty? ? "nada" : "[#{desfeito.join(", ")}]"
+end
+
+def cenario(majority)
+  puts(majority ? "== w: majority" : "== w: 1")
+  a, b, c = %w[A B C].map { no(it) }
+  gravar(a, b, majority)
+  puts "1. OK ao cliente: [#{[a, b, c].join(", ")}]"
+  eleito = eleger(b, c)
+  puts "3. eleito: #{eleito}"
+  # 4. o pedido 991 entra no novo primário
+  eleito.oplog << "991"
+  # 5. A volta e compara com o primário
+  puts "5. rollback em A: #{desfazer(a, eleito)}"
+  puts "6. pedido 990 existe? #{eleito.oplog.include?("990")}"
+end
+
+cenario(false)
+cenario(true)
+```
+
+```output
+== w: 1
+1. OK ao cliente: [A[980, 990], B[980], C[980]]
+3. eleito: B[980]
+5. rollback em A: [990]
+6. pedido 990 existe? false
+== w: majority
+1. OK ao cliente: [A[980, 990], B[980, 990], C[980]]
+3. eleito: B[980, 990]
+5. rollback em A: nada
+6. pedido 990 existe? true
+```
+
+```notes
+9 = "Com majority, o OK espera B copiar: 2 de 3 nós têm o 990."
+14 = "Na vida real, quem tem o oplog mais novo vence porque os outros recusam o voto a quem está atrás."
+19 = "O MongoDB guarda o desfeito num arquivo .bson à parte. Ninguém avisa o cliente."
+```
+
 ```panel
 kind = "flow"
 title = "Com w: 1"
@@ -1278,6 +1450,55 @@ func main() {
 ```notes
 22 = "O DELETE não tira a linha: grava um marcador. Só a compaction o descarta."
 31 = "Os padrões do Cassandra: tombstone_warn_threshold 1.000 (só avisa) e tombstone_failure_threshold 100.000 (aborta)."
+```
+
+```ruby name=fila.rb
+MORTO = :tombstone
+
+# n jobs inseridos, processados e apagados;
+# 1 job novo espera na cabeça da fila
+def encher(jobs)
+  # o Hash mantém a ordem de inserção dos ids
+  particao = {}
+  jobs.times do |id|
+    particao[id] = "job" # INSERT
+    particao[id] = MORTO # DELETE
+  end
+  particao[jobs] = "job"
+  particao
+end
+
+def varrer(particao)
+  mortos = 0
+  particao.each_value do |valor|
+    break unless valor == MORTO
+
+    mortos += 1
+    break if mortos > 100_000
+  end
+  mortos
+end
+
+def ler(jobs)
+  mortos = varrer(encher(jobs))
+  return puts("#{jobs}: ERROR consulta abortada") if mortos > 100_000
+
+  nivel = mortos > 1_000 ? "WARN" : "ok"
+  puts "#{jobs}: #{nivel} 1 vivo, #{mortos} tombstones"
+end
+
+[500, 50_000, 150_000].each { ler(it) }
+```
+
+```output
+500: ok 1 vivo, 500 tombstones
+50000: WARN 1 vivo, 50000 tombstones
+150000: ERROR consulta abortada
+```
+
+```notes
+10 = "O DELETE não tira a linha: grava um marcador. Só a compaction o descarta."
+22 = "Os padrões do Cassandra: tombstone_warn_threshold 1.000 (só avisa) e tombstone_failure_threshold 100.000 (aborta)."
 ```
 
 ## incidente-zumbi.log
