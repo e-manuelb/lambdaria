@@ -299,9 +299,8 @@
 }
 
 /* ===== M3 Task 15, in the look of that time: the panel that the workshop
-   still uses (`.cat`), and what the battle shares with it. ===== */
-.cat,
-.battle {
+   still uses (`.cat`). ===== */
+.cat {
   position: fixed;
   z-index: 10;
   box-sizing: border-box;
@@ -312,22 +311,19 @@
   font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
-.cat *,
-.battle * {
+.cat * {
   box-sizing: border-box;
 }
 /* `:where` keeps this reset weaker than any class below. */
-:where(.cat, .battle) button {
+:where(.cat) button {
   font: inherit;
   color: inherit;
   -webkit-tap-highlight-color: transparent;
 }
-.cat button:focus,
-.battle button:focus {
+.cat button:focus {
   outline: none;
 }
-.cat button:focus-visible,
-.battle button:focus-visible {
+.cat button:focus-visible {
   outline: 3px solid #ffd75e;
   outline-offset: 2px;
 }

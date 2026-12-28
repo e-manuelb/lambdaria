@@ -46,6 +46,9 @@ const NIGHT: FloorColours = FloorColours {
 const WALL_ROWS: i32 = 56;
 /// The skirting board's rows, hidden.
 const SKIRT: i32 = 6;
+/// The rows a banner needs over the floor to show whole. A stage under about
+/// 360 px high has fewer, and hangs none: a cut one looks like a mistake.
+const BANNER_ROWS: i32 = 54;
 
 /// Device pixels per cell.
 pub fn cell(dpr: f64) -> i32 {
@@ -86,7 +89,11 @@ fn wall(px: &mut Pixels, hz: i32, phone: bool, night: bool) {
         .collect();
     let mut bottom = hz;
     while bottom > 0 {
-        let hung: &[i32] = if bottom == hz { &banners } else { &[] };
+        let hung: &[i32] = if bottom == hz && hz >= BANNER_ROWS {
+            &banners
+        } else {
+            &[]
+        };
         // The strip's row 0 is the wall's foot; the skirting board goes
         // under `bottom`, where the floor or the strip below covers it.
         let mut strip = Pixels::new(px.w, WALL_ROWS, (0, WALL_ROWS + SKIRT));

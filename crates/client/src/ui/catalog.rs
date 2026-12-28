@@ -31,11 +31,6 @@ use crate::ui::parts::{Button, ButtonKind, Chip, EmptyState, Mark, Panel, Tabs, 
 use crate::ui::player_card::DrawPortrait;
 use crate::ui::sanction::{guest_text, is_banned_guest};
 
-/// An open book: the Lessons button and the catalog's title.
-pub const BOOK_ICON: &str = concat!(
-    r#"<path d="M3.5 5.5c2.8-1.2 5.8-1 8.5.9 2.7-1.9 5.7-2.1 8.5-.9V19c-2.8-1.2-5.8-1-8.5.9"#,
-    r#"-2.7-1.9-5.7-2.1-8.5-.9z"/><path d="M12 6.4v13.4"/>"#
-);
 /// A padlock.
 pub const LOCK_ICON: &str = r#"<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>"#;
 

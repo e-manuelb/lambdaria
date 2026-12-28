@@ -50,7 +50,7 @@ impl Area {
 }
 
 /// The rows of a boss's head that can be as high as the close button.
-const CROWN_ROWS: usize = 16;
+const CROWN_ROWS: usize = 32;
 /// And those that can be as high as its own plate.
 const SHOULDER_ROWS: i32 = 28;
 
@@ -70,8 +70,11 @@ pub struct Body {
     /// The left edge of its upper rows ([`SHOULDER_ROWS`]), for the same
     /// reason.
     pub shoulder: i32,
-    /// The left edge of all its poses together: an arm thrown out.
+    /// The left edge, the right one and the first row of all its poses
+    /// together: an arm thrown out or up, a heap on the ground.
     pub reach: i32,
+    pub stretch: i32,
+    pub peak: i32,
 }
 
 /// Every pose a boss has on the stage. `Pose::ALL` exists only in debug
@@ -96,6 +99,8 @@ impl Body {
         crown: [27; CROWN_ROWS],
         shoulder: 1,
         reach: 1,
+        stretch: 27,
+        peak: 1,
     };
 
     /// A boss, measured on its resting frame, so it stands on the same spot
@@ -103,17 +108,14 @@ impl Body {
     pub fn of_boss(look: &BossLook) -> Body {
         let pic = boss::standing(look, Frame::still(Pose::Idle, 0));
         // Book ch. 13 (`flat_map`): every frame of every pose, as one list.
-        let reach = POSES
+        let every: Vec<(i32, i32)> = POSES
             .into_iter()
             .flat_map(|pose| (0..pose.frames()).map(move |n| Frame::still(pose, n)))
             .flat_map(|frame| solid(&boss::standing(look, frame)))
-            .fold(pic.w, |edge, (x, _)| edge.min(x));
+            .collect();
+        let (reach, stretch, peak) = edges(&every);
         let filled = solid(&pic);
-        let none = (pic.w, 0, pic.h);
-        // Book ch. 13 (`fold`): one pass keeps the three edges seen so far.
-        let (left, right, top) = filled.iter().fold(none, |(l, r, t), &(x, y)| {
-            (l.min(x), r.max(x + 1), t.min(y))
-        });
+        let (left, right, top) = edges(&filled);
         // Book ch. 3 (arrays): `from_fn` asks for each element by its index.
         let crown = std::array::from_fn(|rows| {
             filled
@@ -129,6 +131,8 @@ impl Body {
             crown,
             shoulder,
             reach,
+            stretch,
+            peak,
             width: pic.w,
             height: pic.h,
             feet: boss::STANDING_FEET,
@@ -148,6 +152,16 @@ impl Body {
     fn half(&self) -> i32 {
         self.width / 2
     }
+}
+
+/// The left edge, the right one and the first row of these pixels.
+fn edges(filled: &[(i32, i32)]) -> (i32, i32, i32) {
+    // Book ch. 13 (`fold`): one pass keeps the three edges seen so far.
+    filled
+        .iter()
+        .fold((boss::SIZE, 0, boss::SIZE), |(l, r, t), &(x, y)| {
+            (l.min(x), r.max(x + 1), t.min(y))
+        })
 }
 
 /// Every pixel of `pic` its figure fills, as `(x, y)`.
@@ -217,8 +231,8 @@ pub struct Places {
     pub balloon: Option<Area>,
     /// The "-1" of the far side. `None`: its plate's bar alone tells it.
     pub far_damage: Option<Area>,
-    /// The near side's lost health. For a group on a phone it is before the
-    /// far side's lower part, the only room there is. `None`: the near
+    /// The near side's lost health. On a phone it may be before the far
+    /// side's lower part, the only room there is. `None`: the near
     /// plate's bar alone tells it.
     pub near_damage: Option<Area>,
 }
@@ -241,6 +255,8 @@ pub struct Layout {
 pub const BALLOON_LEAST: f64 = 180.0;
 
 const TAG_H: f64 = 21.0;
+/// How far over a near player's picture its tag starts.
+const TAG_RISE: f64 = 25.0;
 /// The narrowest a tag may get: three or four letters.
 pub const LEAST_TAG: f64 = 36.0;
 /// The room of the "your turn" arrow over a tag (the group battle's).
@@ -257,6 +273,14 @@ const SHORT_PX: f64 = 300.0;
 /// plates to show instead of looking at the window's width.
 pub fn is_phone(view: View) -> bool {
     view.w < WIDE_PX || view.h < SHORT_PX
+}
+
+/// Whether the stage is so short that its plates must be too: a boss is
+/// almost as tall as the stage, and its face has to be seen over the near
+/// plate in every pose. The far plate then has room for two lines and the
+/// near one for two short ones.
+pub fn is_low(view: View) -> bool {
+    view.h < SHORT_PX
 }
 
 /// What is taken on the stage. The places that can be left out are asked for
@@ -332,8 +356,8 @@ pub fn layout(view: View, far: &Far, body: Body, near: &Near, target: usize) -> 
         ry: 10.0 * k,
     };
 
-    let (feet, near_platform) =
-        near_feet(view, count, target, near_zoom, far_figure.body, near_plate);
+    let plates = (far_plate, near_plate);
+    let (feet, near_platform) = near_feet(view, count, target, near_zoom, far_figure.body, plates);
     // Book ch. 13 (iterators): one figure per pair of feet, in their order.
     let near_figures: Vec<Figure> = feet
         .iter()
@@ -349,19 +373,21 @@ pub fn layout(view: View, far: &Far, body: Body, near: &Near, target: usize) -> 
         taken: vec![far_plate, near_plate, close],
     };
     room.taken.extend(near_figures.iter().map(|f| f.body));
-    // A group's lost health rises from its plate, which on a phone is before
-    // the far side: there it only keeps off the upper part.
+    // On a phone, lost health may be before the far side's lower part: a
+    // group's rises from its plate, which is there, and beside somebody alone
+    // there is no other room. It only keeps off the upper part.
     let whole = far_figure.body;
     let upper = Area {
         h: whole.h * 0.4,
         ..whole
     };
-    let rises = phone && count > 1;
+    let boss = matches!(far, Far::Boss { .. });
+    let rises = phone && (boss || count > 1);
     room.taken.push(if rises { upper } else { whole });
     let lost = near_damage(view, &near_figures, near_plate);
     let near_damage = room.take(lost, 0.0);
     room.taken.push(whole);
-    let far_damage = room.take(far_damage(view, far, &far_figure), 0.0);
+    let mut far_damage = room.take(far_damage(view, far, &far_figure), 0.0);
     let far_tag = match far {
         Far::Boss { .. } => None,
         Far::Player(_) => {
@@ -369,12 +395,27 @@ pub fn layout(view: View, far: &Far, body: Body, near: &Near, target: usize) -> 
             room.take(tag, LEAST_TAG)
         }
     };
-    let tags = tags(view, &near_figures, &far_figure)
+    let tags: Vec<Option<Area>> = tags(view, &near_figures, &far_figure)
         .into_iter()
         .map(|tag| room.take(tag, LEAST_TAG))
         .collect();
+    if boss && far_damage.is_none() {
+        // A boss that fills a short stage: to its left, under its plate.
+        let (w, h) = FAR_DAMAGE_PHONE;
+        let left = Area {
+            x: whole.x - GAP - w,
+            y: far_plate.bottom() + GAP,
+            w,
+            h,
+        };
+        far_damage = room.take(left, 0.0);
+    }
     let balloon = (!phone)
-        .then(|| balloon(view, &far_figure, far_tag, lost, count > 1))
+        .then(|| {
+            // Book ch. 13 (iterators): the lost health and the tags as one list.
+            let near = tags.iter().flatten().copied().chain([lost]);
+            balloon(view, &far_figure, far_tag, near, count > 1)
+        })
         .and_then(|area| room.take(area, BALLOON_LEAST));
     Layout {
         far: far_figure,
@@ -395,29 +436,29 @@ pub fn layout(view: View, far: &Far, body: Body, near: &Near, target: usize) -> 
     }
 }
 
-/// The far side's life, the near side's life and the close button.
+/// The far side's life, the near side's life and the close button. The far
+/// plate holds the same four lines for one player and for a group: 91 px on a
+/// computer and 82 px on a phone, where alone it has some air.
 fn plates(view: View, group: bool) -> (Area, Area, Area) {
     let (w, h) = (view.w, view.h);
     let area = |x: f64, y: f64, w: f64, h: f64| Area { x, y, w, h };
     if is_phone(view) {
-        let far_h = if group { 78.0 } else { 92.0 };
-        // Closer to the corner on the shortest stages, where the boss's
-        // head is as high as the button.
-        let edge = match h {
-            h if h < 230.0 => 2.0,
-            h if h < 250.0 => 4.0,
-            _ => 6.0,
+        // Closer to the corners on a low stage, and lower themselves.
+        let (edge, far_h, near_h, under) = match (is_low(view), group) {
+            (true, _) => (2.0, 66.0, 50.0, 4.0),
+            (false, true) => (6.0, 82.0, 58.0, 12.0),
+            (false, false) => (6.0, 92.0, 66.0, 12.0),
         };
-        let (near_w, near_h) = if group { (112.0, 58.0) } else { (146.0, 66.0) };
+        let near_w = if group { 112.0 } else { 146.0 };
         (
-            area(6.0, 6.0, far_plate_w(view), far_h),
-            area(w - 6.0 - near_w, h - 12.0 - near_h, near_w, near_h),
+            area(6.0, edge, far_plate_w(view), far_h),
+            area(w - 6.0 - near_w, h - under - near_h, near_w, near_h),
             area(w - 44.0 - edge, edge, 44.0, 44.0),
         )
     } else {
         let near_h = if group { 50.0 } else { 72.0 };
         (
-            area(10.0, 10.0, 320.0, 85.0),
+            area(10.0, 10.0, 320.0, 91.0),
             area(w - 280.0, h - 16.0 - near_h, 270.0, near_h),
             area(w - 52.0, 8.0, 44.0, 44.0),
         )
@@ -427,7 +468,7 @@ fn plates(view: View, group: bool) -> (Area, Area, Area) {
 /// How wide a phone's far plate is: a little less where the boss's head
 /// stands between it and the close button.
 fn far_plate_w(view: View) -> f64 {
-    let part = if view.h < 230.0 { 0.5 } else { 0.52 };
+    let part = if is_low(view) { 0.5 } else { 0.52 };
     (view.w * part).min(176.0)
 }
 
@@ -440,7 +481,16 @@ fn far_foot(view: View, far: &Far, body: Body, zoom: i32, group: bool) -> (f64, 
     let right = f64::from(body.right - body.half()) * k;
     let half = left.max(right);
     let tall = f64::from(body.feet - body.top) * k;
-    let y = if phone {
+    let (_, near_plate, close) = plates(view, group);
+    let boss = matches!(far, Far::Boss { .. });
+    // How far right and up any pose goes, so none is cut by an edge.
+    let stretch = f64::from(body.stretch - body.half()) * k;
+    let whole = f64::from(body.feet - body.peak) * k;
+    let y = if boss && is_low(view) {
+        // Its feet just touch the near plate, so its face is clear of it even
+        // when it lies on the ground.
+        near_plate.y.min(54.0 + tall).max(whole)
+    } else if phone {
         // The "-1" fits over its head, but it stays behind the near side,
         // even on the shortest stage.
         (view.h * 0.62)
@@ -448,14 +498,14 @@ fn far_foot(view: View, far: &Far, body: Body, zoom: i32, group: bool) -> (f64, 
             .min(view.h - if group { 13.0 } else { 15.0 })
             .max(tall)
     } else {
-        (view.h * 0.6).max(16.0 + tall)
+        (view.h * 0.6).max(16.0 + tall).max(whole)
     };
     let x = match far {
         Far::Boss { .. } if phone => {
             // Four people and a boss share a phone's width: the boss goes as
             // far right as the "-1" over it can, beside the close button.
             let wanted = if group {
-                (view.w - GAP - right).min(view.w - 50.0 - GAP - FAR_DAMAGE_PHONE.0 / 2.0)
+                (view.w - GAP - stretch).min(view.w - 50.0 - GAP - FAR_DAMAGE_PHONE.0 / 2.0)
             } else {
                 (view.w * 0.73).min(view.w - 8.0 - half)
             };
@@ -463,20 +513,18 @@ fn far_foot(view: View, far: &Far, body: Body, zoom: i32, group: bool) -> (f64, 
             let shoulder = f64::from(body.half() - body.shoulder) * k;
             let clear = 6.0 + far_plate_w(view) + GAP + shoulder;
             // Nor behind the close button, if its head is that high.
-            let (_, _, close) = plates(view, group);
             let rows = ((close.bottom() - (y - tall)) / k).ceil() as usize;
             let high = rows > 0;
             let crown = body.crown[rows.clamp(1, CROWN_ROWS) - 1];
-            let free = close.x - f64::from(crown - body.half()) * k;
+            let free = close.x - GAP - f64::from(crown - body.half()) * k;
             let wanted = if high { wanted.min(free) } else { wanted };
             // Held sideways, there is room to stand clear of the near plate.
-            let (_, near_plate, _) = plates(view, group);
             let wanted = if view.w >= WIDE_PX {
-                wanted.min(near_plate.x - GAP - right)
+                wanted.min(near_plate.x - GAP - stretch)
             } else {
                 wanted
             };
-            let last = view.w - GAP - right;
+            let last = view.w - GAP - stretch;
             wanted.max(clear).min(last)
         }
         Far::Player(_) if phone => (view.w * 0.73).min(view.w - 8.0 - half),
@@ -515,10 +563,12 @@ fn near_feet(
     target: usize,
     zoom: i32,
     far: Area,
-    plate: Area,
+    (far_plate, plate): (Area, Area),
 ) -> (Vec<(f64, f64)>, Oval) {
     let phone = is_phone(view);
     let (w, h) = (view.w, view.h);
+    // An art pixel's size, and a player's picture's width, in CSS pixels.
+    let art = f64::from(zoom) / view.dpr;
     let picture = f64::from(sprite::SPRITE_W * zoom) / view.dpr;
     let (platform_y, ry) = if phone {
         (h - 24.0, 22.0)
@@ -549,18 +599,31 @@ fn near_feet(
     // far side for a tag over its head, and off the plate: the group shifts
     // left first, and only then stands closer together. The limit of a narrow
     // phone: beside a boss, four people have no room for their whole width
-    // under about 400 px (nor have three on a stage under 240 px high). At
-    // 320 px they stand about half a body apart, one before the other, every other
-    // one a step back.
+    // under about 400 px (nor have three under 350 px). At 320 px they stand
+    // about half a body apart, one before the other, every other one a step
+    // back.
     let least_tag = if phone { LEAST_TAG / 2.0 } else { 40.0 };
     let from = f64::from(Body::PLAYER.width / 2) * picture / f64::from(sprite::SPRITE_W);
     let half = from / f64::from(Body::PLAYER.width / 2)
         * f64::from(Body::PLAYER.right - Body::PLAYER.width / 2);
-    let to = (far.x - GAP - least_tag).min(plate.x - GAP - half);
+    let off_plate = plate.x - GAP - half;
+    let to = (far.x - GAP - least_tag).min(off_plate);
+    // On a low stage the boss stands further left, so its whole figure shows.
+    // There the last may stand before its feet, without a tag, so that the
+    // others keep room for theirs between the heads.
+    let to = if is_low(view) {
+        let head = f64::from(Body::PLAYER.width / 2 - Body::PLAYER.left) * art;
+        let named = (head + GAP + LEAST_TAG / 2.0).ceil();
+        to.max((from + named * gaps).min(off_plate))
+    } else {
+        to
+    };
     let space = space.min((to - from) / gaps).max(0.0);
     let first = (centre - space * gaps / 2.0)
         .min(to - space * gaps)
         .max(from);
+    // How far back the tag over a head is still under the far plate.
+    let deepest = h - f64::from(sprite::FOOT_ROW) * art - TAG_RISE - far_plate.bottom() - GAP;
     let feet = (0..count)
         .map(|i| {
             // Every other one stands a step back, counted from the one in
@@ -570,7 +633,7 @@ fn near_feet(
                 (true, true) => 38.0,
                 (true, false) => 12.0,
                 // Less on a short stage, to keep under the far plate.
-                (false, true) => (h * 0.12).min(44.0),
+                (false, true) => (h * 0.12).min(44.0).min(deepest).max(16.0),
                 (false, false) => 16.0,
             };
             ((first + space * i as f64).floor(), h - up)
@@ -583,7 +646,7 @@ fn near_feet(
 /// The top of the tag over a near player: over the picture's first row, so
 /// over any hair, less the tag's gap.
 fn tag_top(view: View, near: &Figure) -> f64 {
-    f64::from(near.top) / view.dpr - 25.0
+    f64::from(near.top) / view.dpr - TAG_RISE
 }
 
 /// The other player's name, over the head and as wide as the plate and the
@@ -694,8 +757,15 @@ fn near_damage(view: View, near: &[Figure], plate: Area) -> Area {
     }
 }
 
-/// The far side's line, to its left. Computers only.
-fn balloon(view: View, far: &Figure, far_tag: Option<Area>, damage: Area, group: bool) -> Area {
+/// The far side's line, to its left, and to the right of all in `near` that
+/// is as high as it. Computers only.
+fn balloon(
+    view: View,
+    far: &Figure,
+    far_tag: Option<Area>,
+    near: impl Iterator<Item = Area>,
+    group: bool,
+) -> Area {
     const WIDEST: f64 = 280.0;
     // A name and two lines.
     const H: f64 = 80.0;
@@ -711,8 +781,10 @@ fn balloon(view: View, far: &Figure, far_tag: Option<Area>, damage: Area, group:
         (10.0, head.min(view.h - H - 200.0).max(108.0))
     };
     let mut x = (right - WIDEST).max(least_x);
-    if damage.y < y + H && y < damage.bottom() {
-        x = x.max(damage.right() + 8.0);
+    for thing in near {
+        if thing.y < y + H && y < thing.bottom() {
+            x = x.max(thing.right() + 8.0);
+        }
     }
     Area {
         x,
