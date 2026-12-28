@@ -557,10 +557,24 @@ Changing a Fluent key or its text can break these. Each is updated in the PR of 
 
 **Files:** `crates/client/styles/*`, `src/ui/*`, both `main.ftl`.
 
-- [ ] Remove the rules, icons and Fluent keys that nothing uses.
-- [ ] A test fails when a colour appears in a style file other than `tokens.css`, when `border-radius` appears, or when a Fluent key is used by no code. Exceptions are listed in the test with their reason.
+- [x] Remove the rules, icons and Fluent keys that nothing uses. No key was left over.
+- [x] A test fails when a colour appears in a style file other than `tokens.css`, when `border-radius` appears, or when a Fluent key is used by no code. Exceptions are listed in the test with their reason.
 - [ ] The Designer reads every PT and EN text once, in order: same words for the same thing, no jargon, no gender for other players.
-- [ ] Record the `.wasm`, style and font sizes against the start of M4.6.
+- [x] Record the `.wasm`, style and font sizes against the start of M4.6.
+
+Sizes, in bytes. The start is `e545c8e8`, the commit before M4.6; its `.wasm` is the number CI printed for `88997846` (run 51011126661), the nearest commit of `main` with the same client. "Now" is a release build of this task's branch on a Mac: CI prints its own number, and the two can differ a little.
+
+| What | Start of M4.6 | Now | Ceiling (ADR 037) |
+|---|---|---|---|
+| Game `.wasm`, gzip -9 | 878,362 | 1,030,296 | 1,048,576 |
+| Moderation panel `.wasm`, on demand, gzip -9 | none yet | 271,777 | 307,200 |
+| Project panel `.wasm`, on demand, gzip -9 | in the game | 268,783 | 307,200 |
+| Python worker, on demand, raw | 6,658 | 6,658 | none |
+| Styles, raw | 188,419, inside `index.html` | 185,103, in 23 files | none |
+| Styles, gzip of all together | 30,522 | 41,064 | none |
+| Fonts (WOFF2) | none | 54,520, in 3 files | 60 KB |
+
+This task alone took the styles from 190,243 to 185,103 bytes (gzip 42,437 to 41,064).
 
 **Done when:** the test passes with a short exception list, and the Designer approved the texts.
 
