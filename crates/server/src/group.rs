@@ -285,20 +285,34 @@ async fn run(mut lobby: Lobby, mut commands: mpsc::UnboundedReceiver<Command>) {
     lobby.settle();
     while !lobby.members.is_empty() {
         let deadline = lobby.fighting.as_ref().and_then(Fighting::deadline);
-        // Book ch. 17 (racing futures): the first branch that is ready runs,
-        // and the other is dropped. Both can be: an answer waiting as the
-        // time ends. `biased` tries them in order, so the answer counts.
-        tokio::select! {
-            biased;
-            command = commands.recv() => match command {
-                Some(command) => lobby.handle(command),
-                // Never comes: the registry holds a sender as long as the
-                // lobby lives.
-                None => break,
-            },
-            () = until(deadline) => lobby.time_up(),
+        match next_command(&mut commands, deadline).await {
+            Ok(Some(command)) => lobby.handle(command),
+            // Never comes: the registry holds a sender as long as the lobby
+            // lives.
+            Ok(None) => break,
+            Err(TimeUp) => lobby.time_up(),
         }
         lobby.settle();
+    }
+}
+
+/// The deadline came before a command did.
+#[derive(Debug)]
+struct TimeUp;
+
+/// The next command, or `None` once every sender is gone; [`TimeUp`] if
+/// `deadline` comes first.
+async fn next_command(
+    commands: &mut mpsc::UnboundedReceiver<Command>,
+    deadline: Option<Instant>,
+) -> Result<Option<Command>, TimeUp> {
+    // Book ch. 17 (racing futures): the first branch that is ready runs, and
+    // the other is dropped. Both can be: an answer waiting as the time ends.
+    // `biased` tries them in order, so the answer counts.
+    tokio::select! {
+        biased;
+        command = commands.recv() => Ok(command),
+        () = until(deadline) => Err(TimeUp),
     }
 }
 
@@ -757,6 +771,7 @@ impl GroupLink {
 mod tests {
     use std::time::Duration;
 
+    use futures_util::FutureExt;
     use lambdaria_shared::content::Lang;
     use tokio::time::timeout;
 
@@ -856,6 +871,27 @@ mod tests {
         .expect("the registry empties");
         // `HideSign` is sent before the entry goes, so it is here already.
         assert!(signs_left(room).is_empty());
+    }
+
+    /// With a command waiting and the time over, the command comes first.
+    #[tokio::test(start_paused = true)]
+    async fn a_command_that_waits_goes_before_the_clock() {
+        let (inbox, mut commands) = mpsc::unbounded_channel();
+        let past = Instant::now();
+        // Tokio's timer goes past that moment too, not only the clock: a new
+        // `sleep_until(past)` is then ready the first time it is polled.
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        // `now_or_never` polls once. So the clock's branch is ready at once,
+        // and below both are.
+        let empty = next_command(&mut commands, Some(past)).now_or_never();
+        assert!(matches!(empty, Some(Err(TimeUp))), "{empty:?}");
+        // A `select!` that is not `biased` picks the inbox first by chance,
+        // half of the times. Forty times in a row it practically cannot.
+        for _ in 0..40 {
+            inbox.send(Command::Leave { id: PlayerId(1) }).unwrap();
+            let next = next_command(&mut commands, Some(past)).await;
+            assert!(matches!(next, Ok(Some(Command::Leave { .. }))), "{next:?}");
+        }
     }
 
     pub(super) fn signs_left(

@@ -799,17 +799,11 @@ async fn two_helps_at_once_take_two_wrong_options() {
 }
 
 /// The answer is in the inbox as the time ends: it counts, and the turn does
-/// not end twice.
+/// not end twice. Which of the two the group's task takes when both are ready
+/// is tested in `src/group.rs`: here the inbox wakes the task before Tokio's
+/// timer fires.
 #[tokio::test(start_paused = true)]
 async fn an_answer_that_waits_as_the_time_ends_counts() {
-    // A `select!` that is not `biased` reads the inbox first by chance, half
-    // of the times. Forty times in a row it cannot.
-    for _ in 0..40 {
-        answer_as_the_time_ends().await;
-    }
-}
-
-async fn answer_as_the_time_ends() {
     let mut party = Party::new(2, setup()).await;
     let asked = party.start().await;
     let act = Act::Answer {
@@ -817,7 +811,7 @@ async fn answer_as_the_time_ends() {
         pick: right_pick(&asked.view),
     };
     // On this test's one thread the group cannot read it before the clock
-    // moves, so it wakes up to both.
+    // moves.
     party.link(asked.target).act(act).unwrap();
     tokio::time::advance(TURN).await;
     let told = Instant::now();
