@@ -67,6 +67,11 @@ track = "kotlin"
 name = "conta_sanidade.kt"
 command = "kotlinc conta_sanidade.kt -include-runtime -d conta_sanidade.jar && java -jar conta_sanidade.jar"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "conta_sanidade.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app conta_sanidade.cpp && ./app"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -107,6 +112,10 @@ name = "conexoes.ts"
 track = "kotlin"
 name = "conexoes.kt"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "conexoes.cpp"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -138,6 +147,11 @@ command = "node pool-preso.ts"
 track = "kotlin"
 name = "pool_preso.kt"
 command = "kotlinc pool_preso.kt -include-runtime -d pool_preso.jar && java -jar pool_preso.jar"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "pool_preso.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app pool_preso.cpp && ./app"
 
 [[chapters]]
 index = 5

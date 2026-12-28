@@ -45,6 +45,11 @@ track = "kotlin"
 name = "checa_star.kt"
 command = "kotlinc checa_star.kt -include-runtime -d checa_star.jar && java -jar checa_star.jar"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "checa_star.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app checa_star.cpp && ./app"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -91,6 +96,11 @@ track = "kotlin"
 name = "banco_historias.kt"
 command = "kotlinc banco_historias.kt -include-runtime -d banco_historias.jar && java -jar banco_historias.jar"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "banco_historias.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app banco_historias.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-debrief.log"
 role = "incident"
@@ -130,6 +140,11 @@ command = "go run medida.go"
 track = "kotlin"
 name = "medida.kt"
 command = "kotlinc medida.kt -include-runtime -d medida.jar && java -jar medida.jar"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "medida.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app medida.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente-sonda.log"

@@ -285,6 +285,35 @@ fun main() {
 7 = "Diga: \"otherwise, mapa at nums of i equals i\"."
 ```
 
+```cpp name=soma_dois_falada.cpp
+#include <print>
+#include <unordered_map>
+#include <vector>
+
+std::vector<int> dois_somam(const std::vector<int>& nums, int alvo) {
+    std::unordered_map<int, int> mapa;
+    for (int i = 0; i < std::ssize(nums); ++i) {
+        if (mapa.contains(alvo - nums[i])) {
+            return {mapa.at(alvo - nums[i]), i};
+        }
+        mapa[nums[i]] = i;
+    }
+    return {};
+}
+
+int main() { std::println("{}", dois_somam({2, 7, 11, 15}, 9)); }
+```
+
+```output
+[0, 1]
+```
+
+```notes
+7 = "Leia: \"for i from zero to nums dot size\"."
+8 = "Leia: \"if map dot contains, open paren, target minus nums of i, close paren\"."
+11 = "Leia: \"otherwise, map of nums of i equals i\"."
+```
+
 ```panel
 kind = "table"
 title = "Símbolo → leitura"
