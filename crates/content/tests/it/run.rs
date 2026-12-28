@@ -1967,6 +1967,36 @@ fn csharp_matches(master: &str, files: &[&str], name: &str) {
     assert_eq!(run_csharp(&examples, name), named(&expected));
 }
 
+/// The folder where the SDK would keep file-based apps without the runner's
+/// redirection. The test only reads it.
+fn user_runfile_dir() -> PathBuf {
+    let home = PathBuf::from(std::env::var_os("HOME").expect("HOME is set"));
+    let data = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support")
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .unwrap_or_else(|| home.join(".local/share"))
+    };
+    data.join("dotnet/runfile")
+}
+
+/// The entries of the user's `runfile` folder that came from a source file
+/// under a folder named `marker` (other programs may write there too).
+fn left_in_runfile(marker: &str) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(user_runfile_dir()) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| {
+            std::fs::read_to_string(path.join("build-start.cache"))
+                .is_ok_and(|source| source.contains(marker))
+        })
+        .collect()
+}
+
 const CS_HELLO: &str = "csharp/csharp-fundamentals/01";
 const CS_CHECKS: &str = "csharp/csharp-tooling/01";
 const CS_DATABASE: &str = "csharp/csharp-tooling/02";
@@ -1980,6 +2010,25 @@ fn csharp_example_runs_and_matches() {
     examples[0].expected.insert(0, '!');
     let verdicts = run_csharp(&examples, "csharp-wrong-output");
     assert!(verdicts[0].1.fails(), "{:?}", verdicts[0].1);
+}
+
+#[test]
+#[ignore = "needs the pinned .NET SDK and nuget.org; the content workflow runs it"]
+fn csharp_run_leaves_nothing_behind() {
+    let mut examples = csharp_examples(CS_HELLO, &["Ola.cs"]);
+    // The same program passes, then fails to build.
+    let mut broken = examples[0].clone();
+    broken.code = "int seats = \"twelve\";\n".to_string();
+    examples.push(broken);
+    let name = "csharp-leaves-nothing";
+    let verdicts = run_csharp(&examples, name);
+    assert_eq!(verdicts[0].1, Verdict::Match);
+    assert!(verdicts[1].1.fails(), "{:?}", verdicts[1].1);
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(name)
+        .join("work");
+    assert!(!work.exists(), "{} is still there", work.display());
+    assert_eq!(left_in_runfile(name), Vec::<PathBuf>::new());
 }
 
 #[test]
