@@ -52,6 +52,11 @@ track = "kotlin"
 name = "temperatura.kt"
 command = "kotlinc temperatura.kt -include-runtime -d temperatura.jar && java -jar temperatura.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Temperatura.cs"
+command = "dotnet run Temperatura.cs"
+
 [[chapters.files]]
 name = "incidente-transacao.log"
 role = "incident"
@@ -96,6 +101,11 @@ command = "node rag.ts"
 track = "kotlin"
 name = "rag.kt"
 command = "kotlinc rag.kt -include-runtime -d rag.jar && java -jar rag.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Rag.cs"
+command = "dotnet run Rag.cs"
 
 [[chapters.files]]
 name = "incidente-politica.log"
@@ -142,6 +152,11 @@ track = "kotlin"
 name = "recall_k.kt"
 command = "kotlinc recall_k.kt -include-runtime -d recall_k.jar && java -jar recall_k.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "RecallK.cs"
+command = "dotnet run RecallK.cs"
+
 [[chapters.files]]
 name = "incidente-embedding.log"
 role = "incident"
@@ -187,6 +202,11 @@ track = "kotlin"
 name = "loop_de_ferramentas.kt"
 command = "kotlinc loop_de_ferramentas.kt -include-runtime -d loop_de_ferramentas.jar && java -jar loop_de_ferramentas.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "LoopDeFerramentas.cs"
+command = "dotnet run LoopDeFerramentas.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -228,6 +248,11 @@ track = "kotlin"
 name = "triagem.kt"
 command = "kotlinc triagem.kt -include-runtime -d triagem.jar && java -jar triagem.jar"
 deps = ["serialization-json"]
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Triagem.cs"
+command = "dotnet run Triagem.cs"
 
 [[chapters]]
 index = 5

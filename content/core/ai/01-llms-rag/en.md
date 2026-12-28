@@ -293,6 +293,41 @@ T=2 confirmed 30.2%, banana 1.36%
 12 = "Dividing by a small T widens the gap between the scores. With a large T, even banana gets a chance."
 ```
 
+```csharp name=Temperature.cs
+using System.Globalization;
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+// 0 confirmed ... 6 banana
+double[] scores = [3.2, 2.9, 1.8, 1.1, 0.9, 0.4, -3];
+
+foreach (var t in (int[])[0, 1, 2])
+{
+    var p = Probabilities(t);
+    Console.WriteLine(string.Create(culture,
+        $"T={t} confirmed {100 * p[0]:F1}%, " +
+        $"banana {100 * p[6]:F2}%"));
+}
+
+double[] Probabilities(double t)
+{
+    if (t == 0) // T = 0: keep the highest
+        return [.. scores.Select(s => s == scores.Max() ? 1.0 : 0)];
+    double[] weights = [.. scores.Select(s => Math.Exp(s / t))];
+    var sum = weights.Sum();
+    return [.. weights.Select(weight => weight / sum)];
+}
+```
+
+```output
+T=0 confirmed 100.0%, banana 0.00%
+T=1 confirmed 44.0%, banana 0.09%
+T=2 confirmed 30.2%, banana 1.36%
+```
+
+```notes
+19 = "Dividing by a small T widens the gap between the scores. With a large T, even banana gets a chance."
+```
+
 ```panel
 kind = "bars"
 title = "Probability of each token at T = 1"
@@ -712,6 +747,65 @@ question: do you sell fridges?
 33 = "help-03 talks about a reversal on the card and wins without a single word in common with the question."
 ```
 
+```csharp name=Rag.cs
+using System.Globalization;
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+// dimensions: [card, return, delivery]
+(string Id, double[] Vector)[] chunks =
+[
+    ("help-03", [2, 1, 0]),
+    ("help-05", [0, 0, 3]),
+    ("help-08", [0, 1, 0]),
+];
+
+Search("invoice refund", [1, 1, 0]);
+Search("do you sell fridges?", [0, 0, 0]);
+
+void Search(string question, double[] vector)
+{
+    Console.WriteLine($"question: {question}");
+    var found = 0;
+    foreach (var (id, other) in chunks)
+    {
+        var score = Cosine(vector, other);
+        var fits = score >= 0.3; // threshold
+        if (fits) found++;
+        var target = fits ? "goes to the prompt" : "stays out";
+        Console.WriteLine(string.Create(culture,
+            $"  {id} {score:F3} {target}"));
+    }
+    if (found == 0)
+        Console.WriteLine("  no context: say you don't know");
+}
+
+static double Cosine(double[] a, double[] b)
+{
+    var dot = a.Zip(b, (x, y) => x * y).Sum();
+    var na = a.Sum(x => x * x);
+    var nb = b.Sum(x => x * x);
+    if (na == 0 || nb == 0) return 0;
+    return dot / Math.Sqrt(na * nb);
+}
+```
+
+```output
+question: invoice refund
+  help-03 0.949 goes to the prompt
+  help-05 0.000 stays out
+  help-08 0.707 goes to the prompt
+question: do you sell fridges?
+  help-03 0.000 stays out
+  help-05 0.000 stays out
+  help-08 0.000 stays out
+  no context: say you don't know
+```
+
+```notes
+22 = "The 0.3 belongs to the toy: there is no universal threshold. You calibrate it per model, with questions whose answer you know."
+7 = "help-03 talks about a reversal on the card and wins without a single word in common with the question."
+```
+
 ## incidente-politica.log
 
 {{quiz:c2-incident-1}}
@@ -1051,6 +1145,55 @@ recall@3 = 0.80
 ```notes
 22 = "The embedding captures the meaning, not the sequence E-1042: that's the case for hybrid search."
 31 = "recall@k is the fraction of questions where the right chunk shows up in the top-k."
+```
+
+```csharp name=RecallK.cs
+using System.Globalization;
+
+var culture = CultureInfo.GetCultureInfo("en-US");
+// question, right chunk, search ranking
+Case[] cases =
+[
+    new("money back", "help-03",
+        ["help-04", "help-03", "help-08"]),
+    new("boleto deadline", "help-02",
+        ["help-02", "help-01", "help-05"]),
+    new("change size", "help-08",
+        ["help-08", "help-06", "help-03"]),
+    new("cancel order", "help-06",
+        ["help-06", "help-08", "help-05"]),
+    new("error E-1042 on boleto", "help-09",
+        ["help-02", "help-01", "help-05"]),
+];
+
+Measure(1);
+Measure(3);
+
+void Measure(int k)
+{
+    var misses = cases
+        .Where(c => !c.Ranking.Take(k).Contains(c.Right))
+        .ToList();
+    if (k == 3)
+        foreach (var item in misses)
+            Console.WriteLine($"failed: {item.Question}");
+    var recall = 1 - (double)misses.Count / cases.Length;
+    Console.WriteLine(string.Create(culture,
+        $"recall@{k} = {recall:F2}"));
+}
+
+record Case(string Question, string Right, string[] Ranking);
+```
+
+```output
+recall@1 = 0.60
+failed: error E-1042 on boleto
+recall@3 = 0.80
+```
+
+```notes
+15 = "The embedding catches meaning, not the sequence E-1042: that is the case for hybrid search."
+30 = "recall@k is the share of questions where the right chunk shows up in the top-k."
 ```
 
 ## incidente-embedding.log
@@ -1481,6 +1624,68 @@ Your order: in transit
 I couldn't find that order.
 ```
 
+```csharp name=ToolLoop.cs
+var orders = new Dictionary<string, Order>
+{
+    ["4512"] = new(77, "in transit"),
+    ["9001"] = new(12, "delivered"),
+};
+
+Serve("4512", loggedIn: 77);
+Serve("9001", loggedIn: 77);
+
+// fake model: asks for the tool, then talks
+static Msg Model(List<Msg> chat, string id) => chat switch
+{
+    [] => new Ask(id),
+    [.., Reply("error: not found")] =>
+        new Say("I couldn't find that order."),
+    [.., Reply(var status)] => new Say($"Your order: {status}"),
+    _ => throw new InvalidOperationException(),
+};
+
+string Lookup(string id, long loggedIn) =>
+    orders.TryGetValue(id, out var o) && o.Customer == loggedIn
+        ? o.Status
+        : "error: not found";
+
+void Serve(string id, long loggedIn)
+{
+    List<Msg> chat = [];
+    for (var turn = 1; turn <= 5; turn++)
+    {
+        var output = Model(chat, id);
+        chat.Add(output);
+        switch (output)
+        {
+            case Say(var text):
+                Console.WriteLine(text);
+                return;
+            case Ask(var order):
+                chat.Add(new Reply(Lookup(order, loggedIn)));
+                break;
+        }
+    }
+}
+
+record Order(long Customer, string Status);
+record Ask(string Id);
+record Reply(string Json);
+record Say(string Text);
+union Msg(Ask, Reply, Say);
+```
+
+```output
+Your order: in transit
+I couldn't find that order.
+```
+
+```notes
+14 = "It answers \"not found\", not \"forbidden\": it doesn't leak that the order exists."
+21 = "`loggedIn` comes from the authenticated session. Only the id comes from the model, and it is untrusted input."
+28 = "With no cap, a model that keeps asking for a tool becomes an expensive loop."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1729,6 +1934,59 @@ fun main() {
 converted: Ticket(category=PAYMENT, urgency=9, summary=boleto paid and not cleared)
 rejected: outside 1..5
 not converted: MissingFieldException
+```
+
+```csharp name=Triage.cs
+using System.Text.Json;
+using System.Text.Json.Schema;
+
+var options = new JsonSerializerOptions(JsonSerializerOptions.Web)
+{
+    RespectRequiredConstructorParameters = true,
+    RespectNullableAnnotations = true,
+};
+// to have the provider enforce the schema, send it in the call
+var schema = options.GetJsonSchemaAsNode(typeof(Ticket));
+Console.WriteLine($"required: {schema["required"]?.ToJsonString()}");
+
+// what the model returned: the shape is checked here
+var ticket = Convert("""
+    {"category": "PAYMENT", "urgency": 9,
+     "summary": "boleto paid and not cleared"}
+    """);
+Console.WriteLine($"converted: {ticket}");
+// valid JSON can still be wrong: validate it
+if (ticket.Urgency is < 1 or > 5)
+    Console.WriteLine("rejected: outside 1..5");
+
+// a response with a field missing never becomes a Ticket
+try
+{
+    Convert("""{"category": "PAYMENT", "urgency": 3}""");
+}
+catch (JsonException)
+{
+    Console.WriteLine("not converted: a field is missing");
+}
+
+Ticket Convert(string reply) =>
+    JsonSerializer.Deserialize<Ticket>(reply, options)
+    ?? throw new JsonException("null reply");
+
+// urgency goes from 1 to 5, checked by hand
+record Ticket(string Category, int Urgency, string Summary);
+```
+
+```output
+required: ["category","urgency","summary"]
+converted: Ticket { Category = PAYMENT, Urgency = 9, Summary = boleto paid and not cleared }
+rejected: outside 1..5
+not converted: a field is missing
+```
+
+```notes
+10 = "On your machine, add `#:property PublishAot=false`: a single-file app assumes AOT, and this JSON fails. The game already adds it."
+20 = "Valid JSON can still be wrong: urgency 9 converted without an error. What stops it is your validation."
 ```
 
 # Going deeper: what the interviewer digs into

@@ -18,6 +18,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::questions::{Round, Topic, draw};
+use super::record::Results;
 use super::{Command, Entry, Play};
 use crate::study::Rng;
 
@@ -115,7 +116,8 @@ pub(super) struct Task {
     entry: Entry,
     inbox: mpsc::Receiver<Command>,
     players: [Player; 2],
-    rated: bool,
+    /// Where the result goes; `None` for a duel that does not count.
+    rated: Option<Results>,
     times: Times,
     phase: Phase,
     /// The end of the step, the round or the pause going on.
@@ -145,7 +147,7 @@ impl Task {
         entry: Entry,
         inbox: mpsc::Receiver<Command>,
         players: [Player; 2],
-        rated: bool,
+        rated: Option<Results>,
         times: Times,
         setup: Setup,
         rng: Rng,
@@ -418,7 +420,7 @@ impl Task {
         let other = &self.players[index(side.other())];
         let opponent = other.card.clone();
         let opponent_here = !other.away;
-        let (duel, you, rated) = (self.entry.duel, side.into(), self.rated);
+        let (duel, you, rated) = (self.entry.duel, side.into(), self.rated.is_some());
         // The first a connection hears of a duel it was there for is that
         // it started; anyone else gets the duel as it is.
         let at_start = fresh && !told;
@@ -578,6 +580,12 @@ impl Task {
     }
 
     fn finish(mut self, ending: Ending) {
+        // Sent before anything else, so that a shutdown that sees the duel
+        // gone finds its result already queued. A cancelled duel has none.
+        if let (Some(results), Some(outcome)) = (&self.rated, ending.outcome()) {
+            let accounts = self.players.each_ref().map(|player| player.account);
+            results.save(accounts, outcome);
+        }
         // Forgotten first: a player who reads `DuelOver` may start another.
         self.entry.close(ending == Ending::Cancelled);
         for side in SIDES {
@@ -644,7 +652,7 @@ mod tests {
         };
         let draft = Draft::new(6).unwrap();
         let setup = Setup::Draft(draft, Vec::new(), [Lang::Pt, Lang::En]);
-        let task = Task::new(entry, inbox, players, false, times, setup, Rng::new(1));
+        let task = Task::new(entry, inbox, players, None, times, setup, Rng::new(1));
         let task = tokio::spawn(task.run());
 
         let (slow, mut slow_rx) = mpsc::channel(4);

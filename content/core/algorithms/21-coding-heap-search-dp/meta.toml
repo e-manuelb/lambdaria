@@ -51,6 +51,11 @@ track = "kotlin"
 name = "toplentos.kt"
 command = "kotlinc toplentos.kt -include-runtime -d toplentos.jar && java -jar toplentos.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "top_lentos.rb"
+command = "ruby top_lentos.rb"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -90,6 +95,11 @@ command = "go run mediana.go"
 track = "kotlin"
 name = "medianfinder.kt"
 command = "kotlinc medianfinder.kt -include-runtime -d medianfinder.jar && java -jar medianfinder.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "median_finder.rb"
+command = "ruby median_finder.rb"
 
 [[chapters.files]]
 name = "incidente-percentil.log"
@@ -136,6 +146,11 @@ track = "kotlin"
 name = "bananas.kt"
 command = "kotlinc bananas.kt -include-runtime -d bananas.jar && java -jar bananas.jar"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "bananas.rb"
+command = "ruby bananas.rb"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -180,6 +195,11 @@ command = "go run troco.go"
 track = "kotlin"
 name = "troco.kt"
 command = "kotlinc troco.kt -include-runtime -d troco.jar && java -jar troco.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "troco.rb"
+command = "ruby troco.rb"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -232,3 +252,8 @@ command = "go run circulo.go"
 track = "kotlin"
 name = "circulo.kt"
 command = "kotlinc circulo.kt -include-runtime -d circulo.jar && java -jar circulo.jar"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "circulo.rb"
+command = "ruby circulo.rb"

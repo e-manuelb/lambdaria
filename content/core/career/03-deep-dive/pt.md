@@ -258,6 +258,43 @@ in flight at p99: 69.4
 17 = "O fator de pico vem do dashboard, não de um chute."
 ```
 
+```kotlin name=conta_sanidade.kt
+import java.util.Locale
+
+const val DIA = 86_400 // segundos
+
+fun main() {
+    // "aguentava 10 mil requisições por segundo"
+    val clientes = 2_000_000L
+    val porDia = 10_000L * DIA
+    println("chamadas/dia: $porDia")
+    println("por cliente/dia: ${porDia / clientes}")
+
+    // números que dá para defender: do dashboard
+    val eventosPorDia = 3_000_000L
+    val media = eventosPorDia / DIA.toDouble()
+    val pico = media * 5 // fator de pico
+    // Little: em andamento = taxa x tempo (80 ms)
+    val emAndamento = pico * 0.080
+    println("média %.1f rps, pico %.1f, em andamento %.1f"
+        .format(Locale.ROOT, media, pico, emAndamento))
+    val noP99 = pico * 0.400 // p99: 400 ms
+    println("em andamento no p99: %.1f".format(Locale.ROOT, noP99))
+}
+```
+
+```output
+chamadas/dia: 864000000
+por cliente/dia: 432
+média 34.7 rps, pico 173.6, em andamento 13.9
+em andamento no p99: 69.4
+```
+
+```notes
+10 = "É a conta que o entrevistador faz de cabeça enquanto você fala."
+15 = "O fator de pico vem do dashboard, não de um chute."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -348,6 +385,22 @@ package main
 ```notes
 7 = "Em Go, não faça chamada HTTP entre o `Begin` e o `Commit`."
 8 = "O bulkhead limita quantas goroutines podem estar na chamada ao parceiro ao mesmo tempo."
+```
+
+```kotlin name=conexoes.kt
+// Little diz quantas. Depois: segurando o quê?
+
+// Uma requisição que segura uma conexão numa chamada HTTP
+// externa dimensiona o pool pela latência do parceiro.
+// A 10x, em voo x10. Réplicas de leitura não ajudam.
+// Correção 1: pegue a conexão só em volta do banco.
+// Correção 2: timeout e bulkhead na chamada ao parceiro.
+// Correção 3, só depois: um pooler ou réplicas.
+```
+
+```notes
+6 = "No Exposed, não faça chamada HTTP dentro de um bloco `transaction { }`."
+7 = "Um `Semaphore` é um bulkhead simples: limita quantas chamadas esperam o parceiro ao mesmo tempo."
 ```
 
 ```panel
@@ -514,6 +567,41 @@ pool total: 30
 ```notes
 8 = "Em Go o pool fica dentro do `sql.DB`; o `SetMaxOpenConns` define o teto."
 12 = "W é quanto tempo o recurso fica preso, não quanto a requisição demora."
+```
+
+```kotlin name=pool_preso.kt
+import java.util.Locale
+
+const val BANCO = 0.008    // s de query
+const val PARCEIRO = 0.072 // s esperando
+const val POOL = 30
+
+// Little: em uso = taxa x tempo PRESO
+fun emUso(rps: Double, w: Double) = rps * w
+
+fun mostrar(x: Int, oque: String, valor: Double) =
+    println("%dx, %s: ~%.1f".format(Locale.ROOT, x, oque, valor))
+
+fun main() {
+    for (x in listOf(1, 10)) {
+        val rps = 170.0 * x
+        mostrar(x, "parceiro", emUso(rps, BANCO + PARCEIRO))
+        mostrar(x, "só banco", emUso(rps, BANCO))
+    }
+    println("total do pool: $POOL")
+}
+```
+
+```output
+1x, parceiro: ~13.6
+1x, só banco: ~1.4
+10x, parceiro: ~136.0
+10x, só banco: ~13.6
+total do pool: 30
+```
+
+```notes
+8 = "W é quanto tempo o recurso fica preso, não quanto o request demora. No `Dispatchers.IO` rodam chamadas bloqueantes, como JDBC."
 ```
 
 # Mais fundo: dados vivos e provar que foi você

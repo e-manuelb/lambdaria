@@ -727,6 +727,9 @@ mod-panel-draft-lost = O texto que você não enviou no chat vai se perder.
 mod-room-other = outro lugar
 # An island whose name is not known yet.
 mod-room-island = Ilha
+# The chat of a lesson, and one whose title is not known.
+mod-room-lesson = Lição: { $name }
+mod-room-lesson-unknown = Uma lição
 
 # A player's own appeal, on the ban screen and in "See why".
 sanction-appeal = Recorrer
@@ -824,7 +827,7 @@ rename-later = Depois
 # since the account accepted them. The summary says only what the terms cover.
 terms-changed-title = Os termos mudaram
 terms-changed-lead = Leia o que mudou para continuar com sua conta. Nada do que você fez se perde.
-terms-summary-contact = Como falar com o responsável pelo jogo.
+terms-summary-name = Um nome ofensivo pode ser trocado.
 terms-accept = Li e aceito
 terms-guest = Enquanto isso, você joga como convidado.
 # A new privacy policy is told, not accepted.

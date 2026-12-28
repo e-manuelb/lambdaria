@@ -401,6 +401,63 @@ P3 2/2 Cartão R$ 50 -> invalidas
 51 = "Tipo que ninguém previu cai em inválidas, com alerta. O vale-presente não some nem trava o resto do pedido."
 ```
 
+```csharp name=separar.cs
+List<Mensagem> invalidas = [];
+var rotas = new Dictionary<string, Action<Mensagem>>
+{
+    ["fisico"] = Canal("cd"),
+    ["digital"] = Canal("licencas"),
+    ["servico"] = Canal("agenda"),
+};
+
+var p1 = Separar("P1", [
+    new("fisico", "Notebook"),
+    new("digital", "Antivírus"),
+    new("servico", "Instalação")]);
+var p3 = Separar("P3", [
+    new("digital", "E-book"),
+    new("vale-presente", "Cartão R$ 50")]);
+foreach (var m in p1.Concat(p3))
+{
+    Roteador(m);
+}
+foreach (var m in invalidas)
+{
+    Mostrar(m, "invalidas");
+}
+
+// splitter: uma mensagem por item
+static IEnumerable<Mensagem> Separar(string id, List<Item> itens) =>
+    itens.Select((item, i) =>
+        new Mensagem(id, i + 1, itens.Count, item));
+
+// roteador por conteúdo: lê o tipo do item
+void Roteador(Mensagem m) =>
+    rotas.GetValueOrDefault(m.Corpo.Tipo, invalidas.Add)(m);
+
+Action<Mensagem> Canal(string nome) => m => Mostrar(m, nome);
+
+void Mostrar(Mensagem m, string c) => Console.WriteLine(
+    $"{m.CorrelationId} {m.SequenceNumber}/{m.SequenceSize} {m.Corpo.Nome} -> {c}");
+
+record Item(string Tipo, string Nome);
+record Mensagem(string CorrelationId, int SequenceNumber,
+    int SequenceSize, Item Corpo);
+```
+
+```output
+P1 1/3 Notebook -> cd
+P1 2/3 Antivírus -> licencas
+P1 3/3 Instalação -> agenda
+P3 1/2 E-book -> licencas
+P3 2/2 Cartão R$ 50 -> invalidas
+```
+
+```notes
+28 = "O agregador só consegue juntar porque o splitter diz de onde veio e quantas partes esperar."
+32 = "Tipo que ninguém previu cai em invalidas, com alerta. O vale-presente não some nem trava o resto do pedido."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -809,6 +866,80 @@ conjunto: P2 PARCIAL por timeout (1 de 2) -> [cd:Cadeira]
 54 = "Aqui é à mão: vencido o prazo, solta o parcial."
 ```
 
+```csharp name=agregador.cs
+var grupos = new Dictionary<string, Grupo>();
+var porConjunto = false;
+
+// P2 = Cadeira + Mesa. A Mesa segue no cd;
+// o broker entrega a Cadeira duas vezes.
+var cadeira = new Resposta("P2", "P2-1", 2, "cd:Cadeira");
+foreach (var mode in new[] { false, true })
+{
+    porConjunto = mode;
+    Receber(cadeira);
+    Receber(cadeira);
+    ExpirarGrupos();
+}
+
+void Receber(Resposta r)
+{
+    if (!grupos.TryGetValue(r.Pedido, out var g))
+    {
+        grupos[r.Pedido] = g = new Grupo { Total = r.Total };
+    }
+    if (porConjunto && !g.Itens.Add(r.ItemId))
+    {
+        Log($"duplicada {r.ItemId} ignorada");
+        return;
+    }
+    g.Corpos.Add(r.Corpo);
+    var n = porConjunto ? g.Itens.Count : g.Corpos.Count;
+    if (n == g.Total)
+    {
+        Log($"{r.Pedido} COMPLETO -> {Lista(g)}");
+        grupos.Remove(r.Pedido);
+    }
+}
+
+// venceu o timeout do grupo: solta o parcial
+void ExpirarGrupos()
+{
+    foreach (var (p, g) in grupos)
+    {
+        Log($"{p} PARCIAL por timeout "
+            + $"({g.Corpos.Count} de {g.Total}) -> {Lista(g)}");
+    }
+    grupos.Clear();
+}
+
+static string Lista(Grupo g) => $"[{string.Join(", ", g.Corpos)}]";
+
+void Log(string s) =>
+    Console.WriteLine((porConjunto ? "conjunto: " : "contador: ") + s);
+
+record Resposta(string Pedido, string ItemId, int Total, string Corpo);
+
+class Grupo
+{
+    public HashSet<string> Itens { get; } = [];
+    public List<string> Corpos { get; } = [];
+    public required int Total { get; init; }
+}
+```
+
+```output
+contador: P2 COMPLETO -> [cd:Cadeira, cd:Cadeira]
+conjunto: duplicada P2-1 ignorada
+conjunto: P2 PARCIAL por timeout (1 de 2) -> [cd:Cadeira]
+```
+
+```notes
+1 = "O mapa só vê este processo."
+21 = "`Add` é false para id repetido."
+27 = "Contar aceita duas cadeiras."
+36 = "Aqui o prazo é chamado à mão; num serviço real, um temporizador o chama."
+```
+
 ## incidente-replicas.log
 
 {{quiz:c2-incident-1}}
@@ -1147,6 +1278,66 @@ auditoria: 3 mensagens
 12 = "Dinheiro nunca em ponto flutuante: centavos inteiros guardam 89,90 exato."
 28 = "A linha do ERP só traz o id do cliente; o enriquecedor busca a cidade no cadastro."
 41 = "Cópia de cada mensagem para auditoria: o fluxo principal não muda."
+```
+
+```csharp name=fronteira.cs
+using System.Globalization;
+
+var cadastro = new Dictionary<string, string>
+{
+    ["C-42"] = "Recife",
+    ["C-7"] = "Natal",
+};
+List<string> auditoria = [];
+var brasil = CultureInfo.GetCultureInfo("pt-BR");
+
+// adaptador: o arquivo que o ERP deixou
+var arquivo = """
+    NF-881;C-42;150,00
+    NF-882;C-7;89,90
+    NF-883;C-99;42,00
+    """;
+// splitter: uma mensagem por linha
+foreach (var linha in arquivo.Split('\n'))
+{
+    auditoria.Add(linha); // wire tap
+    var n = Enriquecer(Traduzir(linha));
+    Console.WriteLine(n is null
+        ? $"inválida: {linha}"
+        : string.Create(CultureInfo.InvariantCulture,
+            $"{n.Numero} {n.Valor} {n.Cidade}"));
+}
+Console.WriteLine($"auditoria: {auditoria.Count} mensagens");
+
+// tradutor: formato do ERP -> canônico
+NotaEmitida Traduzir(string l)
+{
+    var c = l.Split(';');
+    return new(c[0], c[1], decimal.Parse(c[2], brasil), null);
+}
+
+// enriquecedor: completa com outra fonte
+NotaEmitida? Enriquecer(NotaEmitida n) =>
+    cadastro.TryGetValue(n.ClienteId, out var cidade)
+        ? n with { Cidade = cidade }
+        : null;
+
+// o evento canônico, que os serviços conhecem
+record NotaEmitida(string Numero,
+    string ClienteId, decimal Valor, string? Cidade);
+```
+
+```output
+NF-881 150.00 Recife
+NF-882 89.90 Natal
+inválida: NF-883;C-99;42,00
+auditoria: 3 mensagens
+```
+
+```notes
+20 = "Uma cópia de cada mensagem para auditoria: o fluxo principal não muda."
+33 = "Dinheiro nunca em double: `decimal` guarda 89,90 exato."
+38 = "A linha do ERP só traz o id do cliente; o enriquecedor busca a cidade no cadastro."
 ```
 
 ```panel
@@ -1517,6 +1708,71 @@ func main() {
 35 = "`ok` falso = ninguém mais espera esta correlação."
 44 = "O erro para o cliente não cancela nada no crédito."
 69 = "A resposta tardia ainda vale: grave-a no estado do pedido. Com chave de idempotência, quem repete recebe a decisão já tomada."
+```
+
+```csharp name=pedido_resposta.cs
+using System.Collections.Concurrent;
+
+var pendentes = new ConcurrentDictionary<string, TaskCompletionSource<string>>();
+var agora = 0; // relógio lógico, em s
+
+var c1 = Pedir("C-1");
+var c2 = Pedir("C-2");
+agora = 2; Responder("C-1", "APROVADO"); await c1;
+agora = 5; Expirar("C-2"); await c2; // prazo de 5 s
+agora = 7; Responder("C-2", "APROVADO");
+Log("mas o crédito de C-2 foi aprovado");
+
+// o pedido sai com replyTo e correlationId
+async Task Pedir(string corr)
+{
+    var resposta = new TaskCompletionSource<string>();
+    pendentes[corr] = resposta;
+    try
+    {
+        Log($"{corr} {await resposta.Task}: cliente ok");
+    }
+    catch (TimeoutException)
+    {
+        Log($"{corr}: cliente recebe erro");
+    }
+}
+
+// chega na fila de resposta, com a correlação
+void Responder(string corr, string r)
+{
+    if (pendentes.TryRemove(corr, out var resposta))
+    {
+        resposta.SetResult(r);
+    }
+    else
+    {
+        Log($"{corr} {r} chegou tarde: descartada");
+    }
+}
+
+void Expirar(string corr)
+{
+    if (pendentes.TryRemove(corr, out var resposta))
+    {
+        resposta.SetException(new TimeoutException());
+    }
+}
+
+void Log(string s) => Console.WriteLine($"[{agora} s] {s}");
+```
+
+```output
+[2 s] C-1 APROVADO: cliente ok
+[5 s] C-2: cliente recebe erro
+[7 s] C-2 APROVADO chegou tarde: descartada
+[7 s] mas o crédito de C-2 foi aprovado
+```
+
+```notes
+31 = "`TryRemove` false = ninguém mais espera essa correlação."
+37 = "A resposta tardia ainda vale: grave no estado do pedido. Com chave de idempotência, quem tentar de novo recebe a decisão já tomada."
+45 = "O erro para o cliente não cancela nada no sistema de crédito."
 ```
 
 ```panel

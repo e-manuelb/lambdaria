@@ -45,6 +45,11 @@ track = "go"
 name = "migracoes.go"
 command = "go run migracoes.go"
 
+[[chapters.files.variants]]
+track = "php"
+name = "migracoes.php"
+command = "php migracoes.php"
+
 [[chapters.files]]
 name = "incidente-typo.log"
 role = "incident"
@@ -84,6 +89,11 @@ command = "node fila-de-locks.ts"
 track = "go"
 name = "fila_de_locks.go"
 command = "go run fila_de_locks.go"
+
+[[chapters.files.variants]]
+track = "php"
+name = "fila_de_locks.php"
+command = "php fila_de_locks.php"
 
 [[chapters.files]]
 name = "incidente-pg-locks.log"
@@ -150,6 +160,11 @@ command = "node expand-contract.ts"
 track = "go"
 name = "expand_contract.go"
 command = "go run expand_contract.go"
+
+[[chapters.files.variants]]
+track = "php"
+name = "expandir_contrair.php"
+command = "php expandir_contrair.php"
 
 [[chapters]]
 index = 5

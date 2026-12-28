@@ -45,6 +45,11 @@ track = "kotlin"
 name = "rollout.kt"
 command = "kotlinc rollout.kt -include-runtime -d rollout.jar && java -jar rollout.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Rollout.cs"
+command = "dotnet run Rollout.cs"
+
 [[chapters.files]]
 name = "incidente-liveness.log"
 role = "incident"
@@ -82,6 +87,11 @@ name = "servidor.ts"
 command = "node servidor.ts"
 deps = ["fastify"]
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Servidor.cs"
+command = "dotnet run Servidor.cs"
+
 [[chapters]]
 index = 3
 
@@ -115,6 +125,11 @@ command = "node cota-de-cpu.ts"
 track = "kotlin"
 name = "cota.kt"
 command = "kotlinc cota.kt -include-runtime -d cota.jar && java -jar cota.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "CotaDeCpu.cs"
+command = "dotnet run CotaDeCpu.cs"
 
 [[chapters.files]]
 name = "incidente-crashloop.log"
@@ -161,6 +176,11 @@ command = "node hpa-calculo.ts"
 track = "kotlin"
 name = "hpa.kt"
 command = "kotlinc hpa.kt -include-runtime -d hpa.jar && java -jar hpa.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "HpaCalculo.cs"
+command = "dotnet run HpaCalculo.cs"
 
 [[chapters]]
 index = 5

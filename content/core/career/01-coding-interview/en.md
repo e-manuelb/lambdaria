@@ -68,6 +68,15 @@ package main
 5 = "Meta's official 2022 guide mentions two problems in 35 minutes of coding: about half the time for each."
 ```
 
+```kotlin name=ideia.md
+# Ask before you prescribe
+A good doctor asks first.
+Clarify, small example, brute force with Big-O, pattern, "Can I go ahead and code this?", code aloud, trace, time and space.
+Unsorted means a HashMap (mutableMapOf), O(n) time and space; sorted means two pointers, O(1) space.
+Stuck at minute 12? Code the brute force well and say where to optimize.
+Silence leaves nothing to write.
+```
+
 ```panel
 kind = "table"
 title = "Where the minutes go"
@@ -260,6 +269,47 @@ n = 100000 map: 100000 lookups
 ```notes
 7 = "Say this number out loud: it is your baseline."
 15 = "Look up before storing, or 5 pairs with itself."
+```
+
+```kotlin name=two_sum.kt
+// brute force: every pair, O(n^2)
+fun pairs(n: Long) = n * (n - 1) / 2
+
+// one pass, O(n): look up the complement
+// BEFORE storing the current value
+fun twoSum(nums: IntArray, target: Int): IntArray {
+    val seen = mutableMapOf<Int, Int>()
+    for ((i, x) in nums.withIndex()) {
+        val j = seen[target - x]
+        if (j != null) return intArrayOf(j, i)
+        seen[x] = i
+    }
+    return intArrayOf() // no pair
+}
+
+fun main() {
+    val nums = intArrayOf(5, 9, 3, 7)
+    println("example: " + twoSum(nums, 10).contentToString())
+    // edge case: 5 must not pair with itself
+    println("edge case: "
+        + twoSum(intArrayOf(5, 1), 10).contentToString())
+    val n = 100_000
+    println("n=$n brute force: ${pairs(n.toLong())} pairs")
+    println("n=$n hash map: $n lookups")
+}
+```
+
+```output
+example: [2, 3]
+edge case: []
+n=100000 brute force: 4999950000 pairs
+n=100000 hash map: 100000 lookups
+```
+
+```notes
+2 = "Say this number out loud: it is your baseline."
+9 = "A map lookup gives `Int?`: only `null` means not seen, so index 0 is a valid answer."
+11 = "Look up before storing, or 5 pairs with itself."
 ```
 
 ```panel
@@ -500,6 +550,42 @@ func main() {
 40 = "The heap never holds more than k: O(m log k)."
 ```
 
+```kotlin name=top_sellers.kt
+import java.util.PriorityQueue
+
+fun topSellers(sales: List<String>, k: Int): List<String> {
+    val counts = sales.groupingBy { it }.eachCount()
+    // min-heap: ties broken by name, stable output
+    val worst = compareBy<Map.Entry<String, Int>> { it.value }
+        .thenByDescending { it.key }
+    val heap = PriorityQueue(worst)
+    for (entry in counts.entries) {
+        heap.add(entry)
+        if (heap.size > k) heap.poll()
+    }
+    val top = ArrayDeque<String>()
+    while (heap.isNotEmpty()) top.addFirst(heap.poll().key)
+    return top
+}
+
+fun main() {
+    val sales = listOf("pao", "cafe", "pao", "leite",
+        "cafe", "pao", "cafe", "suco")
+    println(topSellers(sales, 2))
+}
+```
+
+```output
+[cafe, pao]
+```
+
+```notes
+4 = "Counts in one line, with no key check."
+6 = "A ready-made comparator, not a - b: subtraction overflows near the Int limits and flips the order."
+8 = "`java.util.PriorityQueue` is a min-heap by default; ties are broken by name, so the output is stable."
+11 = "The heap never holds more than k: O(m log k)."
+```
+
 ```panel
 kind = "table"
 title = "Signal in the prompt, pattern"
@@ -666,6 +752,39 @@ start advanced 2 positions in total (<= n = 7)
 15 = "The invariant: [start, end] never has a repeat."
 ```
 
+```kotlin name=window.kt
+fun main() {
+    val ids = intArrayOf(7, 3, 7, 2, 5, 3, 8)
+    val last = mutableMapOf<Int, Int>()
+    var start = 0
+    var best = 0
+    var moved = 0
+    for ((end, id) in ids.withIndex()) {
+        val seen = last[id]
+        if (seen != null && seen >= start) {
+            moved += seen + 1 - start
+            start = seen + 1
+        }
+        last[id] = end
+        best = maxOf(best, end - start + 1)
+    }
+    println("longest: $best")
+    println("start advanced $moved positions in total"
+        + " (<= n = ${ids.size})")
+}
+```
+
+```output
+longest: 5
+start advanced 2 positions in total (<= n = 7)
+```
+
+```notes
+8 = "`last[id]` is `null` for a new id; after the `!= null` test, Kotlin smart-casts `seen` to `Int`."
+9 = "The invariant: [start, end] never has a repeat. The second check keeps start from moving back."
+11 = "The start only moves forward: at most n in the whole run, so O(n), not O(n²)."
+```
+
 ```panel
 kind = "list"
 title = "Say it out loud"
@@ -780,6 +899,25 @@ var seen map[int]int // nil: reads work, a write panics
 var stack []int
 
 // container/list allocates one node per item.
+
+// Formats change: ask the recruiter. In AI-assisted
+// rounds (unofficial Meta reports):
+// read code through its tests, decompose before prompting,
+// review what the AI writes out loud, prove it with a test.
+```
+
+```kotlin name=kotlin_details.kt
+// Kotlin details they notice
+
+// mutableMapOf() is a LinkedHashMap on the JVM: O(1)
+// expected, not worst case, and it iterates in the order
+// the keys were inserted.
+val seen = mutableMapOf<Int, Int>()
+
+// ArrayDeque (kotlin.collections) over java.util.Stack
+// (legacy, synchronized) and LinkedList (one node per
+// item): a circular array with good locality.
+val queue = ArrayDeque<Int>()
 
 // Formats change: ask the recruiter. In AI-assisted
 // rounds (unofficial Meta reports):

@@ -96,6 +96,20 @@ As chaves valem por cliente e expiram em cerca de 24 h; um job apaga as vencidas
 6 = "Dois clientes podem gerar a mesma chave por acaso. A validade limita o tamanho da tabela."
 ```
 
+```kotlin name=ideia.md
+# Uma intenção, uma cobrança
+Como o protocolo do cartório: mesmo número, mesmo recibo.
+O cliente da **API** (Application Programming Interface, Interface de Programação de Aplicações) manda um **UUID** (Universally Unique Identifier, Identificador Único Universal) por intenção do usuário, no cabeçalho `Idempotency-Key` da requisição **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto). É um rascunho da **IETF** (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet), ainda não é padrão.
+Junto da chave guardo o estado, o status e a resposta, e o **SHA**-256 (Secure Hash Algorithm, Algoritmo de Hash Seguro) do corpo em **JSON** (JavaScript Object Notation, Notação de Objeto JavaScript) com campos em ordem.
+Mesma chave, quatro respostas possíveis: veja a tabela.
+As chaves valem por cliente e expiram em cerca de 24 h; um job apaga as vencidas.
+```
+
+```notes
+4 = "Campos em ordem e sem espaços. `String.hashCode()` do Kotlin (32 bits) colide."
+6 = "Dois clientes podem gerar a mesma chave por acaso. A validade limita o tamanho da tabela."
+```
+
 ```panel
 kind = "table"
 title = "Same key, which answer?"
@@ -386,6 +400,67 @@ cobranças no banco: 1
 36 = "O `!` cala o compilador."
 ```
 
+```kotlin name=cobrancas.kt
+import java.security.MessageDigest
+
+data class Chave(val hash: String, val resp: String? = null)
+
+val chaves = HashMap<String, Chave>()
+var linhas = 0
+
+// SHA-256 do corpo com os campos em ordem
+fun hashCorpo(corpo: Map<String, Any>): String {
+    val md = MessageDigest.getInstance("SHA-256")
+    val canonico = corpo.toSortedMap().toString()
+    return md.digest(canonico.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+}
+
+// fase 1: commit curto, chave EM ANDAMENTO
+fun fase1(corpo: Map<String, Any>): String {
+    val hash = hashCorpo(corpo)
+    val antiga = chaves.putIfAbsent("k1", Chave(hash))
+        ?: return "dono"
+    if (antiga.hash != hash) return "422"
+    return antiga.resp?.let { "replay $it" } ?: "409"
+}
+
+// fase 2: cobranca + outbox + chave CONCLUIDA, um commit
+fun fase2(): String {
+    val resp = "201 id=${++linhas}"
+    chaves["k1"] = chaves.getValue("k1").copy(resp = resp)
+    return resp
+}
+
+fun main() {
+    val corpo = mapOf("devedor" to "d-42", "centavos" to 159)
+    val trocado = mapOf("centavos" to 159, "devedor" to "d-42")
+    val outro = mapOf("devedor" to "d-42", "centavos" to 999)
+    println("primeira:  ${fase1(corpo)}")
+    println("clique 2:  ${fase1(corpo)}")
+    println("commit:    ${fase2()}")
+    println("reenvio:   ${fase1(trocado)}")
+    println("outro:     ${fase1(outro)}")
+    println("cobrancas no banco: $linhas")
+}
+```
+
+```output
+primeira:  dono
+clique 2:  409
+commit:    201 id=1
+reenvio:   replay 201 id=1
+outro:     422
+cobrancas no banco: 1
+```
+
+```notes
+19 = "Aqui o mapa faz o papel da chave única do banco. No capítulo 2 isso vira INSERT ... ON CONFLICT."
+16 = "O porquê das duas fases é o capítulo 3."
+33 = "Centavos inteiros: `Double` não guarda 0,10 exato."
+34 = "Mesmo hash: replay."
+```
+
 # Quem desempata é o banco
 
 - Checar e depois inserir tem janela de corrida; a chave única e o INSERT ... ON CONFLICT DO NOTHING fecham a janela.
@@ -454,6 +529,19 @@ Um lock ou mapa na aplicação protege um processo; só o banco enxerga todas as
 
 ```notes
 3 = "No `pg`, `result.rowCount` traz 1 ou 0."
+```
+
+```kotlin name=ideia.md
+# Quem desempata é o banco
+Entre o SELECT e o INSERT em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada) há uma janela: duas requisições passam juntas. Teste sequencial passa; o duplo clique falha.
+A chave primária é (client_id, key). O `INSERT ... ON CONFLICT DO NOTHING` informa as linhas afetadas.
+1 linha: a chave é minha e eu processo. 0 linhas: leio a linha existente e respondo 409, 422 ou replay.
+Gravar a chave só depois de processar também duplica: as duas processam, e a segunda só falha no fim.
+Um lock ou mapa na aplicação protege um processo; só o banco enxerga todas as réplicas.
+```
+
+```notes
+3 = "No JDBC, `executeUpdate()` devolve as linhas afetadas: 1 ou 0."
 ```
 
 ```panel
@@ -787,6 +875,57 @@ cobranças: 2
 20 = "Falhou: libere a chave."
 ```
 
+```kotlin name=duas_fases.kt
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.*
+
+class Linha(val concluida: Boolean)
+
+val chaves = ConcurrentHashMap<String, Linha>()
+var cobrancas = 0
+
+suspend fun criar(chave: String, falhar: Boolean): Int {
+    val minha = Linha(concluida = false)
+    val antiga = chaves.putIfAbsent(chave, minha)
+    if (antiga != null) return if (antiga.concluida) 201 else 409
+    return try {
+        delay(50) // chamada ao PSP, sem transacao
+        if (falhar) throw IOException("PSP fora")
+        cobrancas++
+        chaves[chave] = Linha(concluida = true)
+        201
+    } catch (e: IOException) {
+        503
+    } finally {
+        chaves.remove(chave, minha)
+    }
+}
+
+fun main() = runBlocking {
+    val codigos = List(20) { async { criar("k1", false) } }
+        .awaitAll()
+    println(codigos.groupingBy { it }.eachCount().toSortedMap())
+    println("cobrancas: $cobrancas")
+    println("fase 2 falha: ${criar("k2", true)}")
+    println("reenvio, mesma chave: ${criar("k2", false)}")
+    println("cobrancas: $cobrancas")
+}
+```
+
+```output
+{201=1, 409=19}
+cobrancas: 1
+fase 2 falha: 503
+reenvio, mesma chave: 201
+cobrancas: 2
+```
+
+```notes
+12 = "Fase 1: já commitada."
+23 = "Remove só a minha linha."
+```
+
 # Prove no PostgreSQL de verdade
 
 - Testo no PostgreSQL com Testcontainers porque ON CONFLICT e locks são comportamento do banco; o H2 pode passar enquanto a produção falha.
@@ -863,6 +1002,20 @@ O que quebrou, com os números, vai no docs/diario.md: é a história de entrevi
 ```notes
 3 = "Vem de `@testcontainers/postgresql`; o `getConnectionUri()` vai para o `new pg.Pool`."
 5 = "Quem chega depois da 1ª terminar recebe replay, não 409."
+```
+
+```kotlin name=ideia.md
+# Prove no banco de verdade
+Testo com PostgreSQL no Testcontainers, não H2: ON CONFLICT, chave única sob concorrência e as migrations são comportamento do PostgreSQL.
+O Exposed conecta na URL do container.
+O teste: 20 threads concorrentes, uma chave, soltas por um latch; depois contar as linhas no banco.
+Afirmo o invariante (uma linha, um id de cobrança), não quantos 409: isso depende do tempo.
+Depois faço o teste falhar na versão ingênua. Um teste que nunca vi falhar não prova nada.
+O que quebrou, com os números, vai no docs/diario.md: é a história de entrevista.
+```
+
+```notes
+3 = "`PostgreSQLContainer` é Java, chamado do Kotlin."
 ```
 
 ```panel
@@ -1098,6 +1251,58 @@ atômico: linhas=1
 13 = "Nenhum `await` até a gravação terminar: um passo só, do ponto de vista das outras requisições."
 ```
 
+```kotlin name=ver_falhar.kt
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+fun corrida(op: (AtomicInteger) -> Unit): Int {
+    val linhas = AtomicInteger()
+    val largada = CountDownLatch(1)
+    val todas = List(20) {
+        thread {
+            largada.await() // todas saem juntas
+            op(linhas)
+        }
+    }
+    largada.countDown()
+    todas.forEach { it.join() }
+    return linhas.get()
+}
+
+fun main() {
+    val m1 = ConcurrentHashMap<String, Boolean>()
+    val n = corrida { linhas ->
+        if (!m1.containsKey("k")) { // verifica...
+            Thread.sleep(20) // a janela da corrida
+            m1["k"] = true // ...e depois insere
+            linhas.incrementAndGet()
+        }
+    }
+    println(
+        if (n > 1) "ingenuo: achou duplicata"
+        else "ingenuo: sem duplicata")
+
+    val m2 = ConcurrentHashMap<String, Boolean>()
+    val r = corrida { linhas ->
+        if (m2.putIfAbsent("k", true) == null)
+            linhas.incrementAndGet()
+    }
+    println("atomico: linhas=$r")
+}
+```
+
+```output
+ingenuo: achou duplicata
+atomico: linhas=1
+```
+
+```notes
+11 = "Todas saem juntas."
+23 = "Consulta e insert do capítulo 2."
+```
+
 ## incidente-ci.log
 
 {{quiz:c4-incident-1}}
@@ -1230,5 +1435,38 @@ rows = [
   ["o editor e o `tsc`", "confere"],
   ["o Node rodando um .ts", "apaga"],
   ["um JSON Schema na rota", "confere os dados, na execução"],
+]
+```
+
+# Mais fundo: troca de biblioteca e o que o entrevistador cava {track=kotlin}
+
+- Trocar de biblioteca também é upgrade: a nova tem os próprios padrões, então compare corpos reais antes e depois.
+- O Ktor não roda migrations por você: chame o Flyway você mesmo, antes de o servidor subir.
+- Respondo o que mudou num upgrade com o que me mordeu, não com uma lista.
+
+## incidente-json.log
+
+{{quiz:c5-incident-5}}
+
+## ideia.md
+
+```md
+# O que mudou numa troca, com uma história
+Sair do Jackson para o kotlinx.serialization pode manter as classes e ainda mudar as regras.
+O que o `Json` escreve e o que ele aceita são configurações, como `encodeDefaults`, `ignoreUnknownKeys` e `explicitNulls`.
+O `json()` do Ktor e um `Json { }` seu não partem das mesmas configurações.
+O Exposed 1.0 mudou os pacotes para `org.jetbrains.exposed.v1`.
+O **Flyway** é dono do esquema, e o `embeddedServer` do Ktor não o chama por você.
+Em entrevista, responda com o que mordeu você, não com uma lista.
+```
+
+```panel
+kind = "table"
+title = "O que conferir antes e depois da troca"
+header = ["O quê", "Como"]
+rows = [
+  ["corpos de resposta", "guarde reais e compare"],
+  ["requisições de clientes antigos", "repita no código novo"],
+  ["o esquema do banco", "migre uma cópia primeiro"],
 ]
 ```

@@ -353,6 +353,107 @@ C igual a C'? false
 29 = "Mesma tree, mesma mensagem, pais diferentes: commits diferentes. É o que o rebase faz."
 ```
 
+```cpp name=objetos_do_git.cpp
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <format>
+#include <print>
+#include <string>
+
+using Hash = std::array<std::uint8_t, 20>;
+
+// SHA-1 feito a mao: a std nao tem
+Hash sha1(std::string m) {
+    std::array<std::uint32_t, 5> h{0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
+    std::uint64_t bits = m.size() * 8;
+    m += '\x80';
+    while (m.size() % 64 != 56)
+        m += '\0';
+    for (int s = 56; s >= 0; s -= 8)
+        m += static_cast<char>(bits >> s);
+    for (std::size_t p = 0; p < m.size(); p += 64) {
+        std::uint32_t w[80]{};
+        for (int i = 0; i < 64; i++)
+            w[i / 4] = w[i / 4] << 8 | static_cast<std::uint8_t>(m[p + i]);
+        for (int i = 16; i < 80; i++)
+            w[i] = std::rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        auto [a, b, c, d, e] = h;
+        for (int i = 0; i < 80; i++) {
+            std::uint32_t f = i < 20   ? ((b & c) | (~b & d)) + 0x5A827999
+                              : i < 40 ? (b ^ c ^ d) + 0x6ED9EBA1
+                              : i < 60 ? ((b & c) | (b & d) | (c & d)) + 0x8F1BBCDC
+                                       : (b ^ c ^ d) + 0xCA62C1D6;
+            std::uint32_t t = std::rotl(a, 5) + f + e + w[i];
+            e = d, d = c, c = std::rotl(b, 30), b = a, a = t;
+        }
+        h = {h[0] + a, h[1] + b, h[2] + c, h[3] + d, h[4] + e};
+    }
+    Hash out{};
+    for (int i = 0; i < 20; i++)
+        out[i] = static_cast<std::uint8_t>(h[i / 4] >> (24 - 8 * (i % 4)));
+    return out;
+}
+
+// nome = SHA-1 de "tipo tamanho\0conteudo"
+Hash object(const std::string& tipo, const std::string& c) {
+    return sha1(std::format("{} {}", tipo, c.size()) + '\0' + c);
+}
+
+std::string hex(const Hash& h) {
+    std::string s;
+    for (int b : h)
+        s += std::format("{:02x}", b);
+    return s;
+}
+
+std::string commit(const std::string& tree, const std::string& pai, const std::string& msg) {
+    std::string quem = "Ana Souza <ana@exemplo.com.br> 1700000000 -0300";
+    std::string t = "tree " + tree + "\n";
+    if (!pai.empty())
+        t += "parent " + pai + "\n";
+    t += "author " + quem + "\n";
+    t += "committer " + quem + "\n";
+    t += "\n" + msg + "\n";
+    return hex(object("commit", t));
+}
+
+int main() {
+    Hash blob = object("blob", "Cobran\u00e7a via Pix\n");
+    std::string t = "100644 README.md";
+    t += '\0';
+    t.append(blob.begin(), blob.end()); // hash em binario, nao hex
+    std::string tree = hex(object("tree", t));
+    std::string raiz = commit(tree, "", "Primeiro commit");
+    std::println("blob   {}", hex(blob));
+    std::println("tree   {}", tree);
+    std::println("commit {}", raiz);
+
+    std::string outra = commit(tree, "", "Primeiro!");
+    std::string c = commit(tree, raiz, "C");
+    std::string c2 = commit(tree, outra, "C");
+    std::println("C  {}", c);
+    std::println("C' {}", c2);
+    std::println("C igual a C'? {}", c == c2);
+}
+```
+
+```output
+blob   6306f476d441c232a5a9866b76b1da96a1f58abc
+tree   b5c4609b6569dc672b0099d5a1ce7da18ccfa160
+commit ff58d21c913bf6fc4bb6b80bb0a56fe08aa8dc67
+C  5ff9f5ac00f2f15182da1e22a46479476a1e3658
+C' cdf1c44480c2bf0fdb9a2d0c73c4e5ccd96817b2
+C igual a C'? false
+```
+
+```notes
+44 = "É isso que `git hash-object` calcula: o tipo, o tamanho, um byte zero e o conteúdo."
+58 = "Aqui nasce a cascata: o hash do pai é texto dentro do commit. Pai novo, hash novo."
+69 = "Na tree o hash entra em binário, 20 bytes, não em hexadecimal."
+78 = "Mesma tree, mesma mensagem, pais diferentes: commits diferentes. É o que o rebase faz."
+```
+
 ```panel
 kind = "list"
 title = "Confira no terminal"
@@ -735,6 +836,43 @@ timeout=CONFLITO
 
 ```notes
 14 = "Sem a base não dá para saber quem mudou: só comparar com ela separa \"só nós\" de \"só eles\"."
+```
+
+```cpp name=tres_vias.cpp
+#include <print>
+#include <string>
+
+const std::string chave[] = {"port", "pool", "log", "retry", "timeout"};
+const std::string base[] = {"8080", "10", "INFO", "3", "3s"};
+const std::string nos[] = {"8080", "20", "INFO", "5", "5s"};
+const std::string eles[] = {"8080", "10", "DEBUG", "5", "8s"};
+
+std::string mescla(const std::string& b, const std::string& n, const std::string& e) {
+    if (n == e)
+        return n + (n == b ? " (ninguem mexeu)" : " (os dois, igual)");
+    if (n == b)
+        return e + " (so eles)";
+    if (e == b)
+        return n + " (so nos)";
+    return "CONFLITO";
+}
+
+int main() {
+    for (int i = 0; i < 5; i++)
+        std::println("{}={}", chave[i], mescla(base[i], nos[i], eles[i]));
+}
+```
+
+```output
+port=8080 (ninguem mexeu)
+pool=20 (so nos)
+log=DEBUG (so eles)
+retry=5 (os dois, igual)
+timeout=CONFLITO
+```
+
+```notes
+14 = "Sem a base, não dá para saber quem mudou: só a comparação com ela separa \"so nos\" de \"so eles\"."
 ```
 
 ```panel

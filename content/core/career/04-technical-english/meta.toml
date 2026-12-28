@@ -80,6 +80,11 @@ track = "js-ts"
 name = "soma-dois-falada.ts"
 command = "node soma-dois-falada.ts"
 
+[[chapters.files.variants]]
+track = "kotlin"
+name = "soma_dois_falada.kt"
+command = "kotlinc soma_dois_falada.kt -include-runtime -d soma_dois_falada.jar && java -jar soma_dois_falada.jar"
+
 [[chapters.files]]
 name = "incidente-tela.txt"
 role = "incident"

@@ -6,6 +6,9 @@
 //! waits for the database or for a room (ADR 010), and it never waits for a
 //! member: whoever does not read in time is taken out of the circle, not out
 //! of the game.
+//!
+//! The lesson chat (M7 Task 6) goes through the same task: a line reaches it
+//! already checked and stored, and it only relays it.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -13,9 +16,9 @@ use std::time::{Duration, Instant};
 
 use lambdaria_shared::circle::{CIRCLE_CAP, StudyStep};
 use lambdaria_shared::protocol::{
-    CircleMember, CircleRefusal, Lang, Look, MasterId, PlayerId, ServerMsg,
+    CircleMember, CircleRefusal, Lang, Look, MasterId, MessageId, PlayerId, ServerMsg,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::Settings;
 use crate::limit::{RateLimit, Verdict};
@@ -27,6 +30,29 @@ const MEMBER_QUEUE: usize = 32;
 
 /// A circle is for one master's lesson in one language.
 type Key = (Lang, MasterId);
+
+/// One open circle: its lesson, its number and which opening of that number
+/// it is. Chat lines are stored under its [`key`](CircleName::key), as a
+/// room's are under the room's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CircleName {
+    lang: Lang,
+    master: MasterId,
+    n: u32,
+    instance: u64,
+}
+
+impl CircleName {
+    /// What `messages.room` holds: `lesson:<master>:<lang>:<n>:<instance>`.
+    /// The number is used again once its circle closes, and after a restart;
+    /// the random `instance` is not, so a report never copies the lines of
+    /// an earlier circle.
+    pub(crate) fn key(&self) -> String {
+        let (master, tag) = (&self.master, self.lang.tag());
+        // Book ch. 8 (strings): `{:016x}` writes a number as 16 hex digits.
+        format!("lesson:{master}:{tag}:{}:{:016x}", self.n, self.instance)
+    }
+}
 
 /// Every open circle. A master has more than one when the first is full.
 #[derive(Debug, Default)]
@@ -44,7 +70,11 @@ pub(crate) struct Circles {
 /// What the registry knows of one circle.
 #[derive(Debug)]
 struct Group {
-    members: usize,
+    /// Who is in it, for the counts of an island.
+    // Book ch. 8 (maps): by id, so one member leaves in one lookup.
+    members: HashMap<PlayerId, Who>,
+    /// Drawn when the circle opens; see [`CircleName::key`].
+    instance: u64,
     inbox: mpsc::UnboundedSender<Command>,
 }
 
@@ -74,6 +104,20 @@ enum Command {
     },
     Done {
         id: PlayerId,
+    },
+    /// A stored chat line of `id`, for everyone who hears them.
+    Say {
+        id: PlayerId,
+        msg: MessageId,
+        text: String,
+        at: u64,
+    },
+    /// Who the member `id` is, for a mute, a block or a report.
+    // Book ch. 16 (channels): the question carries the channel its one
+    // answer comes back on.
+    Identify {
+        id: PlayerId,
+        reply: oneshot::Sender<Option<Who>>,
     },
 }
 
@@ -110,7 +154,7 @@ impl Circles {
         groups.retain(|_, group| !group.inbox.is_closed());
         let n = groups
             .iter()
-            .find(|(_, group)| group.members < CIRCLE_CAP)
+            .find(|(_, group)| group.members.len() < CIRCLE_CAP)
             .map(|(&n, _)| n)
             .unwrap_or_else(|| (1..).find(|n| !groups.contains_key(n)).unwrap());
         // Book ch. 8 (entry API): the task is only started if the circle is
@@ -121,17 +165,22 @@ impl Circles {
             // every sender of its inbox is gone.
             tokio::spawn(run(key.1.clone(), n, commands));
             tracing::info!(circles = circles_before + 1, "opened a circle");
-            Group { members: 0, inbox }
+            Group {
+                members: HashMap::new(),
+                instance: crate::ws::shuffle_seed(),
+                inbox,
+            }
         });
-        group.members += 1;
+        group.members.insert(id, who);
         // The registry holds a sender, so the task is there to receive.
         let _ = group.inbox.send(Command::Join(member));
-        tracing::info!(members = group.members, "joined a circle");
-        let inbox = group.inbox.clone();
+        tracing::info!(members = group.members.len(), "joined a circle");
+        let (instance, inbox) = (group.instance, group.inbox.clone());
         drop(open);
         Joined {
             key,
             n,
+            instance,
             id,
             who,
             asked: None,
@@ -139,6 +188,35 @@ impl Circles {
             events,
             circles: Arc::clone(self),
         }
+    }
+
+    /// How many people study each of `masters` in `lang`, in all their
+    /// circles together, leaving out those in `hides`. A master with
+    /// nobody is not listed.
+    pub(crate) fn count(
+        &self,
+        lang: Lang,
+        masters: impl IntoIterator<Item = MasterId>,
+        hides: &HashSet<Who>,
+    ) -> BTreeMap<MasterId, u32> {
+        let open = self.lock();
+        // Book ch. 13 (iterators and closures): `filter_map` drops the
+        // masters the closure answers `None` for; `flat_map` walks the
+        // members of every group as one list.
+        masters
+            .into_iter()
+            .filter_map(|master| {
+                let key = (lang, master);
+                let seen = open
+                    .get(&key)?
+                    .values()
+                    .flat_map(|group| group.members.values())
+                    .filter(|&who| !hides.contains(who))
+                    .count();
+                let seen = u32::try_from(seen).unwrap_or(u32::MAX);
+                (seen > 0).then_some((key.1, seen))
+            })
+            .collect()
     }
 
     /// Counts a request for help by `who` at `now`, unless the last one
@@ -159,7 +237,7 @@ impl Circles {
     }
 
     /// One member less in circle `n` of `key`; the last one forgets it.
-    fn leave(&self, key: &Key, n: u32, inbox: &mpsc::UnboundedSender<Command>) {
+    fn leave(&self, key: &Key, n: u32, inbox: &mpsc::UnboundedSender<Command>, id: PlayerId) {
         let mut open = self.lock();
         let Some(groups) = open.get_mut(key) else {
             return;
@@ -171,8 +249,8 @@ impl Circles {
         else {
             return;
         };
-        group.members -= 1;
-        if group.members == 0 {
+        group.members.remove(&id);
+        if group.members.is_empty() {
             groups.remove(&n);
             if groups.is_empty() {
                 open.remove(key);
@@ -215,7 +293,22 @@ impl Circle {
             Command::Leave { id } => self.leave(id),
             Command::Ask { id, chapter, step } => self.ask(id, chapter, step),
             Command::Done { id } => self.end_help(id),
+            Command::Say { id, msg, text, at } => self.say(id, msg, text, at),
+            Command::Identify { id, reply } => {
+                let who = self.members.iter().find(|m| m.view.id == id).map(|m| m.who);
+                // Nobody waits any more: the connection ended.
+                let _ = reply.send(who);
+            }
         }
+    }
+
+    /// Relays a line of `id` to everyone who hears them, `id` included.
+    /// Nothing is kept: whoever joins later does not get it.
+    fn say(&mut self, id: PlayerId, msg: MessageId, text: String, at: u64) {
+        let Some(who) = self.members.iter().find(|m| m.view.id == id).map(|m| m.who) else {
+            return;
+        };
+        self.announce(who, ServerMsg::CircleSaid { id, msg, text, at });
     }
 
     /// Opens (or replaces) the request for help of `id`, on `step` of
@@ -420,6 +513,7 @@ pub(crate) struct CircleLink {
 struct Joined {
     key: Key,
     n: u32,
+    instance: u64,
     id: PlayerId,
     who: Who,
     /// Where the player was when they asked for help; `None` with no
@@ -436,7 +530,7 @@ struct Joined {
 impl Drop for Joined {
     fn drop(&mut self) {
         let _ = self.inbox.send(Command::Leave { id: self.id });
-        self.circles.leave(&self.key, self.n, &self.inbox);
+        self.circles.leave(&self.key, self.n, &self.inbox, self.id);
     }
 }
 
@@ -497,6 +591,11 @@ impl CircleLink {
     pub(crate) fn leave(&mut self) {
         // Dropping the `Joined` is what leaves.
         self.joined = None;
+    }
+
+    /// The master whose circle this connection is in, if any.
+    pub(crate) fn master(&self) -> Option<&MasterId> {
+        self.joined.as_ref().map(|joined| &joined.key.1)
     }
 
     /// Leaves if the circle is not in `lang`, the language of the plaza the
@@ -586,6 +685,34 @@ impl CircleLink {
         }
     }
 
+    /// The circle this connection is in.
+    pub(crate) fn name(&self) -> Option<CircleName> {
+        self.joined.as_ref().map(|joined| CircleName {
+            lang: joined.key.0,
+            master: joined.key.1.clone(),
+            n: joined.n,
+            instance: joined.instance,
+        })
+    }
+
+    /// Sends a stored chat line to the circle.
+    pub(crate) fn say(&self, msg: MessageId, text: String, at: u64) {
+        if let Some(joined) = &self.joined {
+            let id = joined.id;
+            let _ = joined.inbox.send(Command::Say { id, msg, text, at });
+        }
+    }
+
+    /// Who the member `id` of this connection's circle is; `None` outside a
+    /// circle or with no such member.
+    pub(crate) async fn identify(&self, id: PlayerId) -> Option<Who> {
+        let joined = self.joined.as_ref()?;
+        let (reply, answer) = oneshot::channel();
+        joined.inbox.send(Command::Identify { id, reply }).ok()?;
+        // `Err`: the circle's task ended; nobody to identify.
+        answer.await.ok().flatten()
+    }
+
     pub(crate) fn set_hides(&self, hides: HashSet<Who>) {
         if let Some(joined) = &self.joined {
             let _ = joined.inbox.send(Command::Hides {
@@ -621,6 +748,8 @@ impl CircleLink {
 mod tests {
     use std::time::Duration;
 
+    use lambdaria_shared::moderation::ReportPlace;
+
     use super::*;
 
     fn master() -> MasterId {
@@ -631,7 +760,33 @@ mod tests {
         CircleLink::new(Arc::clone(circles), &Settings::default())
     }
 
+    /// A report of a lesson chat stores this key, and the panel reads it
+    /// back with `ReportPlace::from_key`, in another crate: the two must
+    /// agree.
+    #[test]
+    fn report_place_reads_a_lesson_key() {
+        for lang in [Lang::Pt, Lang::En] {
+            for instance in [0, 0xab, u64::MAX] {
+                let name = CircleName {
+                    lang,
+                    master: master(),
+                    n: 12,
+                    instance,
+                };
+                let place = ReportPlace::Lesson {
+                    master: master(),
+                    lang,
+                };
+                assert_eq!(ReportPlace::from_key(&name.key()), place);
+            }
+        }
+    }
+
     fn join(link: &mut CircleLink, id: u32, chapter: Option<u8>) {
+        join_in(link, Lang::En, id, chapter);
+    }
+
+    fn join_in(link: &mut CircleLink, lang: Lang, id: u32, chapter: Option<u8>) {
         let view = CircleMember {
             id: PlayerId(id),
             name: format!("sailor{id}"),
@@ -648,7 +803,7 @@ mod tests {
             help: None,
         };
         link.join(
-            Lang::En,
+            lang,
             master(),
             view,
             Who::Guest(PlayerId(id)),
@@ -763,6 +918,44 @@ mod tests {
         assert!(circles.lock().is_empty());
     }
 
+    /// The key without its last part, which is drawn at random.
+    fn place(link: &CircleLink) -> String {
+        let key = link.name().expect("in a circle").key();
+        key.rsplit_once(':').unwrap().0.to_string()
+    }
+
+    #[tokio::test]
+    async fn the_second_circle_has_a_key_of_its_own_number() {
+        let circles = Arc::new(Circles::default());
+        let mut links = Vec::new();
+        for id in 1..=CIRCLE_CAP as u32 + 1 {
+            let mut new = link(&circles);
+            join(&mut new, id, None);
+            links.push(new);
+        }
+        assert_eq!(place(&links[0]), "lesson:paper-boats:en:1");
+        assert_eq!(place(&links[CIRCLE_CAP]), "lesson:paper-boats:en:2");
+    }
+
+    #[tokio::test]
+    async fn a_portuguese_circle_has_a_portuguese_key() {
+        let circles = Arc::new(Circles::default());
+        let mut one = link(&circles);
+        join_in(&mut one, Lang::Pt, 1, None);
+        assert_eq!(place(&one), "lesson:paper-boats:pt:1");
+    }
+
+    #[tokio::test]
+    async fn a_circle_opened_again_has_a_new_key() {
+        let circles = Arc::new(Circles::default());
+        let mut one = link(&circles);
+        join(&mut one, 1, None);
+        let first = one.name().unwrap().key();
+        one.leave();
+        join(&mut one, 1, None);
+        assert_ne!(one.name().unwrap().key(), first);
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn joins_and_leaves_at_once_leave_no_circle_behind() {
         let circles = Arc::new(Circles::default());
@@ -782,5 +975,31 @@ mod tests {
             task.await.unwrap();
         }
         assert!(circles.lock().is_empty());
+    }
+
+    // Book ch. 17 (tasks): `join` starts the circle's task, so this needs
+    // a runtime even though the count reads only the registry.
+    #[tokio::test]
+    async fn the_counts_add_up_the_groups_and_leave_out_the_hidden() {
+        let circles = Arc::new(Circles::default());
+        let count = |lang, hidden: &[u32]| {
+            let hides = hidden.iter().map(|&id| Who::Guest(PlayerId(id))).collect();
+            let other = MasterId::new("tin-cans").unwrap();
+            circles.count(lang, [master(), other], &hides)
+        };
+        // One more than a circle holds, so there are two groups.
+        let full = u32::try_from(CIRCLE_CAP).unwrap();
+        let mut links: Vec<CircleLink> = (0..=full).map(|_| link(&circles)).collect();
+        for (link, id) in links.iter_mut().zip(1..) {
+            join(link, id, None);
+        }
+        assert_eq!(count(Lang::En, &[]), BTreeMap::from([(master(), full + 1)]));
+        assert_eq!(
+            count(Lang::En, &[1, 2]),
+            BTreeMap::from([(master(), full - 1)])
+        );
+        assert_eq!(count(Lang::Pt, &[]), BTreeMap::new());
+        links.clear();
+        assert_eq!(count(Lang::En, &[]), BTreeMap::new());
     }
 }

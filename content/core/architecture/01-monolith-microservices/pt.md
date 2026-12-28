@@ -283,6 +283,50 @@ paralelo: 37 ms
 29 = "Caem juntas só se as duas falharem; réplicas com o mesmo bug caem juntas."
 ```
 
+```csharp name=disponibilidade.cs
+using System.Globalization;
+
+var cultura = CultureInfo.GetCultureInfo("pt-BR");
+const double MinutosPorMes = 30 * 24 * 60;
+
+// em série: só funciona se TODAS funcionarem
+static double Serie(params double[] partes) =>
+    partes.Aggregate(1.0, (a, p) => a * p);
+
+void Mostrar(string nome, double a)
+{
+    var fora = (1 - a) * MinutosPorMes;
+    Console.WriteLine(string.Create(cultura,
+        $"{nome,-13} {a * 100,8:F4}% {fora,6:F1} min/mês fora"));
+}
+
+var s = 0.999;
+Mostrar("monólito", s);
+Mostrar("3 em série", Serie(s, s, s));
+Mostrar("6 em série", Serie(s, s, s, s, s, s));
+var par = 1 - Math.Pow(1 - s, 2);
+Mostrar("3 c/ réplica", Serie(par, par, par));
+
+// latência: série soma, paralelo vale a pior
+int pedido = 12, estoque = 18, pagamento = 25;
+Console.WriteLine($"série:    {pedido + estoque + pagamento} ms");
+var pior = Math.Max(estoque, pagamento);
+Console.WriteLine($"paralelo: {pedido + pior} ms");
+```
+
+```output
+monólito       99,9000%   43,2 min/mês fora
+3 em série     99,7003%  129,5 min/mês fora
+6 em série     99,4015%  258,6 min/mês fora
+3 c/ réplica   99,9997%    0,1 min/mês fora
+série:    55 ms
+paralelo: 37 ms
+```
+
+```notes
+21 = "Supõe falhas independentes entre réplicas."
+```
+
 ```panel
 kind = "bars"
 title = "Minutos fora do ar por mês"
@@ -693,6 +737,63 @@ errado         6      3       3
 73 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
 ```
 
+```csharp name=fronteiras.cs
+string[] modulos = ["pedidos", "pagamento", "estoque",
+    "frete", "catalogo", "clientes", "nota"];
+string[] time = ["Checkout", "Checkout", "Logistica",
+    "Logistica", "Catalogo", "Cadastro", "Cadastro"];
+// chamadas síncronas do checkout
+string[] checkout = [
+    "pedidos clientes", "pedidos catalogo",
+    "pedidos estoque", "pedidos frete",
+    "pedidos pagamento", "frete estoque",
+    "pagamento clientes"];
+// módulos que cada funcionalidade muda
+string[] funcs = [
+    "pedidos pagamento catalogo", // cupom
+    "frete",        // nova transportadora
+    "pagamento",       // Pix parcelado
+    "estoque pedidos", // reserva por 15 min
+    "nota clientes", // nota fiscal nova
+    "frete pedidos"];  // frete grátis
+
+// em quantos serviços caem esses módulos
+int Servicos(string map, string mods) => mods.Split(' ')
+    .Select(m => map[Array.IndexOf(modulos, m)])
+    .Distinct().Count();
+
+void Corte(string nome, string map)
+{
+    var rede = checkout.Count(c => Servicos(map, c) > 1);
+    var coord = funcs.Count(f => Servicos(map, f) > 1);
+    var doisTimes = time.Select((t, i) => (Service: map[i], Team: t))
+        .GroupBy(x => x.Service, x => x.Team)
+        .Count(g => g.Distinct().Count() > 1);
+    Console.WriteLine($"{nome,-11} {rede,4} {coord,6} {doisTimes,7}");
+}
+
+Console.WriteLine("corte       rede  coord  2 times");
+// dígito i = serviço do módulo i
+Corte("monólito", "1111111");
+Corte("entidade", "1234567");
+Corte("capacidade", "1122344");
+Corte("errado", "1221334");
+```
+
+```output
+corte       rede  coord  2 times
+monólito       0      0       1
+entidade       7      4       0
+capacidade     5      3       0
+errado         6      3       3
+```
+
+```notes
+27 = "Chamada entre módulos de serviços diferentes é rede: latência e mais um ponto de falha."
+31 = "Serviço com dois times: cada deploy vira negociação. No monólito, os quatro times dividem um deploy só."
+38 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
+```
+
 ## incidente-ordem-de-deploy.log
 
 {{quiz:c2-incident-1}}
@@ -949,6 +1050,47 @@ func main() {
 ```notes
 26 = "Vence o padrão mais específico: `/api/pagamentos/42` casa com `/` e com `/api/pagamentos/`, e o `ServeMux` escolhe o segundo."
 36 = "Rollback é configuração, não deploy: a flag devolve pagamentos ao monólito."
+```
+
+```csharp name=fachada.cs
+var rotas = new Dictionary<string, string>
+{
+    ["/"] = "monolito",
+    ["/api/pagamentos/"] = "pagamentos",
+};
+var pagamentosNoNovo = true;
+
+string Destino(string caminho)
+{
+    var melhor = rotas.Keys
+        .Where(caminho.StartsWith)
+        .MaxBy(p => p.Length)!;
+    var alvo = rotas[melhor];
+    return alvo == "pagamentos" && !pagamentosNoNovo
+        ? "monolito"
+        : alvo;
+}
+
+void Rotear(string caminho) =>
+    Console.WriteLine($"{caminho,-20} -> {Destino(caminho)}");
+
+Rotear("/api/pagamentos/42");
+Rotear("/api/pedidos/7");
+Rotear("/home");
+pagamentosNoNovo = false; // deu ruim
+Rotear("/api/pagamentos/42");
+```
+
+```output
+/api/pagamentos/42   -> pagamentos
+/api/pedidos/7       -> monolito
+/home                -> monolito
+/api/pagamentos/42   -> monolito
+```
+
+```notes
+12 = "Vence o prefixo mais longo: `/api/pagamentos/42` casa com `/` e com `/api/pagamentos/`, e ganha o mais específico."
+25 = "Voltar atrás é configuração, não deploy: a flag devolve os pagamentos ao monólito."
 ```
 
 ## incidente-duas-verdades.log
@@ -1211,6 +1353,49 @@ divergências: 1 de 5
 13 = "O GitHub publicou esse padrão como a biblioteca Scientist."
 15 = "Na fachada real, a comparação roda em segundo plano."
 21 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
+```
+
+```csharp name=execucao_paralela.cs
+List<string> divergencias = [];
+
+(long, int)[] pedidos = [(9000, 3), (12000, 4),
+    (10000, 3), (5990, 1), (25000, 5)];
+foreach (var (total, n) in pedidos)
+{
+    Fachada(total, n);
+}
+Console.WriteLine(
+    $"divergências: {divergencias.Count} de {pedidos.Length}");
+divergencias.ForEach(Console.WriteLine);
+
+// 1ª parcela em centavos: o resto vai nela
+static long Monolito(long total, int n) => total / n + total % n;
+
+// serviço novo: o resto ficou na última
+static long ServicoNovo(long total, int n) => total / n;
+
+long Fachada(long total, int n)
+{
+    var resposta = Monolito(total, n);
+    var sombra = ServicoNovo(total, n);
+    if (resposta != sombra)
+    {
+        divergencias.Add($"{total} em {n}x: "
+            + $"monólito {resposta}, novo {sombra}");
+    }
+    return resposta;
+}
+```
+
+```output
+divergências: 1 de 5
+10000 em 3x: monólito 3334, novo 3333
+```
+
+```notes
+1 = "O GitHub publicou esse padrão como a biblioteca Scientist."
+22 = "Numa fachada real, a comparação roda em segundo plano."
+28 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
 ```
 
 ```panel

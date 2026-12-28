@@ -45,13 +45,17 @@ async fn circle_logs_carry_counts_only(pool: PgPool) {
     )
     .await;
     while !matches!(next_msg(&mut a.client).await, ServerMsg::Circle { .. }) {}
+    // A lesson line: neither its text nor where it was said is logged.
+    let text = "quokka".to_string();
+    send(&mut a, ClientMsg::SayInCircle { text }).await;
+    while !matches!(next_msg(&mut a.client).await, ServerMsg::CircleSaid { .. }) {}
     drop(a);
     wait_for_log(&captured, "closed a circle").await;
 
     let logs = captured.text();
     assert!(logs.contains("opened a circle"), "{logs}");
     assert!(logs.contains("members=1"), "{logs}");
-    for secret in ["Anastacia", "91827364000"] {
+    for secret in ["Anastacia", "91827364000", "quokka", "lesson:"] {
         assert!(!logs.contains(secret), "{secret:?} in the logs:\n{logs}");
     }
     for line in logs.lines().filter(|line| line.contains("circle")) {
