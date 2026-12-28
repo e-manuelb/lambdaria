@@ -103,6 +103,21 @@ desc = "Jobs partitioned by run_at; retention does a DROP of the finished partit
 6 = "FOR UPDATE locks rows until commit; with SKIP LOCKED, others skip them. In Active Record: `jobs.lock(\"FOR UPDATE SKIP LOCKED\").pluck(:id)`."
 ```
 
+```csharp name=ideia.md
+# Scheduler: the peak rules, not the average
+- Close to the time, seconds of delay yes, minutes no. No job lost. Charge once.
+- 100 million executions a day give 1.16k/s. But 5 million renewals at 00:00, charged within 10 min, need 8.3k/s: a factor of 7.2.
+- The peak hits the database, the workers and the **PSP** (Payment Service Provider). Undo it: spread `run_at` with a random offset.
+- The table is registry and queue. The dispatcher reads the partial index `(run_at) where status = 'SCHEDULED'`.
+- Several dispatchers take batches with `FOR UPDATE SKIP LOCKED`. One job per query stalls at ~200/s; a batch of 500 gives ~5k/s.
+```
+
+```notes
+3 = "People and systems schedule on round times: midnight, the top of the hour, the 1st of the month."
+5 = "Table and dispatcher pay off with millions of jobs, each with its own time. For a few, a `PeriodicTimer` runs in every pod: a shared lock picks one."
+6 = "FOR UPDATE locks the rows it reads until commit. With SKIP LOCKED, whoever arrives later skips the locked ones instead of waiting."
+```
+
 ```panel
 kind = "bars"
 title = "Executions per second"
@@ -186,6 +201,19 @@ items = [
 - The lease is born at the atomic claim. Only one wins, and the duplicate message gets zero rows.
 - The rule: the deadline measures whoever executes. Like at the doctor's office, the appointment counts when the doctor calls you in.
 - During execution, a **heartbeat** renews the lease. In Ruby, an exception that escapes the heartbeat thread kills only that thread: a warning goes to stderr and the job goes on without renewal until someone calls `join`. Use `rescue` inside the loop.
+```
+
+```notes
+3 = "QUEUED comes back only by age in the queue, ~1 h: the lost-message case, which the outbox avoids at the source."
+```
+
+```csharp name=ideia.md
+# The deadline starts at the claim
+- Cycle: `SCHEDULED`, `QUEUED`, `RUNNING`, `DONE`. On failure, it goes back with a new `run_at` (backoff). Out of attempts, it goes to the **DLQ** (Dead Letter Queue).
+- `QUEUED` has no lease: at the peak, the job waits minutes in the queue.
+- The lease is born at the atomic claim. Only one wins, and the duplicate message gets zero rows.
+- The rule: the deadline measures whoever executes. Like at the doctor's office, the appointment counts when the doctor calls you in.
+- During execution, a **heartbeat** renews the lease. In .NET, an exception that escapes the loop faults the heartbeat `Task`, and nobody learns of it until something awaits it: use try/catch inside the loop.
 ```
 
 ```notes
@@ -434,6 +462,44 @@ lease on the claim: 0 expire
 ```notes
 3 = "Draining 5 million at 1.16k/s takes 72 min. The business accepts 10."
 16 = "The lease measures 200 ms of execution, not minutes of queue."
+```
+
+```csharp name=lease_in_queue.cs
+const long Jobs = 5_000_000; // due 00:00
+const long Window = 600; // accepted: 10 min
+const long Average = 100_000_000 / 86_400;
+const long Needed = (Jobs + Window - 1) / Window;
+Console.WriteLine($"average: {Average}/s, " +
+    $"drains in {Jobs / Average / 60} min");
+Console.WriteLine($"for 10 min: {Needed}/s");
+
+// 5 min lease from enqueueing
+const long Lease = 300;
+foreach (var rate in (long[])[Average, Needed])
+{
+    var onTime = Math.Min(Jobs, rate * Lease);
+    Console.WriteLine(
+        $"at {rate}/s, expire in the queue: {Jobs - onTime}");
+}
+
+// lease on the claim: measures only the execution
+var exec = TimeSpan.FromMilliseconds(200);
+var lease = TimeSpan.FromSeconds(60);
+Console.WriteLine("lease on the claim: " +
+    $"{(exec > lease ? Jobs : 0)} expire");
+```
+
+```output
+average: 1157/s, drains in 72 min
+for 10 min: 8334/s
+at 1157/s, expire in the queue: 4652900
+at 8334/s, expire in the queue: 2499800
+lease on the claim: 0 expire
+```
+
+```notes
+6 = "Draining 5 million at 1.16k/s takes 72 min. The business accepts 10."
+19 = "The lease measures 200 ms of execution, not minutes of queue."
 ```
 
 ## incidente-meia-noite.log
@@ -920,6 +986,92 @@ charges: ["R$ 39.90 of 4521"]
 48 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
 ```
 
+```csharp name=fencing_token.cs
+RunGcPause(fencing: false);
+RunGcPause(fencing: true);
+
+var pspKeys = new HashSet<string>();
+List<string> charges = [];
+var key = "9912001:2026-11-01T03:00:00Z";
+foreach (var worker in (string[])["worker-1", "worker-2"])
+{
+    var isNew = pspKeys.Add(key);
+    if (isNew)
+    {
+        charges.Add("R$ 39.90 of 4521");
+    }
+    var result = isNew
+        ? "new charge"
+        : "PSP returns the original";
+    Console.WriteLine($"{worker}: {result}");
+}
+Console.WriteLine($"charges: [{string.Join(", ", charges)}]");
+
+static void RunGcPause(bool fencing)
+{
+    var locks = new LeaseLock(lastToken: 32);
+    var store = new Store(fencing);
+    var a = locks.Acquire(now: 0)!.Value;
+    // t=1s: A enters a 15 s GC pause
+    var b = locks.Acquire(now: 11_000)!.Value;
+    store.Write(b, "invoice by B");
+    // t=16s: A wakes up thinking it still has the lock
+    var ok = store.Write(a, "invoice by A");
+    Console.WriteLine($"fencing {(fencing ? "on" : "off")}: " +
+        $"A {(ok ? "accepted" : "REFUSED")}");
+    Console.WriteLine($"[{string.Join(", ", store.Writes)}]");
+}
+
+// lock with lease: increasing token per grant
+class LeaseLock(long lastToken)
+{
+    private long _lastToken = lastToken;
+    private long? _expiresAt;
+
+    public long? Acquire(long now)
+    {
+        if (now < _expiresAt)
+        {
+            return null;
+        }
+        _expiresAt = now + 10_000;
+        return ++_lastToken;
+    }
+}
+
+class Store(bool fencing)
+{
+    private long _highest;
+    public List<string> Writes { get; } = [];
+
+    public bool Write(long token, string value)
+    {
+        if (fencing && token < _highest)
+        {
+            return false;
+        }
+        _highest = Math.Max(_highest, token);
+        Writes.Add($"{value} (token {token})");
+        return true;
+    }
+}
+```
+
+```output
+fencing off: A accepted
+[invoice by B (token 34), invoice by A (token 33)]
+fencing on: A REFUSED
+[invoice by B (token 34)]
+worker-1: new charge
+worker-2: PSP returns the original
+charges: [R$ 39.90 of 4521]
+```
+
+```notes
+9 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
+60 = "The one who refuses is the one who holds the data, not the client."
+```
+
 ## incidente-gc.log
 
 {{quiz:c3-incident-1}}
@@ -1107,6 +1259,29 @@ cleanup by DROP: +0
 ```notes
 3 = "About 4 versions per job: the status changes 3 times, plus at least one heartbeat."
 5 = "A mass DELETE still adds one more dead version per job. DROP generates none."
+```
+
+```csharp name=retention.cs
+const long JobsPerDay = 100_000_000;
+// QUEUED, RUNNING, DONE and 1 heartbeat
+const long Changes = 4;
+
+var dead = JobsPerDay * Changes;
+var byDelete = JobsPerDay; // cleans the DONE
+Console.WriteLine($"dead versions per day: {dead}");
+Console.WriteLine($"cleanup by DELETE: +{byDelete}");
+Console.WriteLine("cleanup by DROP: +0");
+```
+
+```output
+dead versions per day: 400000000
+cleanup by DELETE: +100000000
+cleanup by DROP: +0
+```
+
+```notes
+3 = "About 4 versions per job: the status changes 3 times, plus at least one heartbeat."
+6 = "A mass DELETE still adds one more dead version per job, EF Core's `ExecuteDeleteAsync` included. DROP generates none."
 ```
 
 # Going deeper: what the interviewer digs into
@@ -1331,6 +1506,42 @@ overlap 2nd: 2026-10-25T01:30+00:00 = 2026-10-25T01:30:00Z
 ```notes
 10 = "At **DST** (Daylight Saving Time), in spring 1:30 doesn't exist: `ActiveSupport::TimeZone#local` pushes it to 2:30."
 11 = "In autumn, 1:30 happens twice. `local` keeps the first; the second comes from `local_to_utc` with a block that picks the last period."
+```
+
+```csharp name=daylight_saving.cs
+using System.Globalization;
+
+var lisbon = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+
+var gap = new DateTime(2026, 3, 29, 1, 30, 0);
+Show("gap", new DateTimeOffset(gap, lisbon.GetUtcOffset(gap)));
+
+var overlap = new DateTime(2026, 10, 25, 1, 30, 0);
+var offsets = lisbon.GetAmbiguousTimeOffsets(overlap)
+    .OrderDescending()
+    .ToArray();
+Show("overlap 1st", new DateTimeOffset(overlap, offsets[0]));
+Show("overlap 2nd", new DateTimeOffset(overlap, offsets[1]));
+
+void Show(string name, DateTimeOffset moment)
+{
+    var local = TimeZoneInfo.ConvertTime(moment, lisbon);
+    var culture = CultureInfo.InvariantCulture;
+    Console.WriteLine($"{name}: " +
+        local.ToString("yyyy-MM-ddTHH:mmzzz", culture) + " = " +
+        moment.UtcDateTime.ToString("s", culture) + "Z");
+}
+```
+
+```output
+gap: 2026-03-29T02:30+01:00 = 2026-03-29T01:30:00Z
+overlap 1st: 2026-10-25T01:30+01:00 = 2026-10-25T00:30:00Z
+overlap 2nd: 2026-10-25T01:30+00:00 = 2026-10-25T01:30:00Z
+```
+
+```notes
+6 = "At **DST** (Daylight Saving Time), 1:30 doesn't exist in spring: `IsInvalidTime` says so, yet `GetUtcOffset` still answers +00:00, which shows as 2:30."
+9 = "In autumn 1:30 happens twice. `GetUtcOffset` alone picks standard time, the second; `GetAmbiguousTimeOffsets` gives both."
 ```
 
 ## ideia.md
