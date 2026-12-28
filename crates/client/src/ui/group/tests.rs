@@ -202,7 +202,7 @@ fn every_refusal_has_a_text_of_its_own_in_both_languages() {
     let mut said = HashSet::new();
     for reason in every_refusal() {
         for l in [Lang::Pt, Lang::En] {
-            let text = refusal_text(l, &reason, Some(&outline), None);
+            let text = refusal_text(l, false, &reason, Some(&outline), None);
             assert!(!text.trim().is_empty(), "{reason:?}");
             assert!(
                 said.insert(text.clone()),
@@ -212,9 +212,16 @@ fn every_refusal_has_a_text_of_its_own_in_both_languages() {
     }
     // A reason this client does not know: true of any of them.
     assert_eq!(
-        refusal_text(Lang::En, &GroupRefusal::Unknown, None, None),
+        refusal_text(Lang::En, false, &GroupRefusal::Unknown, None, None),
         "This group is no longer available."
     );
+}
+
+#[test]
+fn a_banned_guest_is_not_asked_to_sign_in() {
+    let text = |banned| refusal_text(Lang::En, banned, &GroupRefusal::SignInToPlay, None, None);
+    assert_eq!(text(false), "Sign in with GitHub to fight this boss.");
+    assert_eq!(text(true), "Your account is banned");
 }
 
 #[test]
@@ -223,7 +230,8 @@ fn a_locked_boss_names_the_masters_left() {
         missing: Missing::Masters(ids.iter().map(|id| MasterId::new(*id).unwrap()).collect()),
     };
     let outline = outline();
-    let text = |reason: &GroupRefusal, outline| refusal_text(Lang::En, reason, outline, None);
+    let text =
+        |reason: &GroupRefusal, outline| refusal_text(Lang::En, false, reason, outline, None);
     let both = text(&locked(&["jvm-one", "jvm-two"]), Some(&outline));
     assert!(both.starts_with("2 masters left"), "{both}");
     assert!(
@@ -459,7 +467,7 @@ fn the_button_of_the_list_counts_the_signs() {
 
 #[test]
 fn a_notice_is_written_in_both_languages() {
-    let pt_en = |notice: Notice| match notice_toast(&notice, Some(&outline()), None) {
+    let pt_en = |notice: Notice| match notice_toast(&notice, false, Some(&outline()), None) {
         Toast::Group { pt, en } => (pt, en),
         other => panic!("{other:?}"),
     };

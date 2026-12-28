@@ -119,7 +119,8 @@ pub fn guest_key(banned: bool, key: &'static str) -> &'static str {
         | "battle-island-sign-in"
         | "backpack-guest-note"
         | "reviews-guest"
-        | "toast-guest" => "sanction-ban-title",
+        | "toast-guest"
+        | "group-refused-sign-in" => "sanction-ban-title",
         other => other,
     }
 }
@@ -313,6 +314,7 @@ pub mod tests {
             "backpack-guest-note",
             "reviews-guest",
             "toast-guest",
+            "group-refused-sign-in",
         ] {
             assert_eq!(guest_key(false, note), note);
             assert_eq!(guest_key(true, note), "sanction-ban-title");

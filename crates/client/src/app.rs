@@ -865,9 +865,10 @@ pub fn App() -> impl IntoView {
     let tell_group = move |notice: GroupNotice| {
         let guest = account.with_untracked(Option::is_none);
         let mine = if guest { None } else { track.get_untracked() };
+        let banned = ban.with_untracked(Ban::is_banned);
         notify(vec![outline.with_untracked(|o| match o {
-            Load::Ready(o) => notice_toast(&notice, Some(o), mine),
-            _ => notice_toast(&notice, None, mine),
+            Load::Ready(o) => notice_toast(&notice, banned, Some(o), mine),
+            _ => notice_toast(&notice, banned, None, mine),
         })]);
     };
     let guest = Memo::new(move |_| gate.with(Gate::is_guest));

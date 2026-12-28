@@ -521,6 +521,8 @@ mod tests {
             } else {
                 format!("{fall}px")
             };
+            // `css::value` writes a value with no space after a comma.
+            let shade = shade.replace(", ", ",");
             let shadow = format!("drop-shadow(0 {fall} {blur}px {shade})");
             let value = crate::css::value(&css, "", &selector, "--shadow");
             assert_eq!(value, Some(shadow.as_str()), "{name}");

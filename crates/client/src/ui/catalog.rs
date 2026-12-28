@@ -1146,11 +1146,15 @@ pub fn Portrait(look: Look, zoom: u32, draw: Drawer) -> impl IntoView {
         SPRITE_W.unsigned_abs() * zoom,
         SPRITE_H.unsigned_abs() * zoom,
     );
-    Effect::new(move |_| {
-        if let Some(canvas) = canvas.get() {
-            draw.with_value(|draw| draw(&canvas, &look, (w, h), zoom));
-        }
-    });
+    // The host tests write the page as text: there is no canvas there, and
+    // nothing that runs effects.
+    if cfg!(not(test)) {
+        Effect::new(move |_| {
+            if let Some(canvas) = canvas.get() {
+                draw.with_value(|draw| draw(&canvas, &look, (w, h), zoom));
+            }
+        });
+    }
     view! {
         <canvas class="npc" node_ref=canvas role="img" aria-hidden="true"
             style=format!("width:{w}px;height:{h}px")></canvas>

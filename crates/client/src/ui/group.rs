@@ -23,6 +23,7 @@ use web_sys::HtmlElement;
 
 use crate::arena::refused_text;
 use crate::i18n::{Arg, Lang, t, t_args, t_text, t_with};
+use crate::sanction::guest_key;
 use crate::study::group::{Groups, Led, Lobby, Notice, Screen, Sign, SignState};
 use crate::ui::battle::BattleInfo;
 use crate::ui::catalog::{Drawer, Load, Portrait, find_master};
@@ -76,9 +77,11 @@ pub fn request(
 // ---------------------------------------------------------------------------
 // The texts.
 
-/// Why the server said no, for the player to read.
+/// Why the server said no, for the player to read. A `banned` player who
+/// visits as a guest reads that instead of being asked to sign in.
 pub fn refusal_text(
     l: Lang,
+    banned: bool,
     reason: &GroupRefusal,
     outline: Option<&Outline>,
     mine: Option<Track>,
@@ -106,14 +109,19 @@ pub fn refusal_text(
         GroupRefusal::ServerError => "study-server-error",
         GroupRefusal::Away => "group-out-for-missed-turns",
     };
-    t(l, key)
+    t(l, guest_key(banned, key))
 }
 
 /// The notice over the game for what no window says. Written in both
 /// languages at once: the page's may change while it shows.
-pub fn notice_toast(notice: &Notice, outline: Option<&Outline>, mine: Option<Track>) -> Toast {
+pub fn notice_toast(
+    notice: &Notice,
+    banned: bool,
+    outline: Option<&Outline>,
+    mine: Option<Track>,
+) -> Toast {
     let said = |l: Lang| match notice {
-        Notice::Refused(reason) => refusal_text(l, reason, outline, mine),
+        Notice::Refused(reason) => refusal_text(l, banned, reason, outline, mine),
         Notice::Lost => t(l, "group-lost-lobby"),
     };
     Toast::Group {
