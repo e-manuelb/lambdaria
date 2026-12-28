@@ -276,6 +276,55 @@ início, gravados=2
 19 = "A queda acontece depois de dois passos gravados."
 ```
 
+```kotlin name=retomada.kt
+val historico = mutableListOf<String>()
+var posicao = 0
+
+fun passo(nome: String, atividade: () -> String): String {
+    if (posicao < historico.size) return historico[posicao++]
+    println("  executa $nome")
+    return atividade().also {
+        historico += it
+        posicao++
+    }
+}
+
+fun matricular(cai: Boolean) {
+    posicao = 0
+    val conta = passo("criar-conta") { "c-7" }
+    val caixa = passo("criar-caixa") { "$conta@escola" }
+    check(!cai) { "queda de energia" }
+    passo("boas-vindas") { "enviado a $caixa" }
+}
+
+fun main() {
+    for (cai in listOf(true, false)) {
+        println("início, gravados=${historico.size}")
+        try {
+            matricular(cai)
+        } catch (e: IllegalStateException) {
+            println("  ${e.message}")
+        }
+    }
+    println(historico)
+}
+```
+
+```output
+início, gravados=0
+  executa criar-conta
+  executa criar-caixa
+  queda de energia
+início, gravados=2
+  executa boas-vindas
+[c-7, c-7@escola, enviado a c-7@escola]
+```
+
+```notes
+5 = "Já gravado: devolve sem chamar a atividade."
+17 = "A queda acontece depois de dois passos gravados."
+```
+
 ## incidente-onboarding.log
 
 {{quiz:c1-incident-1}}
@@ -433,6 +482,35 @@ divergiu no passo 2: gravado aviso-manha, pedido aviso-tarde
 12 = "A hora do relógio escolhe a atividade: no replay da tarde, o caminho muda."
 ```
 
+```kotlin name=desvio.kt
+fun reexecutar(historico: List<String>, pede: List<String>): String {
+    val i = historico.indices.firstOrNull { pede[it] != historico[it] }
+        ?: return "ok"
+    return "divergiu no passo ${i + 1}: " +
+        "gravado ${historico[i]}, pedido ${pede[i]}"
+}
+
+fun pedido(hora: Int): List<String> {
+    val aviso = if (hora < 12) "aviso-manha" else "aviso-tarde"
+    return listOf("reservar", aviso, "cobrar")
+}
+
+fun main() {
+    val historico = listOf("reservar", "aviso-manha")
+    println(reexecutar(historico, pedido(11)))
+    println(reexecutar(historico, pedido(15)))
+}
+```
+
+```output
+ok
+divergiu no passo 2: gravado aviso-manha, pedido aviso-tarde
+```
+
+```notes
+9 = "A hora do relógio escolhe a atividade: no replay da tarde, o caminho muda."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -560,6 +638,30 @@ function tentativa(numero: number): boolean {
 
 let numero = 1;
 while (!tentativa(numero)) numero++;
+```
+
+```output
+tentativa 1: entregas=1 gravado=false
+tentativa 2: entregas=2 gravado=true
+```
+
+```notes
+4 = "O efeito sai do seu processo antes de o motor saber."
+```
+
+```kotlin name=janela_de_falha.kt
+var entregas = 0
+
+fun tentativa(numero: Int): Boolean {
+    entregas++                       // o efeito no mundo
+    val registrou = numero > 1       // a 1ª cai antes de gravar
+    println("tentativa $numero: entregas=$entregas gravado=$registrou")
+    return registrou
+}
+
+fun main() {
+    generateSequence(1) { it + 1 }.first(::tentativa)
+}
 ```
 
 ```output
