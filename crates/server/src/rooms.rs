@@ -19,7 +19,9 @@ use std::time::{Duration, Instant};
 use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::friends::{InviteId, InviteKind};
 use lambdaria_shared::map::{Map, PLAZA, STUDY_ROOM, TilePos};
-use lambdaria_shared::protocol::{DuelPlayer, Lang, Look, PlayerId, RoomKind, RoomName, ServerMsg};
+use lambdaria_shared::protocol::{
+    DuelPlayer, Lang, Look, MessageId, PlayerId, RoomKind, RoomName, ServerMsg,
+};
 use lambdaria_shared::world::{Barred, Place, map_of};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
@@ -148,6 +150,9 @@ pub enum Notice {
     /// and shows it to its room. No look travels in the notice, for the same
     /// reason as above.
     Look,
+    /// A moderator hid this direct message, which a friend sent to the account
+    /// (ADR 066): the client takes the line away.
+    DirectHidden(MessageId),
 }
 
 /// Every account's seat: who plays it now, and the accounts deleted.
@@ -651,23 +656,7 @@ impl Rooms {
     /// one room knows `id`. Each room is asked in turn; a room answers at
     /// once, since it never waits on anyone.
     pub(crate) async fn identify_anywhere(&self, id: PlayerId) -> Option<Who> {
-        // The inboxes are copied out first, so the lock is released before
-        // the first `.await` below.
-        let inboxes: Vec<mpsc::UnboundedSender<Command>> = {
-            let plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
-            // Book ch. 13 (iterators): every plaza, then its interiors and
-            // its islands and arenas, flattened into one list.
-            plazas
-                .values()
-                .flat_map(|plaza| {
-                    std::iter::once(&plaza.inbox)
-                        .chain(plaza.interiors.iter().map(|room| &room.inbox))
-                        .chain(plaza.places.values().map(|room| &room.inbox))
-                })
-                .cloned()
-                .collect()
-        };
-        for inbox in inboxes {
+        for inbox in self.inboxes() {
             let (reply, answer) = oneshot::channel();
             // A room whose task ended cannot know anyone.
             if inbox.send(Command::Identify { id, reply }).is_err() {
@@ -678,6 +667,37 @@ impl Rooms {
             }
         }
         None
+    }
+
+    /// Tells every open room that a moderator hid the chat message `msg`
+    /// (ADR 066). Not only the room it was said in: whoever read it there may
+    /// have gone through a door since, with the line still on the screen. That
+    /// covers a lesson's chat too: its circle crosses plazas, and everyone in
+    /// it is also in a room.
+    pub(crate) fn hide_message(&self, msg: MessageId, author: Who) {
+        // Book ch. 16 (message passing): one message for each room, and each
+        // room tells its own members. Nothing here waits for them.
+        for inbox in self.inboxes() {
+            // Fails only for a room whose task ended: nobody is in it.
+            let _ = inbox.send(Command::HideMessage { msg, author });
+        }
+    }
+
+    /// The inbox of every open room. They are copied out, so the lock is
+    /// released before the caller sends or awaits anything.
+    fn inboxes(&self) -> Vec<mpsc::UnboundedSender<Command>> {
+        let plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
+        // Book ch. 13 (iterators): every plaza, then its interiors and its
+        // islands and arenas, flattened into one list.
+        plazas
+            .values()
+            .flat_map(|plaza| {
+                std::iter::once(&plaza.inbox)
+                    .chain(plaza.interiors.iter().map(|room| &room.inbox))
+                    .chain(plaza.places.values().map(|room| &room.inbox))
+            })
+            .cloned()
+            .collect()
     }
 
     /// The map `id` of the set the rooms are built on

@@ -10,8 +10,8 @@ use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::map::{Link, Map, spawn_of};
 use lambdaria_shared::path::{is_valid_step, steps_walked, tile_after, walk_ms};
 use lambdaria_shared::protocol::{
-    Gesture, GroupId, GroupSign, Look, MAX_PATH, MessageId, PlayerId, PlayerView, RoomKind,
-    RoomName, STEP_EARLY_SLACK_MS, SailRefusal, ServerMsg, TilePos,
+    Gesture, GroupId, GroupSign, Look, MAX_PATH, MessageId, MessagePlace, PlayerId, PlayerView,
+    RoomKind, RoomName, STEP_EARLY_SLACK_MS, SailRefusal, ServerMsg, TilePos,
 };
 use lambdaria_shared::walk::walk_path;
 use lambdaria_shared::world::{Barred, Place, map_of};
@@ -148,6 +148,13 @@ pub enum Command {
     /// The group ended, and its sign goes away.
     HideSign {
         group: GroupId,
+    },
+    /// A moderator hid the chat message `msg` (ADR 066). Everyone here but its
+    /// author is told, whether or not they had it: the room keeps no messages,
+    /// so it cannot know.
+    HideMessage {
+        msg: MessageId,
+        author: Who,
     },
 }
 
@@ -517,6 +524,19 @@ impl Room {
             Command::HideSign { group } => {
                 self.signs.remove(&group);
                 self.refresh_signs();
+            }
+            Command::HideMessage { msg, author } => {
+                let hidden = ServerMsg::MessageHidden {
+                    place: MessagePlace::Chat,
+                    msg,
+                };
+                let mut slow = Vec::new();
+                for member in self.members.values().filter(|m| m.who != author) {
+                    if too_slow(member, hidden.clone()) {
+                        slow.push(member.view.id);
+                    }
+                }
+                self.drop_members(slow);
             }
         }
     }
@@ -1153,6 +1173,39 @@ mod tests {
         let got = drain(&mut fast);
         assert!(matches!(got[0], ServerMsg::Walk { .. }), "{got:?}");
         assert_eq!(got[1], ServerMsg::Left { id: PlayerId(2) });
+    }
+
+    #[test]
+    fn a_hidden_message_reaches_everyone_but_its_author() {
+        let mut room = room();
+        let author = Who::Account(7);
+        let (outbox, mut by_author) = mpsc::channel(64);
+        room.handle(Command::Join {
+            id: PlayerId(1),
+            name: crate::guest::name(),
+            look: crate::guest::look(),
+            at: None,
+            outbox,
+            who: author,
+            hides: HashSet::new(),
+            announce: true,
+        });
+        let mut other = join(&mut room, 2, 64);
+        // Capacity 2: full once it joined, as in the test above.
+        let _slow = join(&mut room, 3, 2);
+        drain(&mut by_author);
+        drain(&mut other);
+
+        let msg = MessageId(9);
+        room.handle(Command::HideMessage { msg, author });
+        let hidden = ServerMsg::MessageHidden {
+            place: MessagePlace::Chat,
+            msg,
+        };
+        let left = ServerMsg::Left { id: PlayerId(3) };
+        assert_eq!(drain(&mut other), [hidden, left.clone()]);
+        assert_eq!(drain(&mut by_author), [left]);
+        assert_eq!(room.len(), 2, "the slow member is gone");
     }
 
     /// Every `Walk` in `msgs`, as paths.

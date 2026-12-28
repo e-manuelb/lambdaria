@@ -81,7 +81,8 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+            27
         ]
     );
 }
@@ -94,7 +95,8 @@ async fn migrations_are_idempotent(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+            27
         ]
     );
 }
@@ -116,7 +118,7 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
         applied(&pool).await,
         vec![
             1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
-            9999
+            27, 9999
         ]
     );
 
@@ -212,7 +214,8 @@ async fn backfill_gives_each_old_account_one_github_identity(pool: PgPool) {
     assert_eq!(
         applied(&pool).await,
         vec![
-            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25
+            1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+            27
         ]
     );
 
@@ -672,6 +675,56 @@ async fn question_reports_migration_is_expand_only(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(left, 0);
+}
+
+/// Migration 0027 adds two empty columns and one kind of history entry, and
+/// no table (ADR 066), so the server before it runs on the new schema.
+#[sqlx::test(migrations = false)]
+async fn hidden_messages_migration_is_expand_only(pool: PgPool) {
+    let dir = format!("lambdaria-before-0027-{}", std::process::id());
+    migrator_up_to(26, &dir).await.run(&pool).await.unwrap();
+    let before = tables(&pool).await;
+    let (one, two) = (insert_account(&pool).await, insert_account(&pool).await);
+    // What a server from before 0027 writes, run before and after it.
+    let older_writes = async || {
+        sqlx::query("INSERT INTO messages (room, account_id, text) VALUES ('plaza:pt:1', $1, 'x')")
+            .bind(one)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO direct_messages (sender_id, recipient_id, text) VALUES ($1, $2, 'x')",
+        )
+        .bind(one)
+        .bind(two)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO mod_actions (kind) VALUES ('dismissed')")
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
+    older_writes().await;
+    let hides = "INSERT INTO mod_actions (kind) VALUES ('message_hidden')";
+    let too_early = sqlx::query(hides).execute(&pool).await.unwrap_err();
+    let code = too_early.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("23514"), "{too_early}"); // check_violation
+
+    let dir = format!("lambdaria-up-to-0027-{}", std::process::id());
+    migrator_up_to(27, &dir).await.run(&pool).await.unwrap();
+    assert_eq!(tables(&pool).await, before);
+    older_writes().await;
+    sqlx::query(hides).execute(&pool).await.unwrap();
+    // Nothing is hidden by the migration, nor by a server that knows no mark.
+    let marks: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM messages WHERE hidden_at IS NULL),
+                (SELECT count(*) FROM direct_messages WHERE hidden_at IS NULL)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(marks, (2, 2));
 }
 
 /// Migrations 0022 and 0023 were written at the same time, in two branches.
