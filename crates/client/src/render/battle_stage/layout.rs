@@ -255,6 +255,8 @@ pub struct Layout {
 pub const BALLOON_LEAST: f64 = 180.0;
 
 const TAG_H: f64 = 21.0;
+/// How far over a near player's picture its tag starts.
+const TAG_RISE: f64 = 25.0;
 /// The narrowest a tag may get: three or four letters.
 pub const LEAST_TAG: f64 = 36.0;
 /// The room of the "your turn" arrow over a tag (the group battle's).
@@ -354,8 +356,8 @@ pub fn layout(view: View, far: &Far, body: Body, near: &Near, target: usize) -> 
         ry: 10.0 * k,
     };
 
-    let (feet, near_platform) =
-        near_feet(view, count, target, near_zoom, far_figure.body, near_plate);
+    let plates = (far_plate, near_plate);
+    let (feet, near_platform) = near_feet(view, count, target, near_zoom, far_figure.body, plates);
     // Book ch. 13 (iterators): one figure per pair of feet, in their order.
     let near_figures: Vec<Figure> = feet
         .iter()
@@ -430,7 +432,9 @@ pub fn layout(view: View, far: &Far, body: Body, near: &Near, target: usize) -> 
     }
 }
 
-/// The far side's life, the near side's life and the close button.
+/// The far side's life, the near side's life and the close button. The far
+/// plate holds the same four lines for one player and for a group: 91 px on a
+/// computer and 82 px on a phone, where alone it has some air.
 fn plates(view: View, group: bool) -> (Area, Area, Area) {
     let (w, h) = (view.w, view.h);
     let area = |x: f64, y: f64, w: f64, h: f64| Area { x, y, w, h };
@@ -438,7 +442,7 @@ fn plates(view: View, group: bool) -> (Area, Area, Area) {
         // Closer to the corners on a low stage, and lower themselves.
         let (edge, far_h, near_h, under) = match (is_low(view), group) {
             (true, _) => (2.0, 66.0, 50.0, 4.0),
-            (false, true) => (6.0, 78.0, 58.0, 12.0),
+            (false, true) => (6.0, 82.0, 58.0, 12.0),
             (false, false) => (6.0, 92.0, 66.0, 12.0),
         };
         let near_w = if group { 112.0 } else { 146.0 };
@@ -450,7 +454,7 @@ fn plates(view: View, group: bool) -> (Area, Area, Area) {
     } else {
         let near_h = if group { 50.0 } else { 72.0 };
         (
-            area(10.0, 10.0, 320.0, 85.0),
+            area(10.0, 10.0, 320.0, 91.0),
             area(w - 280.0, h - 16.0 - near_h, 270.0, near_h),
             area(w - 52.0, 8.0, 44.0, 44.0),
         )
@@ -555,10 +559,12 @@ fn near_feet(
     target: usize,
     zoom: i32,
     far: Area,
-    plate: Area,
+    (far_plate, plate): (Area, Area),
 ) -> (Vec<(f64, f64)>, Oval) {
     let phone = is_phone(view);
     let (w, h) = (view.w, view.h);
+    // An art pixel's size, and a player's picture's width, in CSS pixels.
+    let art = f64::from(zoom) / view.dpr;
     let picture = f64::from(sprite::SPRITE_W * zoom) / view.dpr;
     let (platform_y, ry) = if phone {
         (h - 24.0, 22.0)
@@ -601,6 +607,8 @@ fn near_feet(
     let first = (centre - space * gaps / 2.0)
         .min(to - space * gaps)
         .max(from);
+    // How far back the tag over a head is still under the far plate.
+    let deepest = h - f64::from(sprite::FOOT_ROW) * art - TAG_RISE - far_plate.bottom() - GAP;
     let feet = (0..count)
         .map(|i| {
             // Every other one stands a step back, counted from the one in
@@ -610,7 +618,7 @@ fn near_feet(
                 (true, true) => 38.0,
                 (true, false) => 12.0,
                 // Less on a short stage, to keep under the far plate.
-                (false, true) => (h * 0.12).min(44.0),
+                (false, true) => (h * 0.12).min(44.0).min(deepest).max(16.0),
                 (false, false) => 16.0,
             };
             ((first + space * i as f64).floor(), h - up)
@@ -623,7 +631,7 @@ fn near_feet(
 /// The top of the tag over a near player: over the picture's first row, so
 /// over any hair, less the tag's gap.
 fn tag_top(view: View, near: &Figure) -> f64 {
-    f64::from(near.top) / view.dpr - 25.0
+    f64::from(near.top) / view.dpr - TAG_RISE
 }
 
 /// The other player's name, over the head and as wide as the plate and the
