@@ -50,6 +50,11 @@ track = "kotlin"
 name = "pilha.kt"
 command = "kotlinc pilha.kt -include-runtime -d pilha.jar && java -jar pilha.jar"
 
+[[chapters.files.variants]]
+track = "php"
+name = "pilha.php"
+command = "php pilha.php"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -177,6 +182,26 @@ role = "example"
 lang = "kotlin"
 command = "kotlinc soma_aninhada.kt -include-runtime -d soma_aninhada.jar && java -jar soma_aninhada.jar"
 
+[[chapters.variants]]
+track = "php"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-importacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-7"
+
+[[chapters.variants.files]]
+name = "soma_aninhada.php"
+role = "example"
+lang = "php"
+command = "php soma_aninhada.php"
+
 [[chapters]]
 index = 3
 
@@ -215,6 +240,11 @@ command = "node fibonacci.ts"
 track = "kotlin"
 name = "fibonacci.kt"
 command = "kotlinc fibonacci.kt -include-runtime -d fibonacci.jar && java -jar fibonacci.jar"
+
+[[chapters.files.variants]]
+track = "php"
+name = "fibonacci.php"
+command = "php fibonacci.php"
 
 [[chapters]]
 index = 4
