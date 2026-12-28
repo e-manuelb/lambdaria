@@ -390,6 +390,8 @@ Delivery. The honorifics are in the table above.
 | Mestre Evaristo Sineta | Master Evaristo Chime | `Sineta` is a small bell |
 | Mestra Quitéria Cadeado | Master Quiteria Padlock | `Cadeado` is a padlock |
 | Mestre Honório Esteira | Master Honorio Belt | `Esteira` is a conveyor belt |
+| Mestre Ramiro Biela | Master Ramiro Biela | `Biela` is a connecting rod, an engine part; kept as his surname |
+| Mestra Clotilde Ralo | Master Clotilde Ralo | `Ralo` is a drain; kept as her surname |
 
 ### Epithets and qualifiers
 
