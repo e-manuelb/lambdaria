@@ -311,6 +311,94 @@ rodar("e4f5a6b", new Set(["testes"]));
 21 = "Staging e produção recebem o MESMO digest: o que foi testado é o que vai ao ar."
 ```
 
+```cpp name=esteira.cpp
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <format>
+#include <print>
+#include <set>
+#include <string>
+
+// SHA-256 feito a mao (a std nao tem); vale ate 55 bytes
+std::string digest(const std::string& s) {
+    std::array<std::uint32_t, 64> k{
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2};
+    std::array<std::uint8_t, 64> m{};
+    for (std::size_t i = 0; i < s.size(); i++)
+        m[i] = static_cast<std::uint8_t>(s[i]);
+    m[s.size()] = 0x80;
+    m[62] = static_cast<std::uint8_t>(s.size() * 8 >> 8);
+    m[63] = static_cast<std::uint8_t>(s.size() * 8);
+
+    std::uint32_t w[64]{};
+    for (int i = 0; i < 64; i++)
+        w[i / 4] = w[i / 4] << 8 | m[i];
+    for (int i = 16; i < 64; i++) {
+        auto s0 = std::rotr(w[i - 15], 7) ^ std::rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        auto s1 = std::rotr(w[i - 2], 17) ^ std::rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    std::uint32_t a = 0x6a09e667, b = 0xbb67ae85, c = 0x3c6ef372, d = 0xa54ff53a;
+    std::uint32_t e = 0x510e527f, f = 0x9b05688c, g = 0x1f83d9ab, h = 0x5be0cd19;
+    std::uint32_t h0 = a, h1 = b;
+    for (int i = 0; i < 64; i++) {
+        auto t1 = h + (std::rotr(e, 6) ^ std::rotr(e, 11) ^ std::rotr(e, 25)) +
+                  ((e & f) ^ (~e & g)) + k[i] + w[i];
+        auto t2 =
+            (std::rotr(a, 2) ^ std::rotr(a, 13) ^ std::rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+        h = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2;
+    }
+    return std::format("sha256:{:08x}{:04x}", h0 + a, (h1 + b) >> 16);
+}
+
+void rodar(const std::string& commit, const std::set<std::string>& falham) {
+    std::println("== commit {}", commit);
+    // build once: a imagem nasce uma vez so
+    std::string img = "pedidos@" + digest(commit);
+    for (std::string etapa : {"build", "testes", "imagem", "staging", "smoke", "producao"}) {
+        if (falham.contains(etapa)) {
+            std::println("  X {}: esteira para aqui", etapa);
+            return;
+        }
+        bool deploy = etapa == "staging" || etapa == "producao";
+        std::println("  ok {}{}", etapa, deploy ? " <- " + img : "");
+    }
+}
+
+int main() {
+    rodar("a1b2c3d", {});
+    rodar("e4f5a6b", {"testes"});
+}
+```
+
+```output
+== commit a1b2c3d
+  ok build
+  ok testes
+  ok imagem
+  ok staging <- pedidos@sha256:c660617cef9b
+  ok smoke
+  ok producao <- pedidos@sha256:c660617cef9b
+== commit e4f5a6b
+  ok build
+  X testes: esteira para aqui
+```
+
+```notes
+53 = "A imagem nasce uma vez, antes de qualquer ambiente. O digest vem do commit."
+60 = "Staging e produção recebem o MESMO digest: o que foi testado é o que vai para o ar."
+```
+
 ## incidente-commit.log
 
 {{quiz:c1-incident-1}}
@@ -718,6 +806,75 @@ PROMOVIDO
 43 = "O pool pequeno só estoura com carga: 5% passa, 25% falha. Por isso o peso sobe em degraus."
 ```
 
+```cpp name=analise_canary.cpp
+#include <print>
+#include <string>
+#include <vector>
+
+struct Janela {
+    int peso;
+    long reqS, errS, reqC, errC;
+};
+
+const long AMOSTRA_MINIMA = 500;
+const double MARGEM = 0.01;
+const int FALHAS_TOLERADAS = 1;
+
+double taxa(long err, long req) { return static_cast<double>(err) / req; }
+
+std::string avaliar(const Janela& w) {
+    if (w.reqC < AMOSTRA_MINIMA)
+        return "INCONCLUSIVO";
+    double estavel = taxa(w.errS, w.reqS);
+    double canary = taxa(w.errC, w.reqC);
+    return canary <= estavel + MARGEM ? "PASSOU" : "FALHOU";
+}
+
+void executar(const std::string& nome, const std::vector<Janela>& janelas) {
+    std::println("== {}", nome);
+    int falhas = 0;
+    for (const auto& w : janelas) {
+        std::string v = avaliar(w);
+        std::println("peso {:2}% | estavel {:.2f}% | canary {:.2f}% ({} req) -> {}", w.peso,
+                     100 * taxa(w.errS, w.reqS), 100 * taxa(w.errC, w.reqC), w.reqC, v);
+        if (v == "FALHOU" && ++falhas > FALHAS_TOLERADAS) {
+            std::println("ROLLBACK: peso 0%");
+            return;
+        }
+        if (v == "PASSOU")
+            falhas = 0;
+    }
+    std::println("PROMOVIDO");
+}
+
+int main() {
+    executar("bug que so aparece com carga", {{5, 19'000, 95, 1'000, 7},
+                                              {25, 15'000, 75, 5'000, 160},
+                                              {25, 15'000, 78, 5'000, 410},
+                                              {50, 10'000, 50, 10'000, 1'200}});
+    executar("madrugada com pouco trafego", {{5, 2'280, 11, 120, 3}, {5, 11'400, 57, 600, 3}});
+}
+```
+
+```output
+== bug que so aparece com carga
+peso  5% | estavel 0.50% | canary 0.70% (1000 req) -> PASSOU
+peso 25% | estavel 0.50% | canary 3.20% (5000 req) -> FALHOU
+peso 25% | estavel 0.52% | canary 8.20% (5000 req) -> FALHOU
+ROLLBACK: peso 0%
+== madrugada com pouco trafego
+peso  5% | estavel 0.48% | canary 2.50% (120 req) -> INCONCLUSIVO
+peso  5% | estavel 0.50% | canary 0.50% (600 req) -> PASSOU
+PROMOVIDO
+```
+
+```notes
+17 = "Com 120 requisições, 1 erro vale quase 1 ponto percentual. Amostra pequena engana."
+19 = "Compara com a estável do mesmo intervalo: banco lento para todos não é culpa do canary."
+32 = "A estável nunca saiu do ar. Rollback é só roteamento."
+43 = "O pool pequeno só estoura com carga: a 5% passa, a 25% falha. Por isso o peso sobe em etapas."
+```
+
 ```panel
 kind = "list"
 title = "No cluster"
@@ -1077,6 +1234,68 @@ expand/contract
 42 = "O passo destrutivo vem por último e sozinho: aqui o rollback para a v2 já não existe."
 ```
 
+```cpp name=expand_contract.cpp
+#include <algorithm>
+#include <map>
+#include <print>
+#include <set>
+#include <string>
+#include <vector>
+
+using Colunas = std::set<std::string>;
+
+const std::map<std::string, Colunas> USA{
+    {"v1", {"cpf"}}, {"v2", {"cpf", "documento"}}, {"v3", {"documento"}}};
+
+struct Passo {
+    std::string nome;
+    Colunas esquema;
+    std::vector<std::string> rodando;
+    std::string volta;
+};
+
+bool serve(const Passo& p, const std::string& v) {
+    return std::ranges::includes(p.esquema, USA.at(v));
+}
+
+void rodar(const std::string& nome, const std::vector<Passo>& passos) {
+    std::println("{}", nome);
+    for (const auto& p : passos) {
+        std::vector<std::string> quebram;
+        for (const auto& v : p.rodando)
+            if (!serve(p, v))
+                quebram.push_back(v);
+        std::println("  {}: quebram {::} | volta p/ {}: {}", p.nome, quebram, p.volta,
+                     serve(p, p.volta) ? "ok" : "QUEBRA");
+    }
+}
+
+int main() {
+    Colunas cd{"cpf", "documento"};
+    Colunas d{"documento"};
+    rodar("tudo de uma vez", {{"RENAME cpf p/ documento", d, {"v1", "v3"}, "v1"}});
+    rodar("expand/contract", {{"ADD documento", cd, {"v1"}, "v1"},
+                              {"deploy v2", cd, {"v1", "v2"}, "v1"},
+                              {"deploy v3", cd, {"v2", "v3"}, "v2"},
+                              {"DROP cpf", d, {"v3"}, "v2"}});
+}
+```
+
+```output
+tudo de uma vez
+  RENAME cpf p/ documento: quebram [v1] | volta p/ v1: QUEBRA
+expand/contract
+  ADD documento: quebram [] | volta p/ v1: ok
+  deploy v2: quebram [] | volta p/ v1: ok
+  deploy v3: quebram [] | volta p/ v2: ok
+  DROP cpf: quebram [] | volta p/ v2: QUEBRA
+```
+
+```notes
+21 = "O esquema serve à versão se tiver todas as colunas que ela usa."
+43 = "O passo destrutivo vem por último e sozinho: aqui o rollback para a v2 já não existe."
+```
+
 # Implantar não é liberar
 
 - Feature flag separa implantar (o código está em produção) de liberar (o cliente vê). Desligar a flag é mais rápido que qualquer rollback.
@@ -1401,6 +1620,81 @@ flag que não existe: false
 32 = "Sem build nem deploy: basta zerar o percentual."
 ```
 
+```cpp name=feature_flags.cpp
+#include <cstdint>
+#include <map>
+#include <print>
+#include <string>
+#include <vector>
+
+// flag -> % liberado (vem de um servico de flags)
+std::map<std::string, int> pct;
+
+// CRC-32 feito a mao (o mesmo do zip)
+std::uint32_t crc32(const std::string& s) {
+    std::uint32_t crc = 0xFFFFFFFF;
+    for (unsigned char byte : s) {
+        crc ^= byte;
+        for (int i = 0; i < 8; i++)
+            crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320 : 0);
+    }
+    return ~crc;
+}
+
+// balde 0 a 99: depende da flag e do cliente
+int balde(const std::string& flag, const std::string& cli) {
+    return static_cast<int>(crc32(flag + ":" + cli) % 100);
+}
+
+bool ligada(const std::string& flag, const std::string& cli) {
+    auto it = pct.find(flag);
+    int p = it == pct.end() ? 0 : it->second;
+    return balde(flag, cli) < p;
+}
+
+int ligados(const std::string& flag) {
+    int n = 0;
+    for (int i = 1; i <= 10'000; i++)
+        if (ligada(flag, "cliente-" + std::to_string(i)))
+            n++;
+    return n;
+}
+
+int main() {
+    std::string f = "pix-parcelado"; // Pix: pagamento instantaneo
+    pct[f] = 10;
+    std::println("10%: {} de 10000", ligados(f));
+    std::vector<bool> antes(10'001);
+    for (int i = 1; i <= 10'000; i++)
+        antes[i] = ligada(f, "cliente-" + std::to_string(i));
+    pct[f] = 50;
+    int perderam = 0;
+    for (int i = 1; i <= 10'000; i++)
+        if (antes[i] && !ligada(f, "cliente-" + std::to_string(i)))
+            perderam++;
+    std::println("50%: {} de 10000, perderam: {}", ligados(f), perderam);
+    std::string c = "cliente-42";
+    std::println("{} no balde {}: {}", c, balde(f, c), ligada(f, c));
+    pct[f] = 0;
+    std::println("kill switch: {}", ligados(f));
+    std::println("flag que nao existe: {}", ligada("flag-esquecida", c));
+}
+```
+
+```output
+10%: 981 de 10000
+50%: 5008 de 10000, perderam: 0
+cliente-42 no balde 50: false
+kill switch: 0
+flag que nao existe: false
+```
+
+```notes
+23 = "O nome da flag espalha o risco entre os clientes. Sem ele, os mesmos 10% recebem todas as novidades primeiro."
+28 = "Flag desconhecida é desligada: padrão seguro."
+55 = "Nenhum build, nenhum deploy: só zerar o percentual."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1625,6 +1919,41 @@ diferenças: 1
 
 ```notes
 13 = "O resultado novo é calculado e nunca é devolvido."
+```
+
+```cpp name=lancamento_escuro.cpp
+#include <print>
+#include <vector>
+
+int freteAntigo(int gramas) { return gramas <= 1000 ? 1500 : 2500; }
+
+int freteNovo(int gramas) { return gramas < 1000 ? 1500 : 2500; }
+
+int main() {
+    int diferencas = 0;
+    std::vector<int> exibidos;
+    for (int gramas : {300, 1000, 1800}) {
+        int frete = freteAntigo(gramas);
+        int escuro = freteNovo(gramas); // ninguem ve
+        if (escuro != frete) {
+            diferencas++;
+            std::println("difere em {} g: antigo {}, novo {}", gramas, frete, escuro);
+        }
+        exibidos.push_back(frete);
+    }
+    std::println("cliente viu: {}", exibidos);
+    std::println("diferencas: {}", diferencas);
+}
+```
+
+```output
+difere em 1000 g: antigo 1500, novo 2500
+cliente viu: [1500, 1500, 2500]
+diferencas: 1
+```
+
+```notes
+18 = "O resultado novo é calculado e nunca devolvido."
 ```
 
 ## armadilha-escuro.java

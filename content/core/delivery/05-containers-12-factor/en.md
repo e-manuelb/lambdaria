@@ -433,6 +433,70 @@ dependencies first, changed lock: 4 of 5
 28 = "RUN doesn't look at files: only at the command text and the layer below."
 ```
 
+```cpp name=layers.cpp
+#include <print>
+#include <string>
+#include <vector>
+
+// Dockerfile instruction and what it reads
+struct Step {
+    std::string text, reads;
+};
+
+void build(const std::string& name, const std::vector<Step>& df, const std::string& changed) {
+    int rebuilt = 0;
+    std::string lines;
+    bool cache = true;
+    for (const auto& p : df) {
+        // lost the cache: the ones above redo
+        cache = cache && !p.reads.contains(changed);
+        if (!cache)
+            rebuilt++;
+        lines += (cache ? "  CACHE " : "  REDO  ") + p.text + "\n";
+    }
+    std::println("{}, changed {}: {} of {}", name, changed, rebuilt, df.size());
+    std::print("{}", lines);
+}
+
+int main() {
+    std::vector<Step> allTogether{{"FROM cpp-build:1", "base"},
+                                  {"COPY . .", "vcpkg.json src"},
+                                  {"RUN vcpkg install && cmake --build b", ""}};
+    std::vector<Step> layers{{"FROM cpp-build:1", "base"},
+                             {"COPY vcpkg.json .", "vcpkg.json"},
+                             {"RUN vcpkg install", ""},
+                             {"COPY CMakeLists.txt src/ .", "src"},
+                             {"RUN cmake --build b", ""}};
+    build("COPY . . first", allTogether, "src");
+    build("deps first", layers, "src");
+    build("deps first", layers, "vcpkg.json");
+}
+```
+
+```output
+COPY . . first, changed src: 2 of 3
+  CACHE FROM cpp-build:1
+  REDO  COPY . .
+  REDO  RUN vcpkg install && cmake --build b
+deps first, changed src: 2 of 5
+  CACHE FROM cpp-build:1
+  CACHE COPY vcpkg.json .
+  CACHE RUN vcpkg install
+  REDO  COPY CMakeLists.txt src/ .
+  REDO  RUN cmake --build b
+deps first, changed vcpkg.json: 4 of 5
+  CACHE FROM cpp-build:1
+  REDO  COPY vcpkg.json .
+  REDO  RUN vcpkg install
+  REDO  COPY CMakeLists.txt src/ .
+  REDO  RUN cmake --build b
+```
+
+```notes
+16 = "Lose the cache once and you lose it for everything above, even layers with identical content."
+31 = "RUN doesn't look at files: only at the command text and the layer below."
+```
+
 ## Dockerfile
 
 {{quiz:c2-trap-1}}
@@ -852,6 +916,87 @@ fun main() {
 ## incidente-oom.log
 
 {{quiz:c3-incident-5}}
+
+# C++ inside the limit {track=c-cpp}
+
+- Past the limit, the kernel kills the process (exit 137): no exception comes and no destructor runs.
+- `std::thread::hardware_concurrency()` counts the machine's cores, not the pod's quota: I size pools from configuration or from `cpu.max`.
+- Memory counts when it is written: `reserve` alone takes addresses, not RAM.
+- `clear()` empties a vector but keeps its capacity.
+
+## ideia.md
+
+```md
+# Ask how much fits in the room
+- The limit belongs to the cgroup: `memory.max` and `cpu.max` in `/sys/fs/cgroup`.
+- There is no garbage collector: what the code doesn't free stays.
+- Each thread costs a stack, plus its own buffers.
+- Pool size: quota ÷ period, rounded up.
+- Loaded code and file cache count too.
+```
+
+```panel
+kind = "table"
+title = "Measured with --cpus=2 --memory=1g"
+header = ["What the program looked at", "Value"]
+rows = [
+  ["`hardware_concurrency()`", "14, the machine's cores"],
+  ["`cpu.max`", "`200000 100000`"],
+  ["RSS before and after `reserve` of 256 MiB", "6 and 6 MiB"],
+  ["RSS after writing the 256 MiB", "262 MiB"],
+]
+```
+
+## fits.cpp
+
+```cpp
+#include <print>
+#include <sstream>
+#include <string>
+
+const int LIMIT = 1024;    // MiB
+const int BASE = 200;      // the idle process
+const int PER_WORKER = 16; // stack + buffer
+
+// cpu.max: "quota period"
+int cpus(const std::string& cpu_max) {
+    std::istringstream in(cpu_max);
+    int quota = 0, period = 0;
+    in >> quota >> period;
+    return (quota + period - 1) / period;
+}
+
+void count(int workers) {
+    int sum = BASE + workers * PER_WORKER;
+    int spare = LIMIT - sum;
+    std::println("{} workers: {} + {} x {} = {} MiB", workers, BASE, workers, PER_WORKER, sum);
+    if (spare < 0)
+        std::println("    over the limit: OOMKilled");
+    else
+        std::println("    fits, {} MiB to spare", spare);
+}
+
+int main() {
+    count(64); // one per core of the machine
+    count(cpus("200000 100000"));
+}
+```
+
+```output
+64 workers: 200 + 64 x 16 = 1224 MiB
+    over the limit: OOMKilled
+2 workers: 200 + 2 x 16 = 232 MiB
+    fits, 792 MiB to spare
+```
+
+```notes
+14 = "`200000 100000` is 2 CPUs: 200 ms of CPU every 100 ms period."
+28 = "On a 64-core machine, this is the number `hardware_concurrency()` would give, whatever the pod's quota."
+```
+
+## incidente-oom.log
+
+{{quiz:c3-incident-6}}
 
 # Disposable and stateless
 

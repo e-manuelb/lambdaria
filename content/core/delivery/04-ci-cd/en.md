@@ -311,6 +311,94 @@ run("e4f5a6b", new Set(["tests"]));
 21 = "Staging and production get the SAME digest: what was tested is what goes live."
 ```
 
+```cpp name=pipeline.cpp
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <format>
+#include <print>
+#include <set>
+#include <string>
+
+// SHA-256 by hand (std has none); for up to 55 bytes
+std::string digest(const std::string& s) {
+    std::array<std::uint32_t, 64> k{
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2};
+    std::array<std::uint8_t, 64> m{};
+    for (std::size_t i = 0; i < s.size(); i++)
+        m[i] = static_cast<std::uint8_t>(s[i]);
+    m[s.size()] = 0x80;
+    m[62] = static_cast<std::uint8_t>(s.size() * 8 >> 8);
+    m[63] = static_cast<std::uint8_t>(s.size() * 8);
+
+    std::uint32_t w[64]{};
+    for (int i = 0; i < 64; i++)
+        w[i / 4] = w[i / 4] << 8 | m[i];
+    for (int i = 16; i < 64; i++) {
+        auto s0 = std::rotr(w[i - 15], 7) ^ std::rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        auto s1 = std::rotr(w[i - 2], 17) ^ std::rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    std::uint32_t a = 0x6a09e667, b = 0xbb67ae85, c = 0x3c6ef372, d = 0xa54ff53a;
+    std::uint32_t e = 0x510e527f, f = 0x9b05688c, g = 0x1f83d9ab, h = 0x5be0cd19;
+    std::uint32_t h0 = a, h1 = b;
+    for (int i = 0; i < 64; i++) {
+        auto t1 = h + (std::rotr(e, 6) ^ std::rotr(e, 11) ^ std::rotr(e, 25)) +
+                  ((e & f) ^ (~e & g)) + k[i] + w[i];
+        auto t2 =
+            (std::rotr(a, 2) ^ std::rotr(a, 13) ^ std::rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+        h = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2;
+    }
+    return std::format("sha256:{:08x}{:04x}", h0 + a, (h1 + b) >> 16);
+}
+
+void run(const std::string& commit, const std::set<std::string>& failing) {
+    std::println("== commit {}", commit);
+    // build once: the image is born only once
+    std::string img = "orders@" + digest(commit);
+    for (std::string stage : {"build", "tests", "image", "staging", "smoke", "production"}) {
+        if (failing.contains(stage)) {
+            std::println("  X {}: pipeline stops here", stage);
+            return;
+        }
+        bool deploy = stage == "staging" || stage == "production";
+        std::println("  ok {}{}", stage, deploy ? " <- " + img : "");
+    }
+}
+
+int main() {
+    run("a1b2c3d", {});
+    run("e4f5a6b", {"tests"});
+}
+```
+
+```output
+== commit a1b2c3d
+  ok build
+  ok tests
+  ok image
+  ok staging <- orders@sha256:c660617cef9b
+  ok smoke
+  ok production <- orders@sha256:c660617cef9b
+== commit e4f5a6b
+  ok build
+  X tests: pipeline stops here
+```
+
+```notes
+53 = "The image is born once, before any environment. The digest comes from the commit."
+60 = "Staging and production get the SAME digest: what was tested is what goes live."
+```
+
 ## incidente-commit.log
 
 {{quiz:c1-incident-1}}
@@ -718,6 +806,75 @@ PROMOTED
 43 = "The small pool only blows up under load: 5% passes, 25% fails. Hence the weight rises in steps."
 ```
 
+```cpp name=canary_analysis.cpp
+#include <print>
+#include <string>
+#include <vector>
+
+struct Window {
+    int weight;
+    long reqS, errS, reqC, errC;
+};
+
+const long MIN_SAMPLE = 500;
+const double MARGIN = 0.01;
+const int TOLERATED_FAILURES = 1;
+
+double rate(long err, long req) { return static_cast<double>(err) / req; }
+
+std::string evaluate(const Window& w) {
+    if (w.reqC < MIN_SAMPLE)
+        return "INCONCLUSIVE";
+    double stable = rate(w.errS, w.reqS);
+    double canary = rate(w.errC, w.reqC);
+    return canary <= stable + MARGIN ? "PASSED" : "FAILED";
+}
+
+void execute(const std::string& name, const std::vector<Window>& windows) {
+    std::println("== {}", name);
+    int failures = 0;
+    for (const auto& w : windows) {
+        std::string v = evaluate(w);
+        std::println("weight {:2}% | stable {:.2f}% | canary {:.2f}% ({} req) -> {}", w.weight,
+                     100 * rate(w.errS, w.reqS), 100 * rate(w.errC, w.reqC), w.reqC, v);
+        if (v == "FAILED" && ++failures > TOLERATED_FAILURES) {
+            std::println("ROLLBACK: weight 0%");
+            return;
+        }
+        if (v == "PASSED")
+            failures = 0;
+    }
+    std::println("PROMOTED");
+}
+
+int main() {
+    execute("bug that only shows up under load", {{5, 19'000, 95, 1'000, 7},
+                                                  {25, 15'000, 75, 5'000, 160},
+                                                  {25, 15'000, 78, 5'000, 410},
+                                                  {50, 10'000, 50, 10'000, 1'200}});
+    execute("night with little traffic", {{5, 2'280, 11, 120, 3}, {5, 11'400, 57, 600, 3}});
+}
+```
+
+```output
+== bug that only shows up under load
+weight  5% | stable 0.50% | canary 0.70% (1000 req) -> PASSED
+weight 25% | stable 0.50% | canary 3.20% (5000 req) -> FAILED
+weight 25% | stable 0.52% | canary 8.20% (5000 req) -> FAILED
+ROLLBACK: weight 0%
+== night with little traffic
+weight  5% | stable 0.48% | canary 2.50% (120 req) -> INCONCLUSIVE
+weight  5% | stable 0.50% | canary 0.50% (600 req) -> PASSED
+PROMOTED
+```
+
+```notes
+17 = "With 120 requests, 1 error is almost 1 point. A small sample misleads."
+19 = "Same-interval comparison: a slow database for everyone isn't the canary's fault."
+32 = "The stable never went offline. Rollback is just routing."
+43 = "The small pool only blows up under load: 5% passes, 25% fails. Hence the weight rises in steps."
+```
+
 ```panel
 kind = "list"
 title = "In the cluster"
@@ -1077,6 +1234,68 @@ expand/contract
 42 = "The destructive step comes last and alone: here the rollback to v2 no longer exists."
 ```
 
+```cpp name=expand_contract.cpp
+#include <algorithm>
+#include <map>
+#include <print>
+#include <set>
+#include <string>
+#include <vector>
+
+using Columns = std::set<std::string>;
+
+const std::map<std::string, Columns> USES{
+    {"v1", {"cpf"}}, {"v2", {"cpf", "document"}}, {"v3", {"document"}}};
+
+struct Step {
+    std::string name;
+    Columns schema;
+    std::vector<std::string> running;
+    std::string rollbackTo;
+};
+
+bool serves(const Step& p, const std::string& v) {
+    return std::ranges::includes(p.schema, USES.at(v));
+}
+
+void run(const std::string& name, const std::vector<Step>& steps) {
+    std::println("{}", name);
+    for (const auto& p : steps) {
+        std::vector<std::string> breaking;
+        for (const auto& v : p.running)
+            if (!serves(p, v))
+                breaking.push_back(v);
+        std::println("  {}: breaks {::} | back to {}: {}", p.name, breaking, p.rollbackTo,
+                     serves(p, p.rollbackTo) ? "ok" : "BREAKS");
+    }
+}
+
+int main() {
+    Columns cd{"cpf", "document"};
+    Columns d{"document"};
+    run("all at once", {{"RENAME cpf to document", d, {"v1", "v3"}, "v1"}});
+    run("expand/contract", {{"ADD document", cd, {"v1"}, "v1"},
+                            {"deploy v2", cd, {"v1", "v2"}, "v1"},
+                            {"deploy v3", cd, {"v2", "v3"}, "v2"},
+                            {"DROP cpf", d, {"v3"}, "v2"}});
+}
+```
+
+```output
+all at once
+  RENAME cpf to document: breaks [v1] | back to v1: BREAKS
+expand/contract
+  ADD document: breaks [] | back to v1: ok
+  deploy v2: breaks [] | back to v1: ok
+  deploy v3: breaks [] | back to v2: ok
+  DROP cpf: breaks [] | back to v2: BREAKS
+```
+
+```notes
+21 = "The schema serves the version if it has all the columns that version uses."
+43 = "The destructive step comes last and alone: here the rollback to v2 no longer exists."
+```
+
 # Deploying is not releasing
 
 - A feature flag separates deploying (the code is in production) from releasing (the customer sees it). Turning the flag off is faster than any rollback.
@@ -1401,6 +1620,81 @@ flag that doesn't exist: false
 32 = "No build, no deploy: just zero the percentage."
 ```
 
+```cpp name=feature_flags.cpp
+#include <cstdint>
+#include <map>
+#include <print>
+#include <string>
+#include <vector>
+
+// flag -> % released (comes from a flag service)
+std::map<std::string, int> pct;
+
+// CRC-32 by hand (the same as in zip)
+std::uint32_t crc32(const std::string& s) {
+    std::uint32_t crc = 0xFFFFFFFF;
+    for (unsigned char byte : s) {
+        crc ^= byte;
+        for (int i = 0; i < 8; i++)
+            crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320 : 0);
+    }
+    return ~crc;
+}
+
+// bucket 0 to 99: depends on the flag and the customer
+int bucket(const std::string& flag, const std::string& cust) {
+    return static_cast<int>(crc32(flag + ":" + cust) % 100);
+}
+
+bool enabled(const std::string& flag, const std::string& cust) {
+    auto it = pct.find(flag);
+    int p = it == pct.end() ? 0 : it->second;
+    return bucket(flag, cust) < p;
+}
+
+int enabledCount(const std::string& flag) {
+    int n = 0;
+    for (int i = 1; i <= 10'000; i++)
+        if (enabled(flag, "customer-" + std::to_string(i)))
+            n++;
+    return n;
+}
+
+int main() {
+    std::string f = "pix-installments"; // Pix: Brazil's instant payment system
+    pct[f] = 10;
+    std::println("10%: {} of 10000", enabledCount(f));
+    std::vector<bool> before(10'001);
+    for (int i = 1; i <= 10'000; i++)
+        before[i] = enabled(f, "customer-" + std::to_string(i));
+    pct[f] = 50;
+    int lost = 0;
+    for (int i = 1; i <= 10'000; i++)
+        if (before[i] && !enabled(f, "customer-" + std::to_string(i)))
+            lost++;
+    std::println("50%: {} of 10000, lost: {}", enabledCount(f), lost);
+    std::string c = "customer-42";
+    std::println("{} in bucket {}: {}", c, bucket(f, c), enabled(f, c));
+    pct[f] = 0;
+    std::println("kill switch: {}", enabledCount(f));
+    std::println("flag that doesn't exist: {}", enabled("forgotten-flag", c));
+}
+```
+
+```output
+10%: 1009 of 10000
+50%: 5009 of 10000, lost: 0
+customer-42 in bucket 49: true
+kill switch: 0
+flag that doesn't exist: false
+```
+
+```notes
+23 = "The flag name spreads the risk across customers. Without it, the same 10% get every novelty first."
+28 = "An unknown flag is off: a safe default."
+55 = "No build, no deploy: just zero the percentage."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1625,6 +1919,41 @@ mismatches: 1
 
 ```notes
 13 = "The new result is computed and never returned."
+```
+
+```cpp name=dark_launch.cpp
+#include <print>
+#include <vector>
+
+int oldFee(int grams) { return grams <= 1000 ? 1500 : 2500; }
+
+int newFee(int grams) { return grams < 1000 ? 1500 : 2500; }
+
+int main() {
+    int mismatches = 0;
+    std::vector<int> shown;
+    for (int grams : {300, 1000, 1800}) {
+        int fee = oldFee(grams);
+        int dark = newFee(grams); // never shown
+        if (dark != fee) {
+            mismatches++;
+            std::println("differs at {} g: old {}, new {}", grams, fee, dark);
+        }
+        shown.push_back(fee);
+    }
+    std::println("customer saw: {}", shown);
+    std::println("mismatches: {}", mismatches);
+}
+```
+
+```output
+differs at 1000 g: old 1500, new 2500
+customer saw: [1500, 1500, 2500]
+mismatches: 1
+```
+
+```notes
+18 = "The new result is computed and never returned."
 ```
 
 ## trap-dark.java

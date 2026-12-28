@@ -413,6 +413,65 @@ test at bancada.test.ts:20:1
 22 = "A cobrança repassou o `undefined`: o erro só aparece no assert."
 ```
 
+```cpp name=teste_bancada.cpp
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "doctest.h"
+
+#include <functional>
+#include <map>
+#include <stdexcept>
+#include <string>
+
+using Gateway = std::function<std::string(long)>;
+
+struct Cobranca {
+    Gateway gateway;
+
+    std::string cobrar(long c) const {
+        if (c <= 0)
+            throw std::invalid_argument("valor <= 0");
+        return gateway(c);
+    }
+};
+
+// duble: devolve o combinado; senao, vazio
+Gateway dubla(std::map<long, std::string> m) {
+    return [m](long c) mutable { return m[c]; };
+}
+
+// arrange, act, assert; cenario proprio
+TEST_CASE("autoriza 1990") {
+    Cobranca s{dubla({{1990, "AUT-7"}})};
+    CHECK(s.cobrar(1990) == "AUT-7");
+}
+
+TEST_CASE("roteiro esquecido") {
+    Cobranca s{dubla({})};
+    CHECK(s.cobrar(500) == "AUT-1");
+}
+```
+
+```output
+[doctest] doctest version is "2.5.3"
+[doctest] run with "--help" for options
+===============================================================================
+teste_bancada.cpp:32:
+TEST CASE:  roteiro esquecido
+
+teste_bancada.cpp:34: ERROR: CHECK( s.cobrar(500) == "AUT-1" ) is NOT correct!
+  values: CHECK(  == AUT-1 )
+
+===============================================================================
+[doctest] test cases: 2 | 1 passed | 1 failed | 0 skipped
+[doctest] assertions: 2 | 1 passed | 1 failed |
+[doctest] Status: FAILURE!
+```
+
+```notes
+23 = "Chave sem roteiro: o `operator[]` do mapa cria e devolve uma string vazia, sem reclamar."
+34 = "O dublê devolveu vazio e o service repassou: o erro só aparece no `CHECK`, longe do roteiro que faltou."
+```
+
 ## incidente-refatoracao.log
 
 {{quiz:c2-incident-1}}
@@ -897,6 +956,101 @@ vermelho: ERROR: duplicate key value violates unique constraint "chave_pix_valor
 
 {{quiz:c3-incident-5}}
 
+# Integração: banco de verdade, transação de verdade {track=c-cpp}
+
+- O handler ganha um store falso; o código que fala SQL roda num PostgreSQL de verdade, pela libpq.
+- `PQexec` não lança exceção: confiro o status de cada resultado, no código e no teste.
+- Com rollback, o que espera o COMMIT nunca roda: forço antes do assert.
+- Um objeto guarda desfaz a transação do teste no destrutor, mesmo quando um `REQUIRE` falha.
+
+## ideia.md
+
+```md
+# Ensaio geral no palco de verdade
+- Handler: um store falso, sem banco nenhum.
+- Repositório: um PostgreSQL real, URL em `DATABASE_URL`.
+- `PQexec` devolve um `PGresult` mesmo quando o comando falha.
+- `std::unique_ptr` com `PQclear` libera cada resultado.
+- Um guarda manda `BEGIN` ao nascer e `ROLLBACK` no destrutor.
+- Depois de um erro, a transação recusa comandos até acabar.
+- `SET CONSTRAINTS` escolhe quando o PostgreSQL confere uma adiável.
+```
+
+```notes
+6 = "Ele roda em qualquer saída do teste: no fim, num `return` antecipado ou numa exceção."
+```
+
+```panel
+kind = "table"
+title = "O que a libpq responde"
+header = ["O que aconteceu", "Onde olhar", "Valor"]
+rows = [
+  ["INSERT ou DDL deu certo", "`PQresultStatus`", "`PGRES_COMMAND_OK`"],
+  ["SELECT deu certo", "`PQresultStatus`", "`PGRES_TUPLES_OK`"],
+  ["O comando falhou", "`PQresultStatus`", "`PGRES_FATAL_ERROR`"],
+  ["Chave duplicada", "`PG_DIAG_SQLSTATE`", "`23505`"],
+]
+```
+
+## escrita_atrasada.cpp
+
+```cpp
+#include <print>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+std::set<std::string> banco;
+
+struct Tx {
+    std::vector<std::string> fila;
+
+    void save(const std::string& k) { fila.push_back(k); }
+
+    void flush() {
+        for (const auto& k : fila)
+            if (!banco.insert(k).second)
+                throw std::runtime_error("duplicate key "
+                                         "value violates unique constraint");
+        fila.clear();
+    }
+};
+
+int main() {
+    {
+        Tx tx;
+        tx.save("ana@x.com");
+        tx.save("ana@x.com");
+    }
+    std::println("verde: passou (falso positivo)");
+
+    Tx tx;
+    tx.save("ana@x.com");
+    tx.save("ana@x.com");
+    try {
+        tx.flush();
+    } catch (const std::runtime_error& e) {
+        std::println("vermelho: {}", e.what());
+    }
+}
+```
+
+```output
+verde: passou (falso positivo)
+vermelho: duplicate key value violates unique constraint
+```
+
+```notes
+12 = "No pipeline mode do libpq também: o erro de um comando enfileirado só aparece quando você lê o resultado."
+29 = "O `tx` saiu de escopo e a fila morreu junto: nenhuma constraint viu a escrita."
+35 = "Forçar o envio deixa a checagem rodar."
+```
+
+## incidente-migracao.log
+
+{{quiz:c3-incident-6}}
+
 # Ponta a ponta sem teste instável
 
 - Ponta a ponta é @SpringBootTest com RANDOM_PORT e REST Assured: HTTP de verdade, um teste por fluxo crítico.
@@ -1111,6 +1265,51 @@ steps = [
 ## incidente-lista.log
 
 {{quiz:c4-incident-5}}
+
+# Ponta a ponta sem teste instável {track=c-cpp}
+
+- Ponta a ponta sobe o servidor de verdade numa porta livre e o chama com um cliente de verdade: um teste por fluxo crítico.
+- Chamar a função do handler direto não sobe servidor nenhum.
+- Para algo assíncrono, espero a condição com um prazo, nunca um sleep fixo.
+- Teste instável é bug: quarentena, um ticket com dono e caça às causas de sempre.
+
+## ideia.md
+
+```md
+# O cliente oculto
+- `bind_to_any_port` pega uma porta livre e devolve o número (cpp-httplib).
+- `listen_after_bind` bloqueia: o teste roda numa `std::jthread`.
+- `wait_until_ready` segura o teste até o servidor aceitar.
+- `server.stop()` é o que faz `listen_after_bind` retornar.
+- `std::chrono::steady_clock` não volta no tempo: serve para prazos.
+- O que duas threads tocam pede `std::atomic` ou mutex.
+- Poucos, só fluxos críticos. O primo é o smoke test, no ambiente real, depois do deploy.
+- Um efeito assíncrono (fila, Kafka) não tem hora certa: consulte a condição, com um teto.
+- Teste instável não é azar: rerun ensina o time a ignorar o vermelho. Tire do pipeline que bloqueia (`doctest::skip()` com o ticket), dê um dono e ache a causa: estado compartilhado, relógio real, sleep.
+```
+
+```notes
+8 = "Cada um é caro: sobe o servidor inteiro e passa pela rede."
+```
+
+```panel
+kind = "flow"
+title = "O teste da API de pedidos"
+steps = [
+  "POST /orders",
+  "201",
+  "GET /orders/{id}",
+  "200",
+]
+```
+
+## armadilha.cpp
+
+{{quiz:c4-trap-6}}
+
+## incidente-servidor.log
+
+{{quiz:c4-incident-6}}
 
 # O consumidor escreve o contrato
 
@@ -1348,6 +1547,55 @@ porTipo=true
 ```notes
 5 = "O laço percorre os campos do consumidor: `transportadora`, que ele nunca lê, não é olhada."
 9 = "Comparação exata transforma uma mudança normal de preço em build vermelho."
+```
+
+```cpp name=comparadores.cpp
+#include <map>
+#include <print>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+using Valor = std::variant<int, double, std::string>;
+using Campos = std::map<std::string, Valor>;
+
+std::vector<std::string> quebrou(const Campos& quer, const Campos& veio, bool porTipo) {
+    std::vector<std::string> fora;
+    for (const auto& [chave, esperado] : quer) {
+        auto it = veio.find(chave);
+        bool ok = it != veio.end() &&
+                  (porTipo ? it->second.index() == esperado.index() : it->second == esperado);
+        if (!ok)
+            fora.push_back(chave);
+    }
+    return fora;
+}
+
+int main() {
+    Campos quer{{"preco", 12.5}, {"dias", 3}};
+    Campos maisCaro{{"preco", 19.9}, {"dias", 3}, {"transportadora", "Sul"}};
+    Campos renomeado{{"preco", 12.5}, {"prazo", 3}};
+    for (bool porTipo : {false, true}) {
+        std::println("porTipo={}", porTipo);
+        std::println("  mais caro: {::}", quebrou(quer, maisCaro, porTipo));
+        std::println("  renomeado: {::}", quebrou(quer, renomeado, porTipo));
+    }
+}
+```
+
+```output
+porTipo=false
+  mais caro: [preco]
+  renomeado: [dias]
+porTipo=true
+  mais caro: []
+  renomeado: [dias]
+```
+
+```notes
+13 = "O laço percorre os campos do consumidor: `transportadora`, que ele nunca lê, não é olhado."
+16 = "A comparação exata transforma uma mudança normal de preço em build vermelho."
 ```
 
 ## incidente-contrato.log
