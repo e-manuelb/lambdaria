@@ -1237,6 +1237,7 @@ join with limit(10): 4 orders
 # Eager loading with Eloquent
 **with()**: the list's query, then `select * from items where items.order_id in (...)`.
 **join**: one query, one row per child; the parent columns repeat.
+`whereHas()` asks the database about a relation.
 A report that needs plain rows can skip the models with `toBase()`.
 ```
 
@@ -1867,6 +1868,7 @@ the object from the start: 10
 
 - Eloquent has no persistence context: every read builds a new model.
 - A change lives in my object until `save()`.
+- `increment()` and `decrement()` change a numeric column by an amount.
 
 ## ideia.md
 
@@ -2141,6 +2143,7 @@ rows = [
 
 - Laravel connects at the first query, and PHP-FPM drops the connection when the request ends.
 - Each busy FPM worker holds its own connection.
+- `toArray()` turns a model into a plain array.
 - `Model::preventLazyLoading()` outside production turns a lazy read on a model from a list into an exception.
 
 ## ideia.md

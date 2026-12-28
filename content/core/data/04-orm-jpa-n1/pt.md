@@ -1237,6 +1237,7 @@ join com limit(10): 4 pedidos
 # Carregar junto com o Eloquent
 **with()**: a consulta da lista, depois `select * from artigos where artigos.pedido_id in (...)`.
 **join**: uma consulta, uma linha por filho; as colunas do pai se repetem.
+`whereHas()` pergunta ao banco sobre uma relação.
 Um relatório que só quer linhas pode pular os modelos com `toBase()`.
 ```
 
@@ -1867,6 +1868,7 @@ o objeto do começo: 10
 
 - O Eloquent não tem contexto de persistência: toda leitura monta um modelo novo.
 - Uma mudança vive no meu objeto até o `save()`.
+- `increment()` e `decrement()` mudam uma coluna numérica por uma quantia.
 
 ## ideia.md
 
@@ -2141,6 +2143,7 @@ rows = [
 
 - O Laravel conecta na primeira consulta, e o PHP-FPM larga a conexão quando a requisição acaba.
 - Cada worker ocupado do FPM segura a própria conexão.
+- `toArray()` transforma um modelo num array simples.
 - `Model::preventLazyLoading()` fora de produção transforma em exceção a leitura preguiçosa num modelo vindo de uma lista.
 
 ## ideia.md
