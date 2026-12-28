@@ -302,6 +302,59 @@ após lag -> réplica:  Rua Nova, 10
 39 = "Até aqui, quem lê a réplica vê Rua Velha."
 ```
 
+```ruby name=ler_o_que_escreveu.rb
+# um primário, uma réplica atrasada e o log entre eles
+class Banco
+  attr_reader :replica
+
+  def initialize(endereco)
+    @primario = @replica = endereco
+    @pos_prim = @pos_repl = 0
+    @wal = []
+  end
+
+  # o COMMIT confirma sem esperar a réplica
+  def gravar(endereco)
+    @primario = endereco
+    @wal << endereco
+    @pos_prim += 1
+  end
+
+  def replicar
+    @replica = @wal.shift
+    @pos_repl += 1
+  end
+
+  # read-your-writes: a réplica só serve
+  # se já aplicou a posição da minha escrita
+  def ler(minha_pos)
+    return "réplica:  #{@replica}" if @pos_repl >= minha_pos
+
+    "primário: #{@primario}"
+  end
+end
+
+banco = Banco.new("Rua Velha, 5")
+pos = banco.gravar("Rua Nova, 10")
+puts "COMMIT ok, posição #{pos}"
+puts "só réplica: #{banco.replica}"
+puts "com RYW -> #{banco.ler(pos)}"
+banco.replicar
+puts "após lag -> #{banco.ler(pos)}"
+```
+
+```output
+COMMIT ok, posição 1
+só réplica: Rua Velha, 5
+com RYW -> primário: Rua Nova, 10
+após lag -> réplica:  Rua Nova, 10
+```
+
+```notes
+15 = "No PostgreSQL, é comparar LSNs (Log Sequence Number, Número de Sequência no Log): a posição no WAL."
+35 = "Até aqui, quem lê a réplica vê Rua Velha."
+```
+
 ## incidente-pedido-404.log
 
 {{quiz:c1-incident-1}}
@@ -775,6 +828,101 @@ items = [
 ## incidente-extrato.log
 
 {{quiz:c2-incident-5}}
+
+# Réplica no Rails: quem escolhe é o role {track=ruby}
+
+- `connects_to` diz qual servidor atende a escrita e qual a leitura; `connected_to(role:)` troca durante um bloco.
+- O middleware DatabaseSelector manda GET e HEAD à réplica, salvo logo depois de a sessão gravar.
+- O papel de leitura recusa escrita com `ActiveRecord::ReadOnlyError`.
+- Consulta longa na réplica pode ser cancelada pelo replay do WAL: relatório pesado vai para réplica própria.
+
+## ideia.md
+
+```md
+# Dois papéis, uma escolha
+- O `database.yml` descreve os dois servidores: `primary` e `replica`, esta com `replica: true`.
+- `connects_to database: { writing: :primary, reading: :replica }` liga cada papel (**role**) a um servidor.
+- `connected_to(role: :reading) { ... }` troca o papel enquanto o bloco roda.
+- No papel de leitura, o Active Record recusa escritas.
+- O **DatabaseSelector**, um middleware, escolhe por pedido HTTP (HyperText Transfer Protocol): GET e HEAD leem da réplica.
+- A hora da última escrita fica na sessão: por 2 s depois dela, o GET lê do primário.
+- Quem não pediu leitura vai ao primário: errar para esse lado é só carga a mais.
+- `find_or_create_by!` procura uma linha e, se não achar, grava.
+```
+
+## roteamento.rb
+
+```ruby
+require "active_record"
+
+# um banco só faz os dois papéis: o que muda é o nome da conexão
+url = ENV.fetch("DATABASE_URL")
+ENV["RAILS_ENV"] = "development"
+ActiveRecord::Base.configurations = {
+  "development" => {
+    "primary" => { "url" => url, "application_name" => "primario" },
+    "replica" => { "url" => url, "application_name" => "replica",
+                   "replica" => true }
+  }
+}
+
+class ApplicationRecord < ActiveRecord::Base
+  self.abstract_class = true
+  connects_to database: { writing: :primary, reading: :replica }
+end
+
+class Acesso < ApplicationRecord; end
+
+def onde
+  Acesso.with_connection do |conexao|
+    conexao.select_value("SELECT current_setting('application_name')")
+  end
+end
+
+Acesso.with_connection { it.create_table(:acessos) }
+
+ActiveRecord::Base.connected_to(role: :reading) do
+  puts "leitura: #{onde}"
+end
+puts "escrita: #{onde}"
+
+begin
+  ActiveRecord::Base.connected_to(role: :reading) { Acesso.create! }
+rescue ActiveRecord::ReadOnlyError => e
+  puts "recusado: #{e.class}"
+end
+```
+
+```output
+leitura: replica
+escrita: primario
+recusado: ActiveRecord::ReadOnlyError
+```
+
+```notes
+8 = "Só para o exemplo saber quem respondeu: cada conexão se apresenta com um nome."
+16 = "Liga os papéis aos servidores para esta classe e as que herdam dela."
+35 = "Quem recusa é o próprio Active Record: o INSERT nem chega ao banco."
+```
+
+```panel
+kind = "list"
+title = "Nos pools"
+items = [
+  "`replica: true` tira a réplica das tarefas de esquema, como `db:migrate`.",
+  "Pool da réplica maior que o do primário: ela leva as leituras.",
+  "Cada `Thread.new` que consulta o banco pega a própria conexão do pool.",
+  "Se o WAL traz a limpeza do VACUUM de linhas que uma consulta longa lê, a réplica espera `max_standby_streaming_delay` (30 s por padrão) e a cancela.",
+]
+```
+
+## armadilha.rb
+
+{{quiz:c2-trap-6}}
+
+## incidente-recibo.log
+
+{{quiz:c2-incident-6}}
 
 # Quem confirma o COMMIT
 
@@ -1432,6 +1580,100 @@ vendidos: [Ana Bruno] para 1 unidade
 118 = "As réplicas concordam, e o estrago está feito: 2 vendas confirmadas."
 ```
 
+```ruby name=rede_partida.rb
+No = Struct.new(:nome, :lado, :estoque, :versao, :pedidos)
+
+class Cluster
+  attr_reader :nos
+
+  def initialize
+    @nos = [["n1", :a], ["n2", :a], ["n3", :b]]
+           .map { |nome, lado| No.new(nome, lado, 1, 0, []) }
+    @partida = true
+    @relogio = 0
+  end
+
+  # CP: toda escrita passa pelo líder (n1)
+  def comprar_cp(cliente, lado)
+    lider = nos.first
+    return "#{cliente}: ERRO, sem o líder" if @partida && lider.lado != lado
+
+    votos = alcanca(lider.lado)
+    return "#{cliente}: ERRO, sem maioria" if votos.size < 2
+    return "#{cliente}: recusado, sem estoque" if lider.estoque.zero?
+
+    gravar(votos, lider.estoque - 1, cliente)
+    "#{cliente}: OK, #{votos.size} de 3 réplicas"
+  end
+
+  # AP: a réplica local aceita sozinha
+  def comprar_ap(cliente, lado)
+    local = alcanca(lado).first
+    return "#{cliente}: recusado, sem estoque" if local.estoque.zero?
+
+    gravar(alcanca(lado), local.estoque - 1, cliente)
+    "#{cliente}: OK, só #{local.nome}"
+  end
+
+  # religa: last-write-wins no valor, união nos pedidos
+  def religar_ap
+    @partida = false
+    mais_novo = nos.max_by(&:versao)
+    todos = nos.flat_map(&:pedidos).uniq
+    nos.each do |no|
+      no.estoque = mais_novo.estoque
+      no.versao = mais_novo.versao
+      no.pedidos = todos.dup
+    end
+  end
+
+  private
+
+  def alcanca(lado) = nos.select { !@partida || it.lado == lado }
+
+  def gravar(replicas, estoque, cliente)
+    @relogio += 1
+    replicas.each do |no|
+      no.estoque = estoque
+      no.versao = @relogio
+      no.pedidos << cliente
+    end
+  end
+end
+
+puts "== CP, rede partida"
+cp = Cluster.new
+puts cp.comprar_cp("Ana", :a)
+puts cp.comprar_cp("Bruno", :b)
+
+puts "== AP, rede partida"
+ap = Cluster.new
+puts ap.comprar_ap("Ana", :a)
+puts ap.comprar_ap("Bruno", :b)
+ap.religar_ap
+ap.nos.each { puts "#{it.nome}: estoque=#{it.estoque} v#{it.versao}" }
+puts "vendidos: [#{ap.nos.first.pedidos.join(", ")}] para 1 unidade"
+```
+
+```output
+== CP, rede partida
+Ana: OK, 2 de 3 réplicas
+Bruno: ERRO, sem o líder
+== AP, rede partida
+Ana: OK, só n1
+Bruno: OK, só n3
+n1: estoque=0 v2
+n2: estoque=0 v2
+n3: estoque=0 v2
+vendidos: [Ana, Bruno] para 1 unidade
+```
+
+```notes
+19 = "Maioria de 3 réplicas são 2: com menos, o líder também recusa."
+38 = "Last-write-wins escolhe um número: não conhece a regra do estoque."
+72 = "As réplicas concordam, e o estrago já está feito."
+```
+
 ## incidente-estoque.log
 
 {{quiz:c4-incident-1}}
@@ -1463,6 +1705,15 @@ rows = [
   ["Faixa", "varrer intervalos em ordem", "chave crescente põe toda escrita no último shard"],
   ["Hash", "espalhar a carga", "mudar N move quase tudo"],
   ["Hashing consistente", "adicionar shard movendo pouco", "precisa de nós virtuais para equilibrar"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Rails"
+lines = [
+  "`transaction` vale para um banco só; shards: `connects_to` e `connected_to(shard:)`.",
 ]
 ```
 
@@ -1876,6 +2127,76 @@ hash % N (3 -> 4): 74768 mudaram (74.8%)
 27 = "Sentido horário: o 1º ponto ≥ h. Depois do último, o `%` volta ao primeiro."
 32 = "MD5 aqui só espalha, não é segurança."
 65 = "Só fica h % 3 == h % 4: ~1 em 4."
+```
+
+```ruby name=anel_hash.rb
+require "digest/md5"
+
+class Anel
+  def initialize(virtuais)
+    @virtuais = virtuais
+    @pontos = []
+    @donos = {}
+  end
+
+  def adicionar(shard)
+    @virtuais.times do |i|
+      ponto = Anel.hash_de("#{shard}##{i}")
+      @donos[ponto] = shard
+    end
+    @pontos = @donos.keys.sort
+  end
+
+  def no_da(chave)
+    hash = Anel.hash_de(chave)
+    indice = @pontos.bsearch_index { it >= hash } || 0
+    @donos[@pontos[indice]]
+  end
+
+  # os 8 primeiros bytes do MD5, sem sinal
+  def self.hash_de(texto) = Digest::MD5.digest(texto).unpack1("Q>")
+end
+
+# chaves realistas: base62 de um contador
+ALFABETO = [*"0".."9", *"a".."z", *"A".."Z"].join.freeze
+
+def codigo(numero)
+  numero += 1_000_000
+  letras = +""
+  while numero.positive?
+    numero, resto = numero.divmod(62)
+    letras << ALFABETO[resto]
+  end
+  letras.reverse
+end
+
+total = 100_000
+chaves = Array.new(total) { codigo(it) }
+anel = Anel.new(200)
+%w[shard-a shard-b shard-c].each { anel.adicionar(it) }
+antes = chaves.map { anel.no_da(it) }
+
+anel.adicionar("shard-d")
+movidas = chaves.zip(antes).count { |chave, no| anel.no_da(chave) != no }
+puts format("anel (3 -> 4): %<n>d mudaram (%<p>.1f%%)",
+            n: movidas, p: 100.0 * movidas / total)
+
+mod = chaves.count do |chave|
+  hash = Anel.hash_de(chave)
+  hash % 3 != hash % 4
+end
+puts format("hash %% N (3 -> 4): %<n>d mudaram (%<p>.1f%%)",
+            n: mod, p: 100.0 * mod / total)
+```
+
+```output
+anel (3 -> 4): 21982 mudaram (22.0%)
+hash % N (3 -> 4): 75143 mudaram (75.1%)
+```
+
+```notes
+20 = "O 1º ponto ≥ hash; sem nenhum, volta ao primeiro."
+54 = "Só fica h % 3 == h % 4: ~1 em 4."
 ```
 
 # Mais fundo: o que o entrevistador cava

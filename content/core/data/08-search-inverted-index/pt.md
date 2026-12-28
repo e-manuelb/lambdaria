@@ -415,6 +415,62 @@ coado: LIKE lê 7 docs; o índice, 2 postings
 44 = "Avança quem está atrás: cada lista é lida uma vez, O(n + m)."
 ```
 
+```ruby name=indice_invertido.rb
+STOP = Set["de", "da", "do", "e", "em", "para", "com", "o", "a"]
+
+# analyzer mínimo: só minúsculas (cap. 2)
+def analisar(texto)
+  palavras = texto.downcase.split(/[^\p{L}\p{N}]+/)
+  palavras.reject { it.empty? || STOP.include?(it) }
+end
+
+def intersecao(esquerda, direita)
+  saida = []
+  j = 0
+  esquerda.each do |id|
+    j += 1 while j < direita.size && direita[j] < id
+    saida << id if direita[j] == id
+  end
+  saida
+end
+
+docs = [
+  "Café torrado em grãos 1kg",
+  "Cafeteira elétrica para café coado",
+  "Café solúvel tradicional",
+  "Filtro de papel para café coado",
+  "Chá verde orgânico",
+  "Caneca térmica para café e chá",
+  "Café café café: kit degustação com três cafés especiais"
+]
+
+# termo -> ids dos documentos
+indice = Hash.new { |hash, termo| hash[termo] = [] }
+docs.each.with_index(1) do |texto, id|
+  analisar(texto).uniq.each { indice[it] << id }
+end
+
+cafe = indice["café"]
+coado = indice["coado"]
+puts "café → #{cafe}"
+puts "coado → #{coado}"
+puts "café AND coado → #{intersecao(cafe, coado)}"
+puts "coado: LIKE lê #{docs.size} docs; " \
+     "o índice, #{coado.size} postings"
+```
+
+```output
+café → [1, 2, 3, 4, 6, 7]
+coado → [2, 4]
+café AND coado → [2, 4]
+coado: LIKE lê 7 docs; o índice, 2 postings
+```
+
+```notes
+32 = "Os ids chegam em ordem crescente: acrescentar no fim mantém a lista ordenada."
+13 = "Avança quem está atrás: cada lista é lida uma vez, O(n + m)."
+```
+
 ## incidente-campanha.log
 
 {{quiz:c1-incident-1}}
@@ -685,6 +741,36 @@ cafeteira → [cafeteira] não casa
 14 = "Cada par troca a letra acentuada, já composta, pela letra pura."
 23 = "Mn é a categoria das marcas soltas, como o acento de um texto em NFD (Normalization Form Decomposed, forma decomposta)."
 45 = "\"cafe\" não casa com pedaço de palavra, ao contrário do LIKE. Para plural, stemming."
+```
+
+```ruby name=analisador.rb
+STOP = Set["de", "para"]
+
+def analisar(texto)
+  limpo = texto.unicode_normalize(:nfd).gsub(/\p{M}/, "")
+  palavras = limpo.downcase.split(/[^\p{L}\p{N}]+/)
+  palavras.reject { it.empty? || STOP.include?(it) }
+end
+
+q = analisar("Café").first
+puts "Café → #{q}"
+["Filtro de Papel para CAFÉ", "cafés", "cafeteira"].each do |texto|
+  termos = analisar(texto)
+  veredito = termos.include?(q) ? "casa" : "não casa"
+  puts "#{texto} → [#{termos.join(", ")}] #{veredito}"
+end
+```
+
+```output
+Café → cafe
+Filtro de Papel para CAFÉ → [filtro, papel, cafe] casa
+cafés → [cafes] não casa
+cafeteira → [cafeteira] não casa
+```
+
+```notes
+4 = "NFD (Normalization Form Decomposed, Forma de Normalização Decomposta) separa \"é\" em \"e\" + acento; o `gsub` remove só a marca solta."
+13 = "\"cafe\" não casa com pedaço de palavra, ao contrário do LIKE. Para plural, stemming."
 ```
 
 ## armadilha.java
@@ -1011,6 +1097,50 @@ doc 3 tf=3 dl=6 bm25=0.287
 67 = "Documento maior que a média aumenta o denominador: cada ocorrência vale menos."
 ```
 
+```ruby name=busca.rb
+STOP = Set["de", "com"]
+
+# o MESMO analyzer indexa e consulta
+def analisar(texto)
+  limpo = texto.unicode_normalize(:nfd).gsub(/\p{M}/, "")
+  palavras = limpo.downcase.split(/[^\p{L}\p{N}]+/)
+  palavras.reject { it.empty? || STOP.include?(it) }
+end
+
+docs = ["Café coado", "Chá verde",
+        "Café café café: kit com três cafés"]
+q = analisar("CAFÉ").first
+puts "\"CAFÉ\" vira #{q}"
+
+tokens = docs.map { analisar(it) }
+total = docs.size
+com_termo = tokens.count { it.include?(q) }
+media = tokens.sum(&:size).fdiv(total)
+k1 = 1.2
+b = 0.75
+idf = Math.log(1 + ((total - com_termo + 0.5) / (com_termo + 0.5)))
+
+tokens.each.with_index(1) do |termos, id|
+  tf = termos.count(q)
+  norma = 1 - b + (b * termos.size / media)
+  score = idf * tf / (tf + (k1 * norma))
+  bm25 = format("%.3f", score)
+  puts "doc #{id} tf=#{tf} dl=#{termos.size} bm25=#{bm25}"
+end
+```
+
+```output
+"CAFÉ" vira cafe
+doc 1 tf=1 dl=2 bm25=0.255
+doc 2 tf=0 dl=2 bm25=0.000
+doc 3 tf=3 dl=6 bm25=0.287
+```
+
+```notes
+21 = "Termo em quase todo documento tem idf perto de zero: não separa ninguém."
+25 = "Documento maior que a média aumenta o denominador: cada ocorrência vale menos."
+```
+
 ## incidente-ranking.txt
 
 {{quiz:c3-incident-1}}
@@ -1239,6 +1369,36 @@ réplicas: não entram na conta
 ```notes
 10 = "O Elasticsearch usa murmur3 sobre o _routing (por padrão, o _id); o crc32 só faz as vezes aqui."
 23 = "Com múltiplos, o documento fica ou vai para um shard filho: é o que o _split exige."
+```
+
+```ruby name=roteamento.rb
+require "zlib"
+
+# shard = hash(_id) % primários
+def shard(id, primarios) = Zlib.crc32(id) % primarios
+
+n = 1_000
+ids = (1..n).map { "pedido-#{it}" }
+para5 = ids.count { shard(it, 5) != shard(it, 3) }
+fora6 = ids.count do |id|
+  s3 = shard(id, 3)
+  ![s3, s3 + 3].include?(shard(id, 6))
+end
+
+puts "3 → 5 primários: #{para5} de #{n} mudam de shard"
+puts "3 → 6 primários: #{fora6} fora de s ou s + 3"
+puts "réplicas: não entram na conta"
+```
+
+```output
+3 → 5 primários: 799 de 1000 mudam de shard
+3 → 6 primários: 0 fora de s ou s + 3
+réplicas: não entram na conta
+```
+
+```notes
+4 = "CRC32 porque `String#hash` muda a cada execução. O Elasticsearch usa murmur3 sobre o _routing (por padrão, o _id)."
+11 = "Com múltiplos, o documento fica ou vai para um shard filho: é o que o _split exige."
 ```
 
 ## incidente-teste.log

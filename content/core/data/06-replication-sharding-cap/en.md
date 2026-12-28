@@ -302,6 +302,59 @@ after lag -> replica:  10 New Street
 39 = "Here, whoever reads the replica sees Old Street."
 ```
 
+```ruby name=read_your_writes.rb
+# a primary, a lagging replica and the log between them
+class Database
+  attr_reader :replica
+
+  def initialize(address)
+    @primary = @replica = address
+    @primary_pos = @replica_pos = 0
+    @wal = []
+  end
+
+  # COMMIT confirms without waiting for the replica
+  def write(address)
+    @primary = address
+    @wal << address
+    @primary_pos += 1
+  end
+
+  def replicate
+    @replica = @wal.shift
+    @replica_pos += 1
+  end
+
+  # read-your-writes: the replica only serves me
+  # if it has applied the position of my write
+  def read(my_pos)
+    return "replica: #{@replica}" if @replica_pos >= my_pos
+
+    "primary: #{@primary}"
+  end
+end
+
+database = Database.new("5 Old Street")
+pos = database.write("10 New Street")
+puts "COMMIT ok, position #{pos}"
+puts "replica only: #{database.replica}"
+puts "with RYW -> #{database.read(pos)}"
+database.replicate
+puts "after lag -> #{database.read(pos)}"
+```
+
+```output
+COMMIT ok, position 1
+replica only: 5 Old Street
+with RYW -> primary: 10 New Street
+after lag -> replica: 10 New Street
+```
+
+```notes
+15 = "In PostgreSQL: comparing LSNs (Log Sequence Numbers), WAL positions."
+35 = "So far the replica shows Old Street."
+```
+
 ## incidente-pedido-404.log
 
 {{quiz:c1-incident-1}}
@@ -775,6 +828,101 @@ items = [
 ## incidente-extrato.log
 
 {{quiz:c2-incident-5}}
+
+# Replica in Rails: the role chooses {track=ruby}
+
+- `connects_to` says which server takes writes and which takes reads; `connected_to(role:)` switches for a block.
+- The DatabaseSelector middleware sends GET and HEAD to the replica, except right after the session wrote.
+- The reading role refuses a write with `ActiveRecord::ReadOnlyError`.
+- A long query on the replica can be canceled by WAL replay: heavy reports go to their own replica.
+
+## ideia.md
+
+```md
+# Two roles, one choice
+- `database.yml` describes both servers: `primary` and `replica`, the latter with `replica: true`.
+- `connects_to database: { writing: :primary, reading: :replica }` ties each **role** to a server.
+- `connected_to(role: :reading) { ... }` switches the role while the block runs.
+- In the reading role, Active Record refuses writes.
+- **DatabaseSelector**, a middleware, chooses per HTTP (HyperText Transfer Protocol) request: GET and HEAD read from the replica.
+- The time of the last write stays in the session: for 2 s after it, a GET reads from the primary.
+- Whoever did not ask to read goes to the primary: erring that way only costs load.
+- `find_or_create_by!` looks for a row and, if there is none, writes one.
+```
+
+## routing.rb
+
+```ruby
+require "active_record"
+
+# one database plays both parts: only the connection name changes
+url = ENV.fetch("DATABASE_URL")
+ENV["RAILS_ENV"] = "development"
+ActiveRecord::Base.configurations = {
+  "development" => {
+    "primary" => { "url" => url, "application_name" => "primary" },
+    "replica" => { "url" => url, "application_name" => "replica",
+                   "replica" => true }
+  }
+}
+
+class ApplicationRecord < ActiveRecord::Base
+  self.abstract_class = true
+  connects_to database: { writing: :primary, reading: :replica }
+end
+
+class Visit < ApplicationRecord; end
+
+def where_am_i
+  Visit.with_connection do |connection|
+    connection.select_value("SELECT current_setting('application_name')")
+  end
+end
+
+Visit.with_connection { it.create_table(:visits) }
+
+ActiveRecord::Base.connected_to(role: :reading) do
+  puts "read: #{where_am_i}"
+end
+puts "write: #{where_am_i}"
+
+begin
+  ActiveRecord::Base.connected_to(role: :reading) { Visit.create! }
+rescue ActiveRecord::ReadOnlyError => e
+  puts "refused: #{e.class}"
+end
+```
+
+```output
+read: replica
+write: primary
+refused: ActiveRecord::ReadOnlyError
+```
+
+```notes
+8 = "Only so the example knows who answered: each connection introduces itself by name."
+16 = "Ties the roles to the servers for this class and those that inherit from it."
+35 = "Active Record itself refuses: the INSERT never reaches the database."
+```
+
+```panel
+kind = "list"
+title = "On the pools"
+items = [
+  "`replica: true` keeps the replica out of schema tasks such as `db:migrate`.",
+  "A bigger pool for the replica than for the primary: it takes the reads.",
+  "Each `Thread.new` that queries the database takes its own connection from the pool.",
+  "If the WAL brings VACUUM cleanup of rows a long query is reading, the replica waits `max_standby_streaming_delay` (30 s by default) and cancels it.",
+]
+```
+
+## armadilha.rb
+
+{{quiz:c2-trap-6}}
+
+## incidente-recibo.log
+
+{{quiz:c2-incident-6}}
 
 # Who confirms the COMMIT
 
@@ -1432,6 +1580,100 @@ sold: [Ana Bruno] for 1 unit
 118 = "The replicas agree, and the damage is done: 2 confirmed sales."
 ```
 
+```ruby name=partitioned_network.rb
+Node = Struct.new(:name, :side, :stock, :version, :orders)
+
+class Cluster
+  attr_reader :nodes
+
+  def initialize
+    @nodes = [["n1", :a], ["n2", :a], ["n3", :b]]
+             .map { |name, side| Node.new(name, side, 1, 0, []) }
+    @split = true
+    @clock = 0
+  end
+
+  # CP: every write goes through the leader (n1)
+  def buy_cp(who, side)
+    leader = nodes.first
+    return "#{who}: ERROR, no leader" if @split && leader.side != side
+
+    votes = reachable(leader.side)
+    return "#{who}: ERROR, no majority" if votes.size < 2
+    return "#{who}: rejected, out of stock" if leader.stock.zero?
+
+    save(votes, leader.stock - 1, who)
+    "#{who}: OK, #{votes.size} of 3 replicas"
+  end
+
+  # AP: the local replica accepts alone
+  def buy_ap(who, side)
+    local = reachable(side).first
+    return "#{who}: rejected, out of stock" if local.stock.zero?
+
+    save(reachable(side), local.stock - 1, who)
+    "#{who}: OK, only #{local.name}"
+  end
+
+  # heal: last-write-wins on the value, union on orders
+  def heal_ap
+    @split = false
+    newest = nodes.max_by(&:version)
+    all = nodes.flat_map(&:orders).uniq
+    nodes.each do |node|
+      node.stock = newest.stock
+      node.version = newest.version
+      node.orders = all.dup
+    end
+  end
+
+  private
+
+  def reachable(side) = nodes.select { !@split || it.side == side }
+
+  def save(replicas, stock, who)
+    @clock += 1
+    replicas.each do |node|
+      node.stock = stock
+      node.version = @clock
+      node.orders << who
+    end
+  end
+end
+
+puts "== CP, network partitioned"
+cp = Cluster.new
+puts cp.buy_cp("Ana", :a)
+puts cp.buy_cp("Bruno", :b)
+
+puts "== AP, network partitioned"
+ap = Cluster.new
+puts ap.buy_ap("Ana", :a)
+puts ap.buy_ap("Bruno", :b)
+ap.heal_ap
+ap.nodes.each { puts "#{it.name}: stock=#{it.stock} v#{it.version}" }
+puts "sold: [#{ap.nodes.first.orders.join(", ")}] for 1 unit"
+```
+
+```output
+== CP, network partitioned
+Ana: OK, 2 of 3 replicas
+Bruno: ERROR, no leader
+== AP, network partitioned
+Ana: OK, only n1
+Bruno: OK, only n3
+n1: stock=0 v2
+n2: stock=0 v2
+n3: stock=0 v2
+sold: [Ana, Bruno] for 1 unit
+```
+
+```notes
+19 = "A majority of 3 replicas is 2: with fewer, the leader refuses too."
+38 = "Last-write-wins picks a number: it does not know the stock rule."
+72 = "The replicas agree, and the damage is already done."
+```
+
 ## incidente-estoque.log
 
 {{quiz:c4-incident-1}}
@@ -1463,6 +1705,15 @@ rows = [
   ["Range", "scanning intervals in order", "an increasing key puts every write on the last shard"],
   ["Hash", "spreading the load", "changing N moves almost everything"],
   ["Consistent hashing", "adding a shard moving little", "needs virtual nodes to balance"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Rails"
+lines = [
+  "`transaction` covers one database; shards: `connects_to` and `connected_to(shard:)`.",
 ]
 ```
 
@@ -1876,6 +2127,76 @@ hash % N (3 -> 4): 74768 changed (74.8%)
 27 = "Clockwise: the 1st point ≥ h. Past the last one, `%` wraps to the first."
 32 = "MD5 here only spreads, it isn't security."
 65 = "Only h % 3 == h % 4 stays: ~1 in 4."
+```
+
+```ruby name=hash_ring.rb
+require "digest/md5"
+
+class Ring
+  def initialize(virtual)
+    @virtual = virtual
+    @points = []
+    @owners = {}
+  end
+
+  def add(node)
+    @virtual.times do |i|
+      point = Ring.hash_of("#{node}##{i}")
+      @owners[point] = node
+    end
+    @points = @owners.keys.sort
+  end
+
+  def node_for(key)
+    hash = Ring.hash_of(key)
+    index = @points.bsearch_index { it >= hash } || 0
+    @owners[@points[index]]
+  end
+
+  # the first 8 bytes of the MD5, unsigned
+  def self.hash_of(text) = Digest::MD5.digest(text).unpack1("Q>")
+end
+
+# realistic keys: base62 of a counter
+ALPHABET = [*"0".."9", *"a".."z", *"A".."Z"].join.freeze
+
+def code(number)
+  number += 1_000_000
+  letters = +""
+  while number.positive?
+    number, rest = number.divmod(62)
+    letters << ALPHABET[rest]
+  end
+  letters.reverse
+end
+
+total = 100_000
+keys = Array.new(total) { code(it) }
+ring = Ring.new(200)
+%w[shard-a shard-b shard-c].each { ring.add(it) }
+before = keys.map { ring.node_for(it) }
+
+ring.add("shard-d")
+moved = keys.zip(before).count { |key, node| ring.node_for(key) != node }
+puts format("ring (3 -> 4): %<n>d changed (%<p>.1f%%)",
+            n: moved, p: 100.0 * moved / total)
+
+mod = keys.count do |key|
+  hash = Ring.hash_of(key)
+  hash % 3 != hash % 4
+end
+puts format("hash %% N (3 -> 4): %<n>d changed (%<p>.1f%%)",
+            n: mod, p: 100.0 * mod / total)
+```
+
+```output
+ring (3 -> 4): 21982 changed (22.0%)
+hash % N (3 -> 4): 75143 changed (75.1%)
+```
+
+```notes
+20 = "1st point ≥ hash; with none, wrap to the first."
+54 = "Only h % 3 == h % 4 stays: ~1 in 4."
 ```
 
 # Going deeper: what the interviewer digs into
