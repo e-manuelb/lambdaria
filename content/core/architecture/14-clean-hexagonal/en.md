@@ -363,6 +363,78 @@ placed C3
 55 = "Only this line names both adapters. Swapping one for the other changes this line, nothing else."
 ```
 
+```typescript name=swap-adapter.ts
+type Order = { code: string; cents: number };
+
+// port: owned by the use case, no technology in it
+type OrderStore = {
+  save(order: Order): void;
+  all(): Order[];
+};
+
+// use case: knows the port, never the adapter
+function placeOrder(store: OrderStore) {
+  return (code: string, cents: number): string => {
+    if (cents <= 0) return `rejected ${code}`;
+    store.save({ code, cents });
+    return `placed ${code}`;
+  };
+}
+
+// adapter 1: a list in memory
+function memoryStore(): OrderStore {
+  const rows: Order[] = [];
+  return {
+    save: (order) => void rows.push(order),
+    all: () => rows,
+  };
+}
+
+// adapter 2: text lines, as a file would hold them
+function csvStore(): OrderStore {
+  let file = "";
+  return {
+    save: ({ code, cents }) => {
+      file += `${code},${cents}\n`;
+    },
+    all: () =>
+      file.trimEnd().split("\n").filter(Boolean).map((line) => {
+        const [code, cents] = line.split(",");
+        return { code, cents: Number(cents) };
+      }),
+  };
+}
+
+const options = { memory: memoryStore(), csv: csvStore() };
+for (const [name, store] of Object.entries(options)) {
+  const place = placeOrder(store);
+  console.log(name);
+  console.log(place("A1", 1250));
+  console.log(place("B2", 0));
+  console.log(place("C3", 480));
+  console.log(JSON.stringify(store.all()));
+}
+```
+
+```output
+memory
+placed A1
+rejected B2
+placed C3
+[{"code":"A1","cents":1250},{"code":"C3","cents":480}]
+csv
+placed A1
+rejected B2
+placed C3
+[{"code":"A1","cents":1250},{"code":"C3","cents":480}]
+```
+
+```notes
+4 = "The port is just a type, written in the words of the use case, and Node erases it. Adapters inherit from nothing."
+10 = "The parameter has the port's type. No adapter name appears inside the use case."
+42 = "Only this line creates both adapters. Swapping one for the other changes this line, nothing else."
+```
+
 ## incident-slow-tests.txt
 
 {{quiz:c2-incident-1}}
@@ -617,6 +689,47 @@ batch stopped: locked period
 ```notes
 12 = "The signature is the same, so a type checker accepts it, and the subtype answers with an exception."
 17 = "The third account is never charged: the loop dies on the second."
+```
+
+```typescript name=substitution.ts
+class Account {
+  balance = 100;
+
+  withdraw(amount: number): void {
+    this.balance -= amount;
+  }
+}
+
+// inherits the type, breaks the promise
+class SavingsAccount extends Account {
+  withdraw(amount: number): void {
+    throw new Error("locked period");
+  }
+}
+
+function chargeFee(accounts: Account[]): void {
+  for (const account of accounts) {
+    account.withdraw(10);
+    console.log(`fee ok, balance ${account.balance}`);
+  }
+}
+
+try {
+  chargeFee([new Account(), new SavingsAccount(), new Account()]);
+} catch (error) {
+  if (!(error instanceof Error)) throw error;
+  console.log(`batch stopped: ${error.message}`);
+}
+```
+
+```output
+fee ok, balance 90
+batch stopped: locked period
+```
+
+```notes
+12 = "The signature is the same, so a type checker accepts it, and the subtype answers with an exception."
+24 = "The third account is never charged: the loop dies on the second."
 ```
 
 ## armadilha-solid.java

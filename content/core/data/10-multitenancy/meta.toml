@@ -25,9 +25,19 @@ lang = "java"
 command = "java Upgrade.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "atualizacao.py"
+command = "python3 atualizacao.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "atualizacao.ts"
 command = "node atualizacao.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "upgrade.go"
+command = "go run upgrade.go"
 
 [[chapters.files]]
 name = "incidente-cupom.log"
@@ -51,9 +61,19 @@ lang = "java"
 command = "java InvoiceCache.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "cache_de_faturas.py"
+command = "python3 cache_de_faturas.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "cache-de-faturas.ts"
 command = "node cache-de-faturas.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "invoice_cache.go"
+command = "go run invoice_cache.go"
 
 [[chapters.files]]
 name = "policy.sql"
@@ -88,9 +108,19 @@ lang = "java"
 command = "java Turns.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "rodizio.py"
+command = "python3 rodizio.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "rodizio.ts"
 command = "node rodizio.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "turns.go"
+command = "go run turns.go"
 
 [[chapters.files]]
 name = "incidente-fila.log"
@@ -114,9 +144,19 @@ lang = "java"
 command = "java Placement.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "alocacao.py"
+command = "python3 alocacao.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "alocacao.ts"
 command = "node alocacao.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "placement.go"
+command = "go run placement.go"
 
 [[chapters.files]]
 name = "incidente-fatura.log"

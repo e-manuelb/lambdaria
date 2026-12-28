@@ -26,9 +26,19 @@ lang = "java"
 command = "java CompactedLog.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "log_compactado.py"
+command = "python3 log_compactado.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "log-compactado.ts"
 command = "node log-compactado.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "compacted_log.go"
+command = "go run compacted_log.go"
 
 [[chapters.files]]
 name = "trap-tombstone.txt"
@@ -52,9 +62,19 @@ lang = "java"
 command = "java PollVsLog.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "consulta_vs_log.py"
+command = "python3 consulta_vs_log.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "consulta-vs-log.ts"
 command = "node consulta-vs-log.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "poll_vs_log.go"
+command = "go run poll_vs_log.go"
 
 [[chapters.files]]
 name = "incident-warehouse.txt"
@@ -77,9 +97,19 @@ lang = "java"
 command = "java Duality.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "dualidade.py"
+command = "python3 dualidade.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "dualidade.ts"
 command = "node dualidade.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "duality.go"
+command = "go run duality.go"
 
 [[chapters.files]]
 name = "trap-join.txt"
@@ -102,9 +132,19 @@ lang = "java"
 command = "java Windows.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "janelas.py"
+command = "python3 janelas.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "janelas.ts"
 command = "node janelas.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "windows.go"
+command = "go run windows.go"
 
 [[chapters.files]]
 name = "incident-late.txt"
@@ -128,9 +168,19 @@ lang = "java"
 command = "java Replay.java"
 
 [[chapters.files.variants]]
+track = "python"
+name = "releitura.py"
+command = "python3 releitura.py"
+
+[[chapters.files.variants]]
 track = "js-ts"
 name = "releitura.ts"
 command = "node releitura.ts"
+
+[[chapters.files.variants]]
+track = "go"
+name = "replay.go"
+command = "go run replay.go"
 
 [[chapters.files]]
 name = "trap-effect-key.txt"

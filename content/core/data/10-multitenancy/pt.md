@@ -84,6 +84,28 @@ V8 falhou em cobalt
 11 = "Uma falha no meio deixa duas versões no ar."
 ```
 
+```python name=atualizacao.py
+esquemas: dict[str, int] = {}
+for tenant in ["acme", "birch", "cobalt", "dune"]:
+    esquemas[tenant] = 7
+for tenant in esquemas:
+    if tenant == "cobalt":
+        print(f"V8 falhou em {tenant}")
+        break
+    esquemas[tenant] = 8
+print(esquemas)
+```
+
+```output
+V8 falhou em cobalt
+{'acme': 8, 'birch': 8, 'cobalt': 7, 'dune': 7}
+```
+
+```notes
+3 = "Um schema por tenant, todos na versão 7."
+7 = "Uma falha no meio deixa duas versões no ar."
+```
+
 ```typescript name=atualizacao.ts
 const esquemas = new Map<string, number>();
 for (const tenant of ["acme", "birch", "cobalt", "dune"])
@@ -106,6 +128,38 @@ Map(4) { 'acme' => 8, 'birch' => 8, 'cobalt' => 7, 'dune' => 7 }
 ```notes
 3 = "Um schema por tenant, todos na versão 7."
 7 = "Uma falha no meio deixa duas versões no ar."
+```
+
+```go name=atualizacao.go
+package main
+
+import "fmt"
+
+func main() {
+	tenants := []string{"acme", "birch", "cobalt", "dune"}
+	esquemas := map[string]int{}
+	for _, tenant := range tenants {
+		esquemas[tenant] = 7
+	}
+	for _, tenant := range tenants {
+		if tenant == "cobalt" {
+			fmt.Println("V8 falhou em", tenant)
+			break
+		}
+		esquemas[tenant] = 8
+	}
+	fmt.Println(esquemas)
+}
+```
+
+```output
+V8 falhou em cobalt
+map[acme:8 birch:8 cobalt:7 dune:7]
+```
+
+```notes
+9 = "Um schema por tenant, todos na versão 7."
+14 = "Uma falha no meio deixa duas versões em uso."
 ```
 
 ## incidente-cupom.log
@@ -163,6 +217,27 @@ birch, pelo tenant: fatura 1 de birch
 12 = "O tenant faz parte da chave."
 ```
 
+```python name=cache_de_faturas.py
+por_numero: dict[int, str] = {}
+por_tenant: dict[tuple[str, int], str] = {}
+for tenant in ["acme", "birch"]:
+    fatura = f"fatura 1 de {tenant}"
+    por_numero.setdefault(1, fatura)
+    por_tenant.setdefault((tenant, 1), fatura)
+print("birch, pelo número:", por_numero[1])
+print("birch, pelo tenant:", por_tenant["birch", 1])
+```
+
+```output
+birch, pelo número: fatura 1 de acme
+birch, pelo tenant: fatura 1 de birch
+```
+
+```notes
+5 = "Todo tenant tem uma fatura número 1."
+6 = "O tenant faz parte da chave."
+```
+
 ```typescript name=cache-de-faturas.ts
 const porNumero = new Map<number, string>();
 const porTenant = new Map<string, string>();
@@ -189,6 +264,41 @@ birch, pelo tenant: fatura 1 de birch
 ```notes
 11 = "Todo tenant tem uma fatura número 1."
 12 = "O tenant faz parte da chave."
+```
+
+```go name=cache_de_faturas.go
+package main
+
+import "fmt"
+
+type chave struct {
+	tenant string
+	numero int
+}
+
+func main() {
+	porNumero := map[int]string{}
+	porTenant := map[chave]string{}
+	for _, tenant := range []string{"acme", "birch"} {
+		fatura := "fatura 1 de " + tenant
+		if _, achou := porNumero[1]; !achou {
+			porNumero[1] = fatura
+		}
+		porTenant[chave{tenant, 1}] = fatura
+	}
+	fmt.Println("birch, pelo número:", porNumero[1])
+	fmt.Println("birch, pelo tenant:", porTenant[chave{"birch", 1}])
+}
+```
+
+```output
+birch, pelo número: fatura 1 de acme
+birch, pelo tenant: fatura 1 de birch
+```
+
+```notes
+16 = "Todo tenant tem uma fatura número 1."
+18 = "O tenant faz parte da chave."
 ```
 
 ## politica.sql
@@ -271,6 +381,32 @@ em rodízio: birch é o trabalho 2
 14 = "Um trabalho de cada tenant, na sua vez."
 ```
 
+```python name=rodizio.py
+from collections import deque
+
+chegada = ["acme"] * 100 + ["birch"]
+filas: dict[str, deque[str]] = {}
+for tenant in chegada:
+    filas.setdefault(tenant, deque()).append(tenant)
+atendidos: list[str] = []
+while len(atendidos) < len(chegada):
+    for fila in filas.values():
+        if fila:
+            atendidos.append(fila.popleft())
+print("fila única: birch é o trabalho", chegada.index("birch") + 1)
+print("em rodízio: birch é o trabalho", atendidos.index("birch") + 1)
+```
+
+```output
+fila única: birch é o trabalho 101
+em rodízio: birch é o trabalho 2
+```
+
+```notes
+3 = "Um trabalho da birch chega atrás de 100 da acme."
+9 = "Um trabalho de cada tenant, na sua vez."
+```
+
 ```typescript name=rodizio.ts
 const chegada: string[] = new Array(100).fill("acme");
 chegada.push("birch");
@@ -296,6 +432,48 @@ em rodízio: birch é o trabalho 2
 ```notes
 2 = "Um trabalho da birch chega atrás de 100 da acme."
 12 = "Um trabalho de cada tenant, na sua vez."
+```
+
+```go name=rodizio.go
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	chegada := append(slices.Repeat([]string{"acme"}, 100), "birch")
+	filas := map[string][]string{}
+	var ordem []string // percorrer um map não tem ordem fixa
+	for _, tenant := range chegada {
+		if _, achou := filas[tenant]; !achou {
+			ordem = append(ordem, tenant)
+		}
+		filas[tenant] = append(filas[tenant], tenant)
+	}
+	var atendidos []string
+	for len(atendidos) < len(chegada) {
+		for _, tenant := range ordem {
+			if fila := filas[tenant]; len(fila) > 0 {
+				atendidos = append(atendidos, fila[0])
+				filas[tenant] = fila[1:]
+			}
+		}
+	}
+	fmt.Println("fila única: birch é o trabalho", slices.Index(chegada, "birch")+1)
+	fmt.Println("em rodízio: birch é o trabalho", slices.Index(atendidos, "birch")+1)
+}
+```
+
+```output
+fila única: birch é o trabalho 101
+em rodízio: birch é o trabalho 2
+```
+
+```notes
+9 = "Um trabalho da birch chega atrás de 100 da acme."
+20 = "Um trabalho de cada tenant, por vez."
 ```
 
 ## incidente-fila.log
@@ -354,6 +532,33 @@ requisições/s por shard: {1=900, 2=100}
 18 = "Os dados são copiados antes; esta linha só muda o endereço."
 ```
 
+```python name=alocacao.py
+trafego = {"baleia": 900, "acme": 40, "birch": 30, "cobalt": 30}
+
+
+def mostrar(diretorio: dict[str, int]) -> None:
+    shards: dict[int, int] = {}
+    for tenant, rps in trafego.items():
+        shard = diretorio[tenant]
+        shards[shard] = shards.get(shard, 0) + rps
+    print("requisições/s por shard:", dict(sorted(shards.items())))
+
+
+diretorio = {"baleia": 1, "acme": 1, "birch": 2, "cobalt": 2}
+mostrar(diretorio)
+diretorio["acme"] = 2
+mostrar(diretorio)
+```
+
+```output
+requisições/s por shard: {1: 940, 2: 60}
+requisições/s por shard: {1: 900, 2: 100}
+```
+
+```notes
+14 = "Os dados são copiados antes; esta linha só muda o endereço."
+```
+
 ```typescript name=alocacao.ts
 const trafego = new Map([
   ["baleia", 900], ["acme", 40], ["birch", 30], ["cobalt", 30],
@@ -383,6 +588,38 @@ requisições/s por shard: Map(2) { 1 => 900, 2 => 100 }
 
 ```notes
 18 = "Os dados são copiados antes; esta linha só muda o endereço."
+```
+
+```go name=alocacao.go
+package main
+
+import "fmt"
+
+var trafego = map[string]int{"baleia": 900, "acme": 40, "birch": 30, "cobalt": 30}
+
+func mostrar(diretorio map[string]int) {
+	shards := map[int]int{}
+	for tenant, rps := range trafego {
+		shards[diretorio[tenant]] += rps
+	}
+	fmt.Println("requisições/s por shard:", shards)
+}
+
+func main() {
+	diretorio := map[string]int{"baleia": 1, "acme": 1, "birch": 2, "cobalt": 2}
+	mostrar(diretorio)
+	diretorio["acme"] = 2
+	mostrar(diretorio)
+}
+```
+
+```output
+requisições/s por shard: map[1:940 2:60]
+requisições/s por shard: map[1:900 2:100]
+```
+
+```notes
+18 = "Os dados são copiados antes; esta linha só troca o endereço."
 ```
 
 ```panel

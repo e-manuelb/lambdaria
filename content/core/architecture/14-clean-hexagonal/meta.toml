@@ -49,6 +49,11 @@ track = "python"
 name = "trocar_adaptador.py"
 command = "python3 trocar_adaptador.py"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "trocar-adaptador.ts"
+command = "node trocar-adaptador.ts"
+
 [[chapters.files]]
 name = "incident-slow-tests.txt"
 role = "incident"
@@ -110,6 +115,11 @@ command = "go run substituicao.go"
 track = "python"
 name = "substituicao.py"
 command = "python3 substituicao.py"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "substituicao.ts"
+command = "node substituicao.ts"
 
 [[chapters.files]]
 name = "armadilha-solid.java"
