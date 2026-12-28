@@ -64,11 +64,14 @@ pub struct InviteId(pub u32);
 // Book ch. 6 (enums): a new kind (the duel of M6) is one more variant, and
 // every `match` on the kind stops compiling until it handles it. The message
 // that carries it keeps its shape.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InviteKind {
     /// "Come to where I am" (F8).
     Come,
+    /// "Duel me" (M6). A client from before it drops the frames that name it
+    /// (ADR 020).
+    Duel,
 }
 
 /// Why an invite was not sent, or not accepted. Internally tagged, so a
@@ -76,7 +79,7 @@ pub enum InviteKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum InviteRefusal {
-    /// Guests have no friendships.
+    /// Guests have no friendships and do not duel.
     Guest,
     /// The invite ran out, was dismissed or never was.
     Expired,
@@ -86,13 +89,18 @@ pub enum InviteRefusal {
     PlaceFull,
     /// The place is not open to this player; `barred` says what is missing.
     Locked { barred: Barred },
-    /// In a chapter, a review or a boss fight. The invite stays open.
+    /// In a chapter, a review or a boss fight, or, for a "come" invite, in a
+    /// duel. An invite being accepted stays open.
     Busy,
     /// Too many invites in a short time.
     SlowDown { retry_after_secs: u32 },
     /// Everything else, on purpose without detail: no friendship, a block by
-    /// either side, or a server that could not do it.
+    /// either side, or a server that could not do it. For a duel invite also a
+    /// mute, a duel going on or a recent dismissal (M6).
     NotAvailable,
+    /// A duel invite between two players with fewer than three topics in
+    /// common. Said only when no reason for `NotAvailable` applies.
+    TooFewTopics,
     /// A reason added by a newer server.
     // `serde(other)`: an unknown `"kind"` reads as this variant instead of
     // losing the whole frame. It must be a unit variant, and the last one.
@@ -103,7 +111,7 @@ pub enum InviteRefusal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{ClientMsg, Lang, RoomKind, ServerMsg, decode, encode};
+    use crate::protocol::{ClientMsg, Lang, PlayerId, RoomKind, ServerMsg, decode, encode};
 
     #[test]
     fn the_wire_names_are_stable() {
@@ -142,6 +150,26 @@ mod tests {
         assert_eq!(newer.ok(), Some(InviteRefusal::Unknown));
     }
 
+    #[test]
+    fn the_duel_invite_wire_names_are_stable() {
+        let invite = ClientMsg::InvitePlayer { id: PlayerId(7) };
+        assert!(encode(&invite).contains(r#""type":"invite_player","id":7"#));
+        assert_eq!(decode::<ClientMsg>(&encode(&invite)), Ok(invite));
+        let sent = ServerMsg::InviteSent {
+            handle: "h".into(),
+            kind: InviteKind::Duel,
+        };
+        assert!(encode(&sent).contains(r#""kind":"duel""#));
+        let few = ServerMsg::InviteRefused {
+            invite: None,
+            reason: InviteRefusal::TooFewTopics,
+        };
+        assert!(encode(&few).contains(r#""reason":{"kind":"too_few_topics"}"#));
+        assert_eq!(decode::<ServerMsg>(&encode(&few)), Ok(few));
+        let ack = ServerMsg::ChallengeSent { id: PlayerId(7) };
+        assert!(encode(&ack).contains(r#""type":"challenge_sent","id":7"#));
+    }
+
     /// ADR 020: a tab opened before invites cannot decode their messages, so
     /// it drops the frame and goes on.
     #[test]
@@ -160,6 +188,8 @@ mod tests {
             seconds: 120,
         };
         assert!(decode::<OldServerMsg>(&encode(&invited)).is_err());
+        let ack = ServerMsg::ChallengeSent { id: PlayerId(1) };
+        assert!(decode::<OldServerMsg>(&encode(&ack)).is_err());
     }
 
     /// An offline friend has no `online` field; one online has the room.
