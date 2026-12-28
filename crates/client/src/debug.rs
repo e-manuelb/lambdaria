@@ -482,9 +482,11 @@ pub fn rename_demo(query: &str) -> Option<(Box<Me>, RenameForm)> {
     Some((Box::new(me), form))
 }
 
-/// The editor of `?look=`, taken to the state asked for as in the game. On the
-/// first sign-in also the account, and whether the editor is open.
-pub fn look_demo(query: &str) -> Option<(Option<(Box<Me>, bool)>, LookEdit)> {
+/// The first sign-in of `?look=`: the account, and whether the editor is open.
+pub type FirstLook = (Box<Me>, bool);
+
+/// The editor of `?look=`, taken to the state asked for as in the game.
+pub fn look_demo(query: &str) -> Option<(Option<FirstLook>, LookEdit)> {
     let word = param(query, "look")?;
     let start = look(0, 2, 2, 1, NONE);
     let shirt = |shirt| Look { shirt, ..start };

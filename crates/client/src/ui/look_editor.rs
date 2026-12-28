@@ -46,9 +46,12 @@ impl Shot {
 }
 
 /// Draws a shot into a canvas: the scene does, which has the characters.
-// Book ch. 15 (`Rc<T>`) and 18 (trait objects): the closure is shared by all
-// the pictures, and `StoredValue` is a `Copy` handle to it.
-pub type DrawShot = StoredValue<Rc<dyn Fn(&HtmlCanvasElement, &Shot)>, LocalStorage>;
+// Book ch. 15 (`Rc<T>`) and 18 (trait objects): one closure, shared by all
+// the pictures.
+pub type Drawer = Rc<dyn Fn(&HtmlCanvasElement, &Shot)>;
+
+/// A `Copy` handle to the [`Drawer`], for the views.
+pub type DrawShot = StoredValue<Drawer, LocalStorage>;
 
 /// An effect of the page. The host tests build the views with no page and
 /// nothing that could run an effect, so there it does not start.
@@ -318,7 +321,7 @@ fn chip(color: &str) -> AnyView {
 /// A drawer that draws nothing, for the tests: they have no canvas.
 #[cfg(test)]
 pub fn no_drawing() -> DrawShot {
-    let nothing: Rc<dyn Fn(&HtmlCanvasElement, &Shot)> = Rc::new(|_, _| ());
+    let nothing: Drawer = Rc::new(|_, _| ());
     StoredValue::new_local(nothing)
 }
 
