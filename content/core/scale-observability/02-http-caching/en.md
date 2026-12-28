@@ -670,7 +670,7 @@ int main() {
 
 ```notes
 17 = "no-cache stores the copy but asks before using it; no-store does not keep it at all."
-19 = "The hash in the file name changes on every deploy, so this URL can stay for a year."
+19 = "The hash in the file name changes when the content changes, so this URL can stay for a year."
 ```
 
 ## incidente-cdn.log

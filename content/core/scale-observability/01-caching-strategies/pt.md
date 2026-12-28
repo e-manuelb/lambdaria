@@ -669,6 +669,7 @@ single-flight: idas ao banco = 1
 
 ```cpp name=estampida.cpp
 #include <atomic>
+#include <chrono>
 #include <future>
 #include <mutex>
 #include <print>
@@ -690,7 +691,8 @@ std::string buscar(std::shared_future<void> liberar) {
 std::shared_future<std::string> ler(const std::string& chave, std::shared_future<void> liberar) {
     std::lock_guard tranca(trava);
     auto& voo = em_voo[chave];
-    if (!voo.valid()) { // o primeiro a chegar: dispara a recarga
+    if (!voo.valid() || voo.wait_for(std::chrono::seconds(0)) ==
+                            std::future_status::ready) { // o primeiro a chegar: dispara a recarga
         voo = std::async(std::launch::async, buscar, liberar).share();
     }
     return voo;
@@ -722,8 +724,8 @@ single-flight: idas ao banco = 1
 ```
 
 ```notes
-22 = "O operator[] deixa um future vazio para chave nova; o mutex faz conferir e disparar virarem um passo só."
-39 = "Os 100 pedidos chegam antes de o banco responder."
+23 = "O operator[] deixa um future vazio para chave nova; o mutex faz conferir e disparar virarem um passo só."
+41 = "Os 100 pedidos chegam antes de o banco responder."
 ```
 
 ## incidente-jitter.log

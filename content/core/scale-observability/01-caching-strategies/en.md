@@ -669,6 +669,7 @@ single-flight: database trips = 1
 
 ```cpp name=stampede.cpp
 #include <atomic>
+#include <chrono>
 #include <future>
 #include <mutex>
 #include <print>
@@ -690,7 +691,8 @@ std::string query(std::shared_future<void> release) {
 std::shared_future<std::string> read(const std::string& key, std::shared_future<void> release) {
     std::lock_guard lock(guard);
     auto& flight = in_flight[key];
-    if (!flight.valid()) { // first to arrive: starts the reload
+    if (!flight.valid() || flight.wait_for(std::chrono::seconds(0)) ==
+                               std::future_status::ready) { // first to arrive: starts the reload
         flight = std::async(std::launch::async, query, release).share();
     }
     return flight;
@@ -722,8 +724,8 @@ single-flight: database trips = 1
 ```
 
 ```notes
-22 = "operator[] leaves an empty future for a new key; the mutex makes checking and starting one step."
-39 = "All 100 requests arrive before the database answers."
+23 = "operator[] leaves an empty future for a new key; the mutex makes checking and starting one step."
+41 = "All 100 requests arrive before the database answers."
 ```
 
 ## incidente-jitter.log

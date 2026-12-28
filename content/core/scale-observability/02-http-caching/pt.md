@@ -670,7 +670,7 @@ int main() {
 
 ```notes
 17 = "no-cache guarda a cópia, mas pergunta antes de usar; no-store não guarda nada."
-19 = "O hash no nome do arquivo muda a cada deploy, então esta URL pode ficar um ano."
+19 = "O hash no nome do arquivo muda quando o conteúdo muda, então esta URL pode ficar um ano."
 ```
 
 ## incidente-cdn.log
