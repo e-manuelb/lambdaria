@@ -1,0 +1,133 @@
+id = "csharp-sdk-and-nuget"
+order = 1
+techniques = ["csharp-pin-the-sdk-in-global-json", "csharp-central-package-versions", "csharp-locked-restore-in-ci", "csharp-audit-packages-on-every-build"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#4b2e1a"
+shirt = "#0f766e"
+pants = "#27272a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-projects-and-namespaces"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Versao.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "comandos.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "global.json"
+role = "example"
+lang = "json"
+
+[[chapters.files]]
+name = "incidente-esteira.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Projeto.xml"
+role = "example"
+lang = "xml"
+
+[[chapters.files]]
+name = "Directory.Packages.props"
+role = "example"
+lang = "xml"
+
+[[chapters.files]]
+name = "armadilha-catalogo.xml"
+role = "trap"
+lang = "xml"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-api.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "travar.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "packages.lock.json"
+role = "example"
+lang = "json"
+
+[[chapters.files]]
+name = "incidente-entrega.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nuget.config"
+role = "example"
+lang = "xml"
+
+[[chapters.files]]
+name = "Directory.Build.props"
+role = "example"
+lang = "xml"
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "licencas.sh"
+role = "example"
+lang = "bash"
