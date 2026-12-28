@@ -45,6 +45,12 @@ track = "js-ts"
 name = "notificacao-vs-estado.ts"
 command = "node notificacao-vs-estado.ts"
 
+[[chapters.files.variants]]
+track = "php"
+name = "notificacao_vs_estado.php"
+command = "php notificacao_vs_estado.php"
+
+
 [[chapters.files]]
 name = "incidente-cadastro.log"
 role = "incident"
@@ -84,6 +90,12 @@ command = "go run ordem_e_idempotencia.go"
 track = "js-ts"
 name = "ordem-e-idempotencia.ts"
 command = "node ordem-e-idempotencia.ts"
+
+[[chapters.files.variants]]
+track = "php"
+name = "ordem_e_idempotencia.php"
+command = "php ordem_e_idempotencia.php"
+
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -125,6 +137,12 @@ track = "js-ts"
 name = "compat.ts"
 command = "node compat.ts"
 
+[[chapters.files.variants]]
+track = "php"
+name = "compat.php"
+command = "php compat.php"
+
+
 [[chapters.files]]
 name = "incidente-cupom.log"
 role = "incident"
@@ -165,6 +183,12 @@ track = "js-ts"
 name = "onboarding.ts"
 command = "node onboarding.ts"
 
+[[chapters.files.variants]]
+track = "php"
+name = "onboarding.php"
+command = "php onboarding.php"
+
+
 [[chapters.files]]
 name = "ticket-onboarding.txt"
 role = "incident"
@@ -204,6 +228,12 @@ command = "go run um_so_escritor.go"
 track = "js-ts"
 name = "um-so-escritor.ts"
 command = "node um-so-escritor.ts"
+
+[[chapters.files.variants]]
+track = "php"
+name = "um_so_escritor.php"
+command = "php um_so_escritor.php"
+
 
 [[chapters.files]]
 name = "armadilha-comando.java"

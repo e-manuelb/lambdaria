@@ -48,6 +48,11 @@ track = "kotlin"
 name = "pseudonimo.kt"
 command = "kotlinc pseudonimo.kt -include-runtime -d pseudonimo.jar && java -jar pseudonimo.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Pseudonimo.cs"
+command = "dotnet run Pseudonimo.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -87,6 +92,11 @@ command = "node retencao.ts"
 track = "kotlin"
 name = "retencao.kt"
 command = "kotlinc retencao.kt -include-runtime -d retencao.jar && java -jar retencao.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Retencao.cs"
+command = "dotnet run Retencao.cs"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -134,6 +144,11 @@ track = "kotlin"
 name = "apagamento_com_chave.kt"
 command = "kotlinc apagamento_com_chave.kt -include-runtime -d apagamento_com_chave.jar && java -jar apagamento_com_chave.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "ApagamentoComChave.cs"
+command = "dotnet run ApagamentoComChave.cs"
+
 [[chapters]]
 index = 4
 
@@ -173,6 +188,11 @@ command = "node prazo.ts"
 track = "kotlin"
 name = "prazo.kt"
 command = "kotlinc prazo.kt -include-runtime -d prazo.jar && java -jar prazo.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Prazo.cs"
+command = "dotnet run Prazo.cs"
 
 [[chapters]]
 index = 5

@@ -328,6 +328,53 @@ hmac: usr_eb82940084 (mesmo token)
 28 = "Sem o segredo, nenhum e-mail da lista casa. ANA@ e ana@ dão o mesmo token."
 ```
 
+```csharp name=Pseudonimo.cs
+using System.Security.Cryptography;
+using System.Text;
+
+string[] conhecidos = ["bia@pix.com",
+    "ana@pix.com", "caio@pix.com"];
+var cofre = "segredo-no-cofre";
+
+var h = Sha("ana@pix.com");
+foreach (var e in conhecidos)
+    if (Sha(e) == h)
+        Console.WriteLine($"sha256: reidentificou {e}");
+
+var t = Pseudonimo("ana@pix.com", cofre);
+var achou = conhecidos.FirstOrDefault(
+    e => Pseudonimo(e, "palpite") == t) ?? "nenhum";
+Console.WriteLine($"hmac sem segredo: {achou}");
+var igual = t == Pseudonimo("ANA@pix.com", cofre);
+Console.WriteLine($"hmac: {t}"
+    + (igual ? " (mesmo token)" : ""));
+
+static string Sha(string email) => Curto(
+    SHA256.HashData(Encoding.UTF8.GetBytes(email)));
+
+// mesmo e-mail, mesmo token; sem o segredo,
+// não se volta ao e-mail. Ainda é pessoal.
+static string Pseudonimo(string email, string segredo) =>
+    "usr_" + Curto(HMACSHA256.HashData(
+        Encoding.UTF8.GetBytes(segredo),
+        Encoding.UTF8.GetBytes(email.ToLowerInvariant())));
+
+static string Curto(byte[] hash) =>
+    Convert.ToHexStringLower(hash, 0, 5);
+```
+
+```output
+sha256: reidentificou ana@pix.com
+hmac sem segredo: nenhum
+hmac: usr_eb82940084 (mesmo token)
+```
+
+```notes
+21 = "Com uma lista de e-mails, recalcula-se o hash."
+26 = "Segue dado pessoal: o controlador tem o segredo."
+14 = "Sem o segredo, nenhum e-mail da lista casa. ANA@ e ana@ dão o mesmo token."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -672,6 +719,63 @@ pedido 2 segue: 55 reais, anon-42@invalid
 32 = "Cliente inativo há 2 anos vira anon-42@invalid. O pedido e o valor ficam para a contabilidade."
 ```
 
+```csharp name=Retencao.cs
+var hoje = new DateOnly(2026, 11, 12);
+List<Pedido> pedidos =
+[
+    new(1, 41, 80, "Rua A, 10", "1199-0001",
+        new DateOnly(2026, 11, 1)),
+    new(2, 42, 55, "Rua B, 20", "1199-0002",
+        new DateOnly(2024, 3, 9)),
+];
+List<Cliente> clientes =
+[
+    new(41, "ana@pix.com", new DateOnly(2026, 10, 1)),
+    new(42, "bia@pix.com", new DateOnly(2024, 3, 9)),
+];
+
+int enderecos = 0, contas = 0;
+for (var i = 0; i < pedidos.Count; i++)
+{
+    var o = pedidos[i];
+    if (o.Endereco is not null
+        && o.Entrega < hoje.AddDays(-90))
+    {
+        pedidos[i] = o with { Endereco = null, Telefone = null };
+        enderecos++;
+    }
+}
+for (var i = 0; i < clientes.Count; i++)
+{
+    var c = clientes[i];
+    if (c.UltimoAcesso < hoje.AddYears(-2))
+    {
+        clientes[i] = c with { Email = $"anon-{c.Id}@invalid" };
+        contas++;
+    }
+}
+
+Console.WriteLine(
+    $"retenção: {enderecos} endereço, {contas} conta");
+Console.WriteLine($"pedido 2 segue: {pedidos[1].Valor} reais, "
+    + clientes[1].Email);
+
+record Pedido(int Id, int ClienteId, int Valor,
+    string? Endereco, string? Telefone, DateOnly Entrega);
+
+record Cliente(int Id, string Email, DateOnly UltimoAcesso);
+```
+
+```output
+retenção: 1 endereço, 1 conta
+pedido 2 segue: 55 reais, anon-42@invalid
+```
+
+```notes
+20 = "O prazo vem da política de retenção, não do gosto do dev: 90 dias depois da entrega."
+31 = "Cliente inativo há 2 anos vira anon-42@invalid. O pedido e o valor ficam para a contabilidade."
+```
+
 ```panel
 kind = "list"
 title = "No Spring Boot"
@@ -679,6 +783,17 @@ items = [
   "`@Scheduled(cron = \"0 0 3 * * *\")` num método de um `@Component`, e `@EnableScheduling` numa `@Configuration`.",
   "Dentro de `@Transactional`, o SQL (Structured Query Language, Linguagem de Consulta Estruturada) da política: `UPDATE pedidos SET endereco_entrega = NULL ...`.",
   "O inventário vive no banco: `COMMENT ON COLUMN clientes.email IS 'pessoal; base: contrato; retenção: 2 anos'`.",
+]
+```
+
+```panel
+kind = "list"
+track = "csharp"
+title = "No ASP.NET Core"
+items = [
+  "Um `BackgroundService`, registrado com `AddHostedService`, roda a política a cada tique de um `PeriodicTimer`. Ele abre um escopo por rodada para obter o `DbContext`.",
+  "No EF Core (Entity Framework Core), `ExecuteUpdateAsync` escreve a política como um só `UPDATE`, sem carregar as linhas.",
+  "`HasComment(\"pessoal; base: contrato; retenção: 2 anos\")` numa coluna leva o inventário ao banco, pela migração.",
 ]
 ```
 
@@ -1082,6 +1197,70 @@ bytes no backup: 41
 44 = "Remove a chave, não mexe no backup. As cópias viram bytes sem sentido."
 ```
 
+```csharp name=ApagamentoComChave.cs
+using System.Security.Cryptography;
+using System.Text;
+
+// uma chave por titular; em produção, no KMS,
+// longe do banco e dos backups
+var chaves = new Dictionary<string, byte[]>();
+
+var banco = Cifrar("cliente-42",
+    "Ana Souza, 123.456.789-09");
+var backup = banco with
+{
+    Dados = [.. banco.Dados],
+};
+Console.WriteLine("antes, backup: "
+    + Decifrar("cliente-42", backup));
+chaves.Remove("cliente-42");
+Console.WriteLine("depois, banco: "
+    + Decifrar("cliente-42", banco));
+Console.WriteLine("depois, backup: "
+    + Decifrar("cliente-42", backup));
+Console.WriteLine("bytes no backup: "
+    + (backup.Dados.Length + backup.Tag.Length));
+
+Cifrado Cifrar(string id, string texto)
+{
+    if (!chaves.TryGetValue(id, out var k))
+        chaves[id] = k = RandomNumberGenerator.GetBytes(32);
+    // nonce novo a cada cifra
+    var nonce = RandomNumberGenerator.GetBytes(12);
+    var claro = Encoding.UTF8.GetBytes(texto);
+    var dados = new byte[claro.Length];
+    var tag = new byte[16];
+    using var aes = new AesGcm(k, tag.Length);
+    aes.Encrypt(nonce, claro, dados, tag);
+    return new(nonce, dados, tag);
+}
+
+string Decifrar(string id, Cifrado x)
+{
+    if (!chaves.TryGetValue(id, out var k))
+        return "(ilegível: sem chave)";
+    var claro = new byte[x.Dados.Length];
+    using var aes = new AesGcm(k, x.Tag.Length);
+    aes.Decrypt(x.Nonce, x.Dados, x.Tag, claro);
+    return Encoding.UTF8.GetString(claro);
+}
+
+record Cifrado(byte[] Nonce, byte[] Dados, byte[] Tag);
+```
+
+```output
+antes, backup: Ana Souza, 123.456.789-09
+depois, banco: (ilegível: sem chave)
+depois, backup: (ilegível: sem chave)
+bytes no backup: 41
+```
+
+```notes
+6 = "A chave do titular fica no KMS, separada do banco e dos backups."
+29 = "Nonce novo a cada cifra: o AES (Advanced Encryption Standard, Padrão de Criptografia Avançada) com GCM (Galois/Counter Mode, Modo Galois/Contador) exige."
+16 = "Remove a chave, não mexe no backup. As cópias viram bytes sem sentido."
+```
+
 # Vazou: o relógio e a fronteira
 
 - Vazou com risco: aviso à autoridade em até 72 h corridas da ciência, fim de semana incluído.
@@ -1366,6 +1545,61 @@ titulares expostos: 3 [cli-12, cli-7, cli-9]
 ```notes
 17 = "Quando possível: se atrasar, notifica com as razões do atraso."
 30 = "É essa contagem que decide se o risco é alto e se os titulares também são avisados."
+```
+
+```csharp name=Prazo.cs
+using System.Globalization;
+
+var lisboa = TimeZoneInfo.FindSystemTimeZoneById(
+    "Europe/Lisbon");
+var local = new DateTime(2026, 11, 13, 22, 0, 0);
+var ciencia = new DateTimeOffset(
+    local, lisboa.GetUtcOffset(local));
+
+var limite = TimeZoneInfo.ConvertTime(
+    ciencia.AddHours(72), lisboa);
+Console.WriteLine("GDPR 72 h: " + Formatar(limite.DateTime));
+Console.WriteLine("ANPD 3 dias úteis: "
+    + Formatar(DiasUteis(local, 3)));
+
+// IP externo e titular de cada GET no bucket
+string[] log = ["203.0.113.9 cli-7",
+    "10.0.0.5 cli-7", "203.0.113.9 cli-9",
+    "198.51.100.2 cli-7", "198.51.100.2 cli-12"];
+var titulares = new SortedSet<string>(StringComparer.Ordinal);
+foreach (var linha in log)
+{
+    var p = linha.Split(' ');
+    if (!p[0].StartsWith("10."))
+        titulares.Add(p[1]);
+}
+Console.WriteLine($"titulares expostos: {titulares.Count} "
+    + $"[{string.Join(", ", titulares)}]");
+
+static DateTime DiasUteis(DateTime t, int n)
+{
+    while (n > 0)
+    {
+        t = t.AddDays(1);
+        if (t.DayOfWeek is not (DayOfWeek.Saturday
+            or DayOfWeek.Sunday)) n--;
+    }
+    return t;
+}
+
+static string Formatar(DateTime t) => t.ToString(
+    "yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
+```
+
+```output
+GDPR 72 h: 2026-11-16T22:00
+ANPD 3 dias úteis: 2026-11-18T22:00
+titulares expostos: 3 [cli-12, cli-7, cli-9]
+```
+
+```notes
+10 = "Quando possível: se atrasar, notifica com as razões do atraso."
+24 = "É essa contagem que decide se o risco é alto e se os titulares também são avisados."
 ```
 
 # Mais fundo: o que o entrevistador cava
