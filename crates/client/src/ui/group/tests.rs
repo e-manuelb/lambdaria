@@ -266,9 +266,9 @@ fn a_request_that_does_not_leave_waits_for_nothing() {
     Owner::new().with(|| {
         let rafa = GroupId(RAFA.0);
         let groups = RwSignal::new(arena(&[(RAFA, 2, true)]));
-        request(groups, Callback::new(|_| false), |g| g.join(rafa));
+        request(groups, Callback::new(|_| false), &|g| g.join(rafa));
         assert!(!groups.with_untracked(Groups::busy));
-        request(groups, Callback::new(|_| true), |g| g.join(rafa));
+        request(groups, Callback::new(|_| true), &|g| g.join(rafa));
         assert!(groups.with_untracked(|g| g.joining(rafa)));
     });
 }

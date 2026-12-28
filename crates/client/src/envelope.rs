@@ -17,7 +17,8 @@ pub enum Unread {
     Unknown,
 }
 
-/// A message as it travels: `{"v":1,"message":{"kind":"escape"}}`.
+/// A message as it travels: `{"v":1,"message":{"kind":"escape"}}`. How the
+/// message inside looks is up to its own type.
 // Book ch. 10 (generics): the same wrapping for every message.
 #[derive(Serialize, Deserialize)]
 struct Envelope<T> {

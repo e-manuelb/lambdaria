@@ -230,15 +230,15 @@ impl ModPanel {
     }
 
     fn download(self, load: u32) {
-        spawn_local(async move {
-            let wanted = move || self.door.with_untracked(|door| door.is_current(load));
-            let said =
-                move |text: String| self.change(|door| door.said(load, panel_link::read(&text)));
-            let loaded = panel_load::download(Program::Moderation, load, wanted, said);
-            if loaded.await.is_err() {
-                self.change(|door| door.broke(load));
-            }
-        });
+        panel_load::download(
+            Program::Moderation,
+            load,
+            Box::new(move || self.door.with_untracked(|door| door.is_current(load))),
+            Box::new(move |text: String| {
+                self.change(|door| door.said(load, panel_link::read(&text)))
+            }),
+            Box::new(move || self.change(|door| door.broke(load))),
+        );
     }
 
     fn send(self, message: &ToPanel) {

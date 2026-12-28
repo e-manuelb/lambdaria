@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 
 use leptos::prelude::document;
+use leptos::task::spawn_local;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_futures::js_sys::{Function, Object, Promise, Reflect};
@@ -100,15 +101,32 @@ fn addresses(program: Program, load: u32) -> (String, String) {
 }
 
 /// Try number `load`: downloads `program` and starts it. `said` gets what it
-/// says, from then on. When `wanted` says that another try took its place,
-/// this one stops, so no program ever runs twice.
-// Book ch. 17 (async): each `await` leaves the page free while the browser
-// downloads, and much may have changed when it goes on.
-pub async fn download(
+/// says, from then on, and `broke` runs if it does not come. When `wanted`
+/// says that another try took its place, this one stops, so no program ever
+/// runs twice.
+// Book ch. 18 (trait objects): the closures come in boxes, so the panels share
+// one compiled download instead of having a copy each.
+pub fn download(
     program: Program,
     load: u32,
-    wanted: impl Fn() -> bool,
-    said: impl Fn(String) + 'static,
+    wanted: Box<dyn Fn() -> bool>,
+    said: Box<dyn Fn(String)>,
+    broke: Box<dyn Fn()>,
+) {
+    spawn_local(async move {
+        if bring(program, load, wanted, said).await.is_err() {
+            broke();
+        }
+    });
+}
+
+// Book ch. 17 (async): each `await` leaves the page free while the browser
+// downloads, and much may have changed when it goes on.
+async fn bring(
+    program: Program,
+    load: u32,
+    wanted: Box<dyn Fn() -> bool>,
+    said: Box<dyn Fn(String)>,
 ) -> Result<(), JsValue> {
     let (script, wasm) = addresses(program, load);
     let module = JsFuture::from(self::load(&script)?).await?;

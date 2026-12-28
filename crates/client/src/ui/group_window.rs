@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use lambdaria_shared::protocol::ClientMsg;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlCanvasElement;
 
@@ -70,15 +69,14 @@ impl GroupPanel {
             let lang = page.lang.get();
             panel.change(|door| door.lang(lang));
         });
-        // The memo stops here what the open window does not show.
-        let view = Memo::new(move |_| {
-            with_outline(page.outline, |outline| {
-                page.groups.with(|groups| view_of(groups, outline))
-            })
-        });
         Effect::new(move |_| {
-            let view = view.get();
-            panel.change(|door| door.show(view, page_now_ms()));
+            let view = with_outline(page.outline, |outline| {
+                page.groups.with(|groups| view_of(groups, outline))
+            });
+            // What the open window does not show stops here.
+            if !panel.door.with_untracked(|door| door.shows(&view)) {
+                panel.change(|door| door.show(view, page_now_ms()));
+            }
         });
         panel
     }
@@ -112,6 +110,13 @@ impl GroupPanel {
 
     /// Asks the door what a change calls for, and does it.
     fn change(self, change: impl FnOnce(&mut GroupDoor) -> Vec<Act>) {
+        self.carry_out(Box::new(change));
+    }
+
+    // Book ch. 18 (trait objects): `dyn` makes this one function for every
+    // change. With `impl` the compiler writes a copy for each closure, and the
+    // page is a file that every player downloads.
+    fn carry_out(self, change: Box<dyn FnOnce(&mut GroupDoor) -> Vec<Act> + '_>) {
         // Only when the door is free again: the program may answer a message
         // before it returns, and that comes back here.
         for act in self.door.try_update(change).unwrap_or_default() {
@@ -151,17 +156,24 @@ impl GroupPanel {
     /// window. The change of the groups that follows goes back to the
     /// program.
     fn pressed(self, press: Press) {
-        let Page { groups, send, .. } = self.page;
-        match press {
-            Press::Join(group) => request(groups, send, |g| g.join(group)),
-            Press::Start => request(groups, send, Groups::start),
-            Press::Leave => request(groups, send, Groups::leave),
-            Press::Remove => request(groups, send, Groups::remove),
-            Press::ShowSign(group) => groups.update(|g| g.show_sign(group)),
-            Press::AskRemove(player) => groups.update(|g| g.ask_remove(player)),
-            Press::Close => groups.update(Groups::close),
-            Press::Chat => self.page.chat.run(()),
+        // The only one that is not about the groups.
+        if press == Press::Chat {
+            return self.page.chat.run(());
         }
+        request(self.page.groups, self.page.send, &|g| {
+            match press {
+                Press::Join(group) => return g.join(group),
+                Press::Start => return g.start(),
+                Press::Leave => return g.leave(),
+                Press::Remove => return g.remove(),
+                Press::ShowSign(group) => g.show_sign(group),
+                Press::AskRemove(player) => g.ask_remove(player),
+                Press::Close => g.close(),
+                Press::Chat => {}
+            }
+            // Only another window: the server hears nothing.
+            None
+        });
     }
 
     /// Draws a face in the canvas that the program made. It is gone if its
@@ -177,15 +189,15 @@ impl GroupPanel {
     }
 
     fn download(self, load: u32) {
-        spawn_local(async move {
-            let wanted = move || self.door.with_untracked(|door| door.is_current(load));
-            let said =
-                move |text: String| self.change(|door| door.said(load, group_link::read(&text)));
-            let loaded = panel_load::download(Program::Group, load, wanted, said);
-            if loaded.await.is_err() {
-                self.change(|door| door.broke(load));
-            }
-        });
+        panel_load::download(
+            Program::Group,
+            load,
+            Box::new(move || self.door.with_untracked(|door| door.is_current(load))),
+            Box::new(move |text: String| {
+                self.change(|door| door.said(load, group_link::read(&text)))
+            }),
+            Box::new(move || self.change(|door| door.broke(load))),
+        );
     }
 
     fn send(self, message: &ToPanel) {

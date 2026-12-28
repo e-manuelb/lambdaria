@@ -46,14 +46,17 @@ pub enum ToPanel {
 }
 
 /// What the panel tells the page.
+// Without `tag` the name of the variant goes around its data, as in
+// `{"press":"start"}`. With it, `serde` must first keep the whole message
+// aside, as `kind` may come last, and the code for that would be in the page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum ToPage {
     /// It is loaded and listens: the page may send `Open`.
     Ready,
     /// The player pressed something. The page does it, or not: the panel
     /// changes nothing by itself.
-    Press { press: Press },
+    Press(Press),
     /// A canvas waits for a player's picture.
     Draw(Face),
     /// A panic: the program stopped, and hears nothing more.
@@ -194,7 +197,7 @@ mod tests {
 
     #[test]
     fn what_the_panel_says_travels() {
-        travels(ToPage::Ready, json!({ "kind": "ready" }));
+        travels(ToPage::Ready, json!("ready"));
         for (press, name) in [
             (Press::Join(GroupId(70)), json!({ "join": 70 })),
             (Press::ShowSign(GroupId(70)), json!({ "show_sign": 70 })),
@@ -205,10 +208,7 @@ mod tests {
             (Press::Close, json!("close")),
             (Press::Chat, json!("chat")),
         ] {
-            travels(
-                ToPage::Press { press },
-                json!({ "kind": "press", "press": name }),
-            );
+            travels(ToPage::Press(press), json!({ "press": name }));
         }
         let face = Face {
             canvas: "group-face-1".into(),
@@ -219,24 +219,24 @@ mod tests {
         };
         travels(
             ToPage::Draw(face),
-            json!({
-                "kind": "draw", "canvas": "group-face-1",
+            json!({ "draw": {
+                "canvas": "group-face-1",
                 "look": serde_json::to_value(look()).unwrap(),
                 "width": 32, "height": 48, "zoom": 1,
-            }),
+            } }),
         );
-        travels(ToPage::Broken, json!({ "kind": "broken" }));
+        travels(ToPage::Broken, json!("broken"));
     }
 
     #[test]
     fn a_text_that_cannot_be_read_says_why() {
-        for text in ["", "{}", "[]", r#"{"message":{"kind":"ready"}}"#] {
+        for text in ["", "{}", "[]", r#"{"message":"ready"}"#] {
             assert_eq!(read::<ToPage>(text), Err(Unread::Broken), "{text}");
         }
         let newer = VERSION + 1;
-        let text = format!(r#"{{"v":{newer},"message":{{"kind":"ready"}}}}"#);
+        let text = format!(r#"{{"v":{newer},"message":"ready"}}"#);
         assert_eq!(read::<ToPage>(&text), Err(Unread::OtherVersion(newer)));
-        let text = format!(r#"{{"v":{VERSION},"message":{{"kind":"sing"}}}}"#);
+        let text = format!(r#"{{"v":{VERSION},"message":"sing"}}"#);
         assert_eq!(read::<ToPage>(&text), Err(Unread::Unknown));
     }
 }

@@ -45,6 +45,12 @@ impl GroupDoor {
         self.door.window()
     }
 
+    /// Whether `view` is what is shown already, so [`GroupDoor::show`] has
+    /// nothing new to say.
+    pub fn shows(&self, view: &Option<View>) -> bool {
+        self.view == *view
+    }
+
     /// The groups changed: this is the window to show now. The first one
     /// starts the download, and nothing else does.
     pub fn show(&mut self, view: Option<View>, now: f64) -> Vec<Act> {
@@ -128,10 +134,10 @@ impl GroupDoor {
             }
             // A press on a window that the page closed a moment before asks
             // for nothing any more.
-            Ok(ToPage::Press { press }) if self.window() == Window::Open => {
+            Ok(ToPage::Press(press)) if self.window() == Window::Open => {
                 vec![Act::Press(press)]
             }
-            Ok(ToPage::Press { .. }) => Vec::new(),
+            Ok(ToPage::Press(_)) => Vec::new(),
             Ok(ToPage::Draw(face)) => vec![Act::Draw(face)],
             Ok(ToPage::Broken) => self.broke(load),
         }
@@ -228,7 +234,7 @@ mod tests {
     /// Leaves as the lobby's button does, and says what the server gets.
     fn leave(page: &mut Page) -> Option<ClientMsg> {
         let press = Press::Leave;
-        let acts = page.door.said(2, Ok(ToPage::Press { press }));
+        let acts = page.door.said(2, Ok(ToPage::Press(press)));
         assert_eq!(acts, [Act::Press(press)]);
         page.groups.leave()
     }
@@ -273,7 +279,9 @@ mod tests {
     #[test]
     fn an_open_panel_hears_of_every_change() {
         let mut page = open();
+        assert!(page.door.shows(&view_of(&page.groups, None)));
         page.groups.on_server(&members(&[LIA]));
+        assert!(!page.door.shows(&view_of(&page.groups, None)));
         let view = view_of(&page.groups, None).unwrap();
         assert_eq!(page.follow(5.0), [Act::Send(ToPanel::View { view })]);
         let lang = Lang::En;
@@ -290,7 +298,7 @@ mod tests {
     #[test]
     fn a_press_counts_only_while_its_window_is_open() {
         let press = Press::Start;
-        let said = || Ok(ToPage::Press { press });
+        let said = || Ok(ToPage::Press(press));
         let mut page = open();
         assert_eq!(page.door.said(1, said()), [Act::Press(press)]);
         // Of an older try, or of a window that the page closed.

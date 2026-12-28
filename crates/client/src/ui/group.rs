@@ -41,11 +41,12 @@ pub const GROUP_ENTRY: bool = cfg!(debug_assertions);
 /// Does one thing with the groups and sends the message it gives, if any.
 /// A message that did not leave has no answer to wait for.
 // Book ch. 13 (closures): `ask` is what the button wants done, passed as a
-// value, so the sending is written once.
+// value, so the sending is written once. Behind `&dyn` (ch. 18) it is
+// compiled once too, and not again for each button.
 pub fn request(
     groups: RwSignal<Groups>,
     send: Callback<ClientMsg, bool>,
-    ask: impl FnOnce(&mut Groups) -> Option<ClientMsg>,
+    ask: &dyn Fn(&mut Groups) -> Option<ClientMsg>,
 ) {
     let mut msg = None;
     groups.update(|g| msg = ask(g));
@@ -188,10 +189,11 @@ pub fn GroupsButton(
     #[prop(into)]
     open: Signal<bool>,
 ) -> impl IntoView {
-    let count = Memo::new(move |_| groups.with(Groups::sign_count));
-    let some = Memo::new(move |_| count.get() > 0);
+    // The memo keeps the button in its place, with the focus on it, while only
+    // the count changes.
+    let some = Memo::new(move |_| groups.with(Groups::sign_count) > 0);
     let label = Signal::derive(move || {
-        let count = i64::try_from(count.get()).unwrap_or(i64::MAX);
+        let count = i64::try_from(groups.with(Groups::sign_count)).unwrap_or(i64::MAX);
         t_with(lang.get(), "group-signs-button", &[("count", count)])
     });
     view! {

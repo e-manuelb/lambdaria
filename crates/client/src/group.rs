@@ -59,7 +59,7 @@ pub fn open_group(say: Function) {
         let signals = Signals::new();
         SIGNALS.set(Some(signals));
         let actions = Actions {
-            press: Callback::new(|press| tell_page(&ToPage::Press { press })),
+            press: Callback::new(|press| tell_page(&ToPage::Press(press))),
             draw: drawer(),
         };
         view! { <GroupWindows lang=signals.lang shows=signals.shows actions=actions /> }

@@ -3020,7 +3020,7 @@ pub fn App() -> impl IntoView {
         open: Callback::new(move |()| {
             if let Some(boss) = battle_play.with_untracked(|p| p.as_ref().map(|p| p.boss().clone()))
             {
-                request(groups, send_study, |g| g.open(&boss));
+                request(groups, send_study, &|g| g.open(&boss));
             }
         }),
         opening: Signal::derive(move || groups.with(Groups::opening)),
@@ -3061,10 +3061,10 @@ pub fn App() -> impl IntoView {
         }
         shown
     });
-    // The scene draws the signs over the leaders. The memo keeps it from
-    // hearing of a change that they do not show.
-    let signs = Memo::new(move |_| {
-        let l = lang.get();
+    // The scene draws the signs over the leaders. It only keeps the list for
+    // its next frame, so one that is the same as before costs nothing there.
+    Effect::new(move |_| {
+        let (l, theme) = (lang.get(), look.get());
         let signs = groups.with(Groups::signs);
         // Book ch. 13 (iterators): each sign of the server becomes one with
         // the words to draw.
@@ -3079,13 +3079,10 @@ pub fn App() -> impl IntoView {
                 how,
             }
         });
-        (look.get(), drawn.collect::<Vec<_>>())
-    });
-    Effect::new(move |_| {
-        let (theme, signs) = signs.get();
+        let drawn = drawn.collect();
         scene_slot.with_value(|scene| {
             if let Some(scene) = scene {
-                scene.set_signs(theme, signs);
+                scene.set_signs(theme, drawn);
             }
         });
     });
