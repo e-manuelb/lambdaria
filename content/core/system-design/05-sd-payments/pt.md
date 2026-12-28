@@ -84,6 +84,20 @@ desc = "O endpoint verifica, grava o evento na inbox e responde 2xx na hora; wor
 6 = "Lei de Little, da Usina: threads ÷ tempo de espera. No Puma, são processos × threads: esperando o PSP, a thread solta a GVL, mas continua ocupada."
 ```
 
+```csharp name=ideia.md
+# Pagamentos: o problema é correção
+- 10 milhões por dia dão ~116/s. No pico de 5x, ~580/s. O Postgres aguenta.
+- Pagamento em 3 s é aceitável. Cobrança duplicada ou registro perdido, não.
+- O teto vem de fora: a cota do **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento) é por conta.
+- O PSP guarda o cartão e te dá um token. Isso tira você da maior parte do **PCI DSS** (Payment Card Industry Data Security Standard, Padrão de Segurança de Dados da Indústria de Cartões).
+- A **API** (Application Programming Interface, Interface de Programação de Aplicações) satura antes: 200 chamadas ao PSP em voo ÷ 0,5 s = 400/s por instância.
+```
+
+```notes
+2 = "São 30 milhões de lançamentos por dia no ledger, guardados por anos por exigência fiscal."
+6 = "Lei de Little, da Usina: chamadas em voo ÷ espera. O `await` não segura thread, e o `HttpClient` só limita conexões por servidor com `MaxConnectionsPerServer`."
+```
+
 ```panel
 kind = "table"
 title = "Precisa x pode ceder"
@@ -397,6 +411,52 @@ folga sobre o pico: sincrono 15%, com fila 57%
 ```notes
 21 = "No pico, cada pagamento gasta 1 autorização + 0,5 outra chamada: 1.000 ÷ 1,5."
 22 = "Com fila, as outras chamadas andam no ritmo da média: ~0,1 por pagamento no pico, 1.000 ÷ 1,1."
+```
+
+```csharp name=capacidade_psp.cs
+// premissas da página (ilustrativas)
+const double EmVoo = 200;   // chamadas ao PSP
+const double Espera = 0.5;  // s no PSP
+const double Cota = 1_000;  // req/s
+const double Outras = 0.5;  // por pag.
+const double Pico = 5;
+
+void P(string nome, double v) =>
+    Console.WriteLine($"{nome,-28} {v,4:F0} pag/s");
+
+var media = 10_000_000 / 86_400.0;
+var pico = media * Pico;
+P("média", media);
+P("pico", pico);
+// lei de Little: chamadas em voo / espera
+P("API, por instância", EmVoo / Espera);
+// calculado: cota / chamadas ao PSP
+// por pagamento no pico
+var sinc = Cota / (1 + Outras);
+var fila = Cota / (1 + Outras / Pico);
+P("teto pelo PSP, tudo síncrono", sinc);
+P("teto pelo PSP, resto na fila", fila);
+// 8 escritas por pagamento, 10 mil/s
+P("banco", 10_000 / 8.0);
+var folgaSinc = Math.Round((sinc / pico - 1) * 100);
+var folgaFila = Math.Round((fila / pico - 1) * 100);
+Console.WriteLine($"folga sobre o pico: síncrono {folgaSinc}%, "
+    + $"com fila {folgaFila}%");
+```
+
+```output
+média                         116 pag/s
+pico                          579 pag/s
+API, por instância            400 pag/s
+teto pelo PSP, tudo síncrono  667 pag/s
+teto pelo PSP, resto na fila  909 pag/s
+banco                        1250 pag/s
+folga sobre o pico: síncrono 15%, com fila 57%
+```
+
+```notes
+19 = "No pico, cada pagamento gasta 1 autorização + 0,5 outra chamada: 1.000 ÷ 1,5."
+20 = "Com fila, as outras chamadas andam no ritmo da média: ~0,1 por pagamento no pico, 1.000 ÷ 1,1."
 ```
 
 ```panel
@@ -860,6 +920,67 @@ cobra
 38 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
 ```
 
+```csharp name=chave_no_psp.cs
+using System.Collections.Concurrent;
+
+var psp = new Dictionary<string, string>();
+var cobrancas = 0;
+
+// PSP que honra a chave: repetiu, devolve a cobrança
+string Cobrar(string? chave)
+{
+    if (chave is null) return "ch_" + ++cobrancas;
+    if (!psp.TryGetValue(chave, out var cobranca))
+        psp[chave] = cobranca = "ch_" + ++cobrancas;
+    return cobranca;
+}
+
+void Cenario(string nome, string? chave)
+{
+    cobrancas = 0;
+    psp.Clear();
+    Cobrar(chave);             // timeout
+    var retry = Cobrar(chave); // serviço repete
+    Console.WriteLine($"{nome}: cobranças {cobrancas}, "
+        + $"retry {retry}");
+}
+
+var chaves = new ConcurrentDictionary<string, Chave>();
+
+string Receber(string k, string corpo)
+{
+    if (chaves.TryAdd(k, new Chave(corpo, false)))
+        return "cobra";
+    var antes = chaves[k];
+    if (antes.Corpo != corpo) return "422";
+    return antes.Pronta ? "201 guardado" : "409";
+}
+
+Cenario("sem chave", null);
+Cenario("com paymentId", "pay_81");
+Console.WriteLine(Receber("k1", "100"));
+Console.WriteLine(Receber("k1", "100"));
+chaves["k1"] = new Chave("100", true);
+Console.WriteLine(Receber("k1", "100"));
+Console.WriteLine(Receber("k1", "999"));
+
+record Chave(string Corpo, bool Pronta);
+```
+
+```output
+sem chave: cobranças 2, retry ch_2
+com paymentId: cobranças 1, retry ch_1
+cobra
+409
+201 guardado
+422
+```
+
+```notes
+29 = "`TryAdd` devolve false para quem chegou depois. No banco, quem faz isso é a chave primária: com EF Core, o `SaveChangesAsync` lança `DbUpdateException`."
+32 = "O corpo diferente é checado antes do estado: a mesma chave com outro pedido é erro do cliente."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -892,6 +1013,19 @@ Dentro da transação, o PSP lento prende conexões do pool. E o rollback não d
 3. Transação curta: grava pagamento, ledger, outbox e resposta juntos.
 O cliente **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto) do PSP decide o desfecho pelo erro devolvido.
 Dentro da transação, o PSP lento prende conexões do pool. E o rollback não desfaz a cobrança.
+```
+
+```notes
+2 = "O pagamento nasce antes da chamada: se o serviço cair, a recuperação acha o paymentId e sabe qual chave repetir."
+```
+
+```csharp name=ideia.md
+# Três passos, e o PSP no meio
+1. Transação curta: trava a chave e cria o pagamento `CREATED`.
+2. Chama o PSP, sem transação aberta.
+3. Transação curta: grava pagamento, ledger, outbox e resposta juntos.
+O cliente **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto) do PSP decide pela exceção: passou do `HttpClient.Timeout`, vem `TaskCanceledException`.
+No EF Core, do `BeginTransactionAsync` ao `CommitAsync` a conexão fica presa, até com PSP lento. Rollback não desfaz cobrança.
 ```
 
 ```notes
@@ -1159,6 +1293,43 @@ Desconhecido PENDING 202 IN_PROGRESS
 ```notes
 11 = "Nada saiu: liberar a chave deixa o cliente tentar de novo."
 12 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
+```
+
+```csharp name=desfecho.cs
+// status do pagamento, HTTP, estado da chave
+string Tratar(ResultadoPsp r) => r switch
+{
+    Aprovado => "CAPTURED 201 COMPLETED",
+    Recusado => "FAILED 402 COMPLETED",
+    NaoEnviado => "CANCELED erro, chave apagada",
+    Desconhecido => "PENDING 202 IN_PROGRESS",
+    _ => throw new InvalidOperationException(),
+};
+
+ResultadoPsp[] todos =
+    [new Aprovado(), new Recusado(),
+     new NaoEnviado(), new Desconhecido()];
+foreach (var r in todos)
+    Console.WriteLine(
+        $"{r.GetType().Name,-12} {Tratar(r)}");
+
+abstract record ResultadoPsp;
+record Aprovado : ResultadoPsp;
+record Recusado : ResultadoPsp;
+record NaoEnviado : ResultadoPsp;
+record Desconhecido : ResultadoPsp;
+```
+
+```output
+Aprovado     CAPTURED 201 COMPLETED
+Recusado     FAILED 402 COMPLETED
+NaoEnviado   CANCELED erro, chave apagada
+Desconhecido PENDING 202 IN_PROGRESS
+```
+
+```notes
+6 = "Nada saiu: liberar a chave deixa o cliente tentar de novo."
+7 = "Quem decide é o PSP: retry com a mesma chave, webhook ou conciliação."
 ```
 
 ```panel
@@ -1479,6 +1650,48 @@ webhook AUTHORIZED: 0 linhas, status segue CAPTURED
 ```notes
 19 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
 23 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
+```
+
+```csharp name=recuperacao.cs
+using System.Collections.Concurrent;
+
+var psp = new Dictionary<string, string>();
+var cobrancas = 3; // ch_1 a ch_3 existem
+var status = new ConcurrentDictionary<string, string>();
+status["pay_3"] = "PENDING";
+
+string Cobrar(string chave)
+{
+    if (!psp.TryGetValue(chave, out var cobranca))
+        psp[chave] = cobranca = "ch_" + ++cobrancas;
+    return cobranca;
+}
+
+// UPDATE payment SET status = :novo
+//   WHERE id = :id AND status = :esperado
+int Transicao(string esperado, string novo) =>
+    status.TryUpdate("pay_3", novo, esperado) ? 1 : 0;
+
+psp["pay_3"] = "ch_3"; // cobrou e caiu
+// job: mesma chamada, mesma chave
+var ch = Cobrar("pay_3");
+Transicao("PENDING", "CAPTURED");
+Console.WriteLine($"recuperado: pay_3 -> {ch} "
+    + "(sem cobrança nova)");
+// webhook atrasado: AUTHORIZED
+var linhas = Transicao("PENDING", "AUTHORIZED");
+Console.WriteLine($"webhook AUTHORIZED: {linhas} linhas, "
+    + $"status segue {status["pay_3"]}");
+```
+
+```output
+recuperado: pay_3 -> ch_3 (sem cobrança nova)
+webhook AUTHORIZED: 0 linhas, status segue CAPTURED
+```
+
+```notes
+22 = "Devolve ch_3, não ch_4: o PSP reconhece a chave e entrega a cobrança já feita."
+27 = "Zero linhas: o status já não é PENDING. O evento atrasado é ignorado e não desfaz o CAPTURED."
 ```
 
 # O ledger não trava sozinho

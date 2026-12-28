@@ -254,6 +254,33 @@ console.log(JSON.stringify(limpa));
 15 = "Cubra os dois caminhos em todo DTO (Data Transfer Object) sensível: `toJSON` para o JSON e `inspect.custom` para o console."
 ```
 
+```csharp name=Cobranca.cs
+var pan = "4111111111111111";
+Console.WriteLine(new Vaza(pan, 4_990));
+Console.WriteLine(new Limpa(pan, 4_990));
+
+record Vaza(string Pan, long Centavos);
+
+record Limpa(string Pan, long Centavos)
+{
+    static string Mascarar(string pan) => pan[..6]
+        + new string('*', pan.Length - 10) + pan[^4..];
+
+    public override string ToString() =>
+        $"Limpa {{ Pan = {Mascarar(Pan)}, Centavos = {Centavos} }}";
+}
+```
+
+```output
+Vaza { Pan = 4111111111111111, Centavos = 4990 }
+Limpa { Pan = 411111******1111, Centavos = 4990 }
+```
+
+```notes
+5 = "Um record gera um ToString com as propriedades públicas. Logar o objeto já basta para vazar o PAN."
+12 = "Sobrescreva o ToString de todo DTO (Data Transfer Object, Objeto de Transferência de Dados) com dado sensível."
+```
+
 ```panel
 kind = "list"
 title = "Onde o cartão escapa"
@@ -262,6 +289,15 @@ items = [
   "A mensagem de uma exceção.",
   "O trace e o span.",
   "O dump de uma fila.",
+]
+```
+
+```panel
+kind = "list"
+track = "csharp"
+title = "No ASP.NET Core"
+items = [
+  "O HTTP logging com `HttpLoggingFields.RequestBody` (ou `All`) grava o corpo. O padrão deixa de fora.",
 ]
 ```
 
@@ -522,6 +558,41 @@ mostra: saldo insuficiente
 ```notes
 3 = "O soft decline vem com código próprio, como authentication_required, separado de saldo e de suspeita."
 15 = "Com `never`, um resultado novo sem `case` não compila: o compilador obriga a tratar."
+```
+
+```csharp name=Checkout.cs
+Resultado[] casos =
+[
+    new Aprovado("ch_1"),
+    new SoftDecline("authentication_required"),
+    new Recusado("saldo insuficiente"),
+];
+foreach (var r in casos)
+    Console.WriteLine(Tratar(r));
+
+static string Tratar(Resultado r) => r switch
+{
+    Aprovado a => "confirma " + a.Id,
+    SoftDecline => "desafio 3DS e cobra de novo",
+    Recusado x => "mostra: " + x.Motivo,
+};
+
+record Aprovado(string Id);
+record SoftDecline(string Codigo);
+record Recusado(string Motivo);
+
+union Resultado(Aprovado, SoftDecline, Recusado);
+```
+
+```output
+confirma ch_1
+desafio 3DS e cobra de novo
+mostra: saldo insuficiente
+```
+
+```notes
+4 = "O soft decline volta com um código próprio, como authentication_required, separado de saldo e de suspeita."
+10 = "Union com switch dispensa o braço `_`: se faltar um caso, o compilador avisa."
 ```
 
 ## incidente-conversao.log
@@ -815,6 +886,42 @@ menos de 1,2 s: true
 16 = "Indisponível é resultado, não erro. Sem cache: o titular muda, e resultado velho é pior que nenhum."
 ```
 
+```csharp name=Vop.cs
+var a = new Pagamento("E2E-1", await Conferir(10));
+var b = new Pagamento("E2E-2", await Conferir(30_000));
+Console.WriteLine($"{a.E2E} vop={a.Vop}");
+Console.WriteLine($"{b.E2E} vop={b.Vop}");
+
+static async Task<Resultado> Conferir(int bancoMs)
+{
+    using var limite = new CancellationTokenSource(800);
+    try
+    {
+        await Task.Delay(bancoMs, limite.Token);
+        return Resultado.Bate;
+    }
+    catch (OperationCanceledException)
+    {
+        return Resultado.Indisponivel;
+    }
+}
+
+enum Resultado { Bate, Parcial, NaoBate, Indisponivel }
+
+record Pagamento(string E2E, Resultado Vop);
+```
+
+```output
+E2E-1 vop=Bate
+E2E-2 vop=Indisponivel
+```
+
+```notes
+1 = "O vop gravado no registro é a prova do que o cliente viu."
+8 = "Timeout curto: a VoP gasta o orçamento do usuário, não o dos 10 s."
+16 = "Indisponível é resultado, não erro. Sem cache: o titular muda, e um resultado velho é pior que nenhum."
+```
+
 ## incidente-madrugada.log
 
 {{quiz:c3-incident-1}}
@@ -1063,6 +1170,47 @@ classificado 29/10 23:10 -> avisar até 30/10 02:10
 
 ```notes
 6 = "A soma é sobre o instante, em horas reais. Somar no relógio local erra 1 h quando o horário muda."
+```
+
+```csharp name=Regulacao.cs
+using System.Globalization;
+
+var lisboa = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+var local = new DateTime(2026, 10, 29, 2, 10, 0);
+var det = new DateTimeOffset(local, lisboa.GetUtcOffset(local));
+
+Console.WriteLine($"detectado {Mostrar(det)}");
+foreach (var horas in new[] { 2, 21 })
+{
+    var cls = det.AddHours(horas);
+    var fim = PrazoInicial(det, cls);
+    Console.WriteLine(
+        $"classificado {Mostrar(cls)} -> avisar até {Mostrar(fim)}");
+}
+
+// DORA: 4 h da classificação, no máximo 24 h da detecção
+static DateTimeOffset PrazoInicial(
+    DateTimeOffset detectado, DateTimeOffset classificado)
+{
+    var porClassificacao = classificado.AddHours(4);
+    var porDeteccao = detectado.AddHours(24);
+    return porClassificacao < porDeteccao
+        ? porClassificacao : porDeteccao;
+}
+
+string Mostrar(DateTimeOffset momento) =>
+    TimeZoneInfo.ConvertTime(momento, lisboa)
+        .ToString("dd/MM HH:mm", CultureInfo.InvariantCulture);
+```
+
+```output
+detectado 29/10 02:10
+classificado 29/10 04:10 -> avisar até 29/10 08:10
+classificado 29/10 23:10 -> avisar até 30/10 02:10
+```
+
+```notes
+5 = "DateTimeOffset marca um instante, e o AddHours conta horas reais. Com DateTime local, uma mudança de horário no meio do incidente erra o prazo em 1 h."
 ```
 
 ## incidente-nuvem.log
@@ -1361,6 +1509,64 @@ rejeitada: fora do formato
 ```notes
 2 = "Em produção, um parser de XML com o XSD (XML Schema Definition) oficial, ou tipos gerados dele."
 13 = "O formato do banco não passa da borda: o resto do serviço vê o seu tipo."
+```
+
+```csharp name=Iso20022.cs
+using System.Globalization;
+using System.Xml;
+using System.Xml.Linq;
+using System.Xml.Schema;
+
+CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+const string Xsd = """
+    <schema xmlns="http://www.w3.org/2001/XMLSchema">
+      <element name="pacs"><complexType><sequence>
+        <element name="EndToEndId" type="string"/>
+        <element name="Amt" type="decimal"/>
+        <element name="CdtrIBAN" type="string"/>
+      </sequence></complexType></element>
+    </schema>
+    """;
+var esquemas = new XmlSchemaSet();
+esquemas.Add(null, XmlReader.Create(new StringReader(Xsd)));
+
+var ok = "<pacs><EndToEndId>E2E-9</EndToEndId>"
+    + "<Amt>8000.00</Amt>"
+    + "<CdtrIBAN>PT50000201231234567890154"
+    + "</CdtrIBAN></pacs>";
+var incompleto = "<pacs><Amt>8000.00</Amt></pacs>";
+Console.WriteLine(Ler(ok));
+try
+{
+    Ler(incompleto);
+}
+catch (XmlSchemaValidationException e)
+{
+    Console.WriteLine($"rejeitada: {e.Message.Split('.')[0]}");
+}
+
+Recebida Ler(string xml)
+{
+    var doc = XDocument.Parse(xml);
+    doc.Validate(esquemas, null); // sem handler: lança
+    var raiz = doc.Root!;
+    return new Recebida(
+        (string)raiz.Element("EndToEndId")!,
+        (decimal)raiz.Element("Amt")!,
+        (string)raiz.Element("CdtrIBAN")!);
+}
+
+record Recebida(string E2E, decimal Valor, string Iban);
+```
+
+```output
+Recebida { E2E = E2E-9, Valor = 8000.00, Iban = PT50000201231234567890154 }
+rejeitada: The element 'pacs' has invalid child element 'Amt'
+```
+
+```notes
+37 = "Em produção, classes geradas do XSD (XML Schema Definition) oficial substituem a leitura escrita à mão."
+39 = "Os tipos do XML não saem da fronteira: o resto do serviço vê o seu record."
 ```
 
 ## pci-v4.md

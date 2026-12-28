@@ -249,6 +249,36 @@ leitura por escrita: 20x
 9 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
 ```
 
+```csharp name=custo_do_feed.cs
+long posts = 2_300;      // posts por segundo
+long aberturas = 46_000; // aberturas de feed/s
+long seguidores = 200;   // em média
+var razao = aberturas / posts;
+
+// push: o id vai para cada timeline
+var escritasPush = posts * seguidores;
+// pull: cada abertura busca cada seguido
+var leiturasPull = aberturas * seguidores;
+
+Console.WriteLine($"push: {escritasPush} escritas/s, "
+    + $"{aberturas} leituras/s");
+Console.WriteLine($"pull: {posts} escritas/s, "
+    + $"{leiturasPull} leituras/s");
+Console.WriteLine($"leituras por escrita: {razao}x");
+```
+
+```output
+push: 460000 escritas/s, 46000 leituras/s
+pull: 2300 escritas/s, 9200000 leituras/s
+leituras por escrita: 20x
+```
+
+```notes
+4 = "Abrir o feed é 20x mais frequente que postar."
+7 = "Push: 2.300 × 200 = 460 mil inserções/s, no lado raro."
+9 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
+```
+
 # A celebridade e o híbrido
 
 - O custo do push é proporcional aos seguidores: uma conta de 50 milhões vira 50 milhões de inserções.
@@ -570,6 +600,55 @@ ultimo fa, so push: 500 s
 19 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
 ```
 
+```csharp name=feed_hibrido.cs
+const long Limite = 1_000_000;
+const long Volta = 800_000;
+const long Taxa = 100_000; // ins./s
+
+var autores = new SortedDictionary<string, long>
+{
+    ["ana"] = 200,
+    ["bia"] = 350,
+    ["cantora"] = 50_000_000,
+};
+long push = 0, hibrido = 0;
+foreach (var segs in autores.Values)
+{
+    push += segs;
+    if (segs < Limite) hibrido += segs;
+}
+Console.WriteLine($"só push: {push}");
+Console.WriteLine($"híbrido: {hibrido}");
+Console.WriteLine("último fã, só push: "
+    + $"{autores["cantora"] / Taxa} s");
+// histerese: dois limites, sem pisca
+var pull = false;
+foreach (var s in new long[]
+    { 990_000, 1_010_000, 950_000, 1_001_000, 790_000 })
+{
+    if (!pull && s > Limite) pull = true;
+    else if (pull && s < Volta) pull = false;
+    Console.WriteLine($"{s} -> {(pull ? "pull" : "push")}");
+}
+```
+
+```output
+só push: 50000550
+híbrido: 550
+último fã, só push: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+3 = "Ilustrativo: 100 mil inserções por segundo no total, com poucos consumidores no post."
+26 = "Um limite só faz pisca-pisca: perto de 1 milhão, a conta trocaria de modo a cada seguidor."
+27 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -861,6 +940,44 @@ feed: [95, 90, 80, 70, 60]
 14 = "`add?` devolve nil se o id já está lá: o post empurrado antes da troca de modo também chega pela celebridade."
 ```
 
+```csharp name=juntar_feed.cs
+int[][] listas =
+[
+    [90, 70, 50, 30], // timeline pronta
+    [95, 60],         // celebridade A
+    [80, 70],         // celebridade B
+];
+// min-heap: prioridade -id, o mais novo sai primeiro
+var heap = new PriorityQueue<IEnumerator<int>, int>();
+foreach (var lista in listas)
+{
+    var it = ((IEnumerable<int>)lista).GetEnumerator();
+    it.MoveNext();
+    heap.Enqueue(it, -it.Current);
+}
+var vistos = new HashSet<int>();
+var feed = new List<int>();
+while (feed.Count < 5 && heap.Count > 0)
+{
+    var it = heap.Dequeue();
+    if (!vistos.Add(it.Current))
+        Console.WriteLine($"repetido descartado: {it.Current}");
+    else feed.Add(it.Current);
+    if (it.MoveNext()) heap.Enqueue(it, -it.Current);
+}
+Console.WriteLine($"feed: [{string.Join(", ", feed)}]");
+```
+
+```output
+repetido descartado: 70
+feed: [95, 90, 80, 70, 60]
+```
+
+```notes
+8 = "A `PriorityQueue` tira primeiro a menor prioridade, por isso o id entra negado. Juntar k listas ordenadas assim custa O(n log k), sem reordenar tudo."
+20 = "O post empurrado antes da troca de modo pode chegar também pela celebridade: o `HashSet` descarta o repetido."
+```
+
 ## incidente-timeline.log
 
 {{quiz:c3-incident-1}}
@@ -1140,6 +1257,40 @@ cursor: repetidos []
 ```notes
 11 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o OFFSET 20 começa três posições antes."
 12 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimo_visto`. No Active Record, `where(id: ...ultimo).order(id: :desc).limit(20)`, sem COUNT."
+```
+
+```csharp name=pagina_offset.cs
+// ids crescem com o tempo; o mais novo vem primeiro
+var feed = new List<int>();
+
+List<int> Offset(int off) => feed.GetRange(off, 20);
+
+List<int> Cursor(int ultimo) =>
+    feed.Where(id => id < ultimo).Take(20).ToList();
+
+List<int> Repetidos(List<int> a, List<int> b) =>
+    b.Where(a.Contains).ToList();
+
+for (var id = 100; id >= 61; id--) feed.Add(id);
+var p1 = Offset(0);
+for (var id = 101; id <= 103; id++)
+    feed.Insert(0, id); // chegam 3 posts novos
+var p2 = Offset(20);
+var c2 = Cursor(p1[19]);
+Console.WriteLine("offset: repetidos "
+    + $"[{string.Join(", ", Repetidos(p1, p2))}]");
+Console.WriteLine("cursor: repetidos "
+    + $"[{string.Join(", ", Repetidos(p1, c2))}]");
+```
+
+```output
+offset: repetidos [83, 82, 81]
+cursor: repetidos []
+```
+
+```notes
+6 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimoVisto`. No EF Core, `Where(p => p.Id < ultimoVisto).OrderByDescending(p => p.Id).Take(20)`, sem COUNT."
+16 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o OFFSET 20 começa três posições antes."
 ```
 
 # Mais fundo: o que o entrevistador cava

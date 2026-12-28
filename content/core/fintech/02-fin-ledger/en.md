@@ -344,6 +344,58 @@ fees: -100
 32 = "Negative is credit: the company owes Ana, and the books close at zero."
 ```
 
+```csharp name=Ledger.cs
+// debit +, credit -, in cents
+var journal = new List<Leg[]>(); // append only
+
+// Ana deposits; pix-7: 30.00 and fee 1.00
+Post(P("bank", 10_000), P("ana", -10_000));
+Post(P("ana", 3_100), P("bruno", -3_000),
+    P("fees", -100));
+try
+{
+    Post(P("bank", 500), P("fees", -400));
+}
+catch (ArgumentException e)
+{
+    Console.WriteLine($"rejected: {e.Message}");
+}
+Console.WriteLine($"journal: {journal.Count}");
+foreach (var a in new[] { "bank", "ana", "bruno", "fees" })
+    Console.WriteLine($"{a}: {Balance(a)}");
+
+void Post(params Leg[] legs)
+{
+    var sum = legs.Sum(l => l.Cents);
+    if (sum != 0)
+        throw new ArgumentException($"unbalanced, sum {sum}");
+    journal.Add(legs);
+}
+
+long Balance(string account) =>
+    journal.SelectMany(legs => legs)
+        .Where(l => l.Account == account)
+        .Sum(l => l.Cents);
+
+static Leg P(string account, long cents) => new(account, cents);
+
+record Leg(string Account, long Cents);
+```
+
+```output
+rejected: unbalanced, sum 100
+journal: 2
+bank: 10000
+ana: -6900
+bruno: -3000
+fees: -100
+```
+
+```notes
+7 = "Three legs, sum zero: 3,100 - 3,000 - 100."
+17 = "Negative is credit: the company owes Ana, and the books close at zero."
+```
+
 # Nothing gets erased
 
 - The journal only grows: a mistake is fixed with a reversal, a new entry with inverted legs.
@@ -748,6 +800,71 @@ check: projection diverged at bruno
 ```notes
 16 = "The same id with other content is a bug in the caller, not a retry."
 28 = "The seed of the nightly invariants job: recompute from the journal and compare."
+```
+
+```csharp name=ImmutableLedger.cs
+var journal = new OrderedDictionary<string, Leg[]>();
+var balances = new Dictionary<string, long>();
+
+Leg[] pix = [new("ana", 3_100), new("bruno", -3_000),
+    new("fees", -100)];
+Post("pix-7", pix);
+Post("pix-7", pix);
+Console.WriteLine($"journal: {journal.Count}");
+
+Post("fee-err", new Leg("bruno", 200), new Leg("fees", -200));
+Reverse("fee-err");
+Console.WriteLine($"journal: {journal.Count}");
+Console.WriteLine($"check: {Check()}");
+
+balances["bruno"] = -3_200; // support tweak
+Console.WriteLine($"check: {Check()}");
+
+void Post(string id, params Leg[] legs)
+{
+    if (journal.TryGetValue(id, out var old))
+    {
+        if (old.SequenceEqual(legs)) return;
+        throw new InvalidOperationException(
+            $"id {id} with other content");
+    }
+    journal.Add(id, [.. legs]);
+    foreach (var l in legs)
+        balances[l.Account] = balances.GetValueOrDefault(l.Account) + l.V;
+}
+
+void Reverse(string id)
+{
+    var inverted = journal[id]
+        .Select(l => l with { V = -l.V })
+        .ToArray();
+    Post(id + "-reversal", inverted);
+}
+
+string Check()
+{
+    var calc = journal.Values.SelectMany(legs => legs)
+        .GroupBy(l => l.Account)
+        .ToDictionary(g => g.Key, g => g.Sum(l => l.V));
+    foreach (var a in calc.Keys.Order(StringComparer.Ordinal))
+        if (calc[a] != balances[a])
+            return "projection diverged at " + a;
+    return "ok";
+}
+
+record Leg(string Account, long V);
+```
+
+```output
+journal: 1
+journal: 3
+check: ok
+check: projection diverged at bruno
+```
+
+```notes
+22 = "Records compare by value, so this compares leg by leg. The same id with other content is a bug in the caller, not a retry."
+39 = "The seed of the nightly invariants job: recompute from the journal and compare."
 ```
 
 ## incidente-ajuste.log
@@ -1269,6 +1386,100 @@ pix-7 again: already existed, 1 entry
 45 = "The primary key rejects the repeated id with code 23505. That holds across pods."
 ```
 
+```csharp name=LedgerNpgsql.cs
+#:package Npgsql
+using Npgsql;
+
+const string Move = """
+    UPDATE balances SET cents = cents + @v
+    WHERE account = @account
+    AND (kind <> 'LIABILITY' OR cents + @v <= 0)
+    """;
+
+// one connection: the temp tables live in it
+await using var source = NpgsqlDataSource.Create(
+    Environment.GetEnvironmentVariable("ConnectionStrings__Default")!);
+await using var db = await source.OpenConnectionAsync();
+
+await Run("""
+    CREATE TEMP TABLE entries(id text PRIMARY KEY);
+    CREATE TEMP TABLE legs(entry text, account text, cents bigint);
+    CREATE TEMP TABLE balances(account text PRIMARY KEY,
+        kind text, cents bigint);
+    INSERT INTO balances VALUES
+        ('bank', 'ASSET', 10000), ('ana', 'LIABILITY', -10000),
+        ('bruno', 'LIABILITY', 0), ('fees', 'REVENUE', 0);
+    """);
+
+Leg[] pix = [new("ana", 3_100), new("bruno", -3_000),
+    new("fees", -100)];
+Console.WriteLine(await Post("pix-7", pix));
+Console.WriteLine(await Post("withdrawal-9",
+    new("ana", 8_000), new("bank", -8_000)));
+Console.WriteLine(await Post("pix-7", pix));
+
+async Task<string> Post(string id, params Leg[] legs)
+{
+    try
+    {
+        await using var tx = await db.BeginTransactionAsync();
+        await Run("INSERT INTO entries VALUES (@id)", ("id", id));
+        foreach (var leg in legs)
+        {
+            await Run("INSERT INTO legs VALUES (@id, @account, @v)",
+                ("id", id), ("account", leg.Account), ("v", leg.V));
+            var changed = await Run(Move,
+                ("account", leg.Account), ("v", leg.V));
+            if (changed == 0)
+                throw new InvalidOperationException("no funds");
+        }
+        await tx.CommitAsync();
+        return $"{id}: posted";
+    }
+    catch (InvalidOperationException)
+    {
+        var n = await Count("legs", "entry", id);
+        return $"{id}: rejected, {n} legs stored";
+    }
+    catch (PostgresException e)
+        when (e.SqlState == PostgresErrorCodes.UniqueViolation)
+    {
+        var n = await Count("entries", "id", id);
+        return $"{id} again: already existed, {n} entry";
+    }
+}
+
+async Task<int> Run(string sql, params (string, object)[] values)
+{
+    await using var command = new NpgsqlCommand(sql, db);
+    foreach (var (name, value) in values)
+        command.Parameters.AddWithValue(name, value);
+    return await command.ExecuteNonQueryAsync();
+}
+
+async Task<long> Count(string table, string column, string id)
+{
+    await using var command = new NpgsqlCommand(
+        $"SELECT count(*) FROM {table} WHERE {column} = @id", db);
+    command.Parameters.AddWithValue("id", id);
+    return (long)(await command.ExecuteScalarAsync())!;
+}
+
+record Leg(string Account, long V);
+```
+
+```output
+pix-7: posted
+withdrawal-9: rejected, 0 legs stored
+pix-7 again: already existed, 1 entry
+```
+
+```notes
+7 = "The balance rule sits in the UPDATE: zero rows changed means no funds."
+36 = "Leaving the block without a commit disposes the transaction, which rolls it back."
+56 = "The primary key of `entries` turns a repeated id into an error, even across pods."
+```
+
 # Reconciliation: the ledger against the bank
 
 - Reconciling is matching the ledger with the bank statement and the acquirer report, by reference and amount, every day.
@@ -1558,6 +1769,59 @@ different amount: [fee-1 (ledger -50, bank -55)]
 ```notes
 14 = "The same reference twice in the statement adds up and lands in different amount: that is how a duplicate shows up."
 28 = "The bank moved money and the ledger doesn't know."
+```
+
+```csharp name=Reconciliation.cs
+var ledger = new OrderedDictionary<string, long>
+{
+    ["dep-1"] = 10_000,
+    ["fee-1"] = -50,
+    ["dep-2"] = 5_000,
+};
+Line[] statement =
+[
+    new("dep-1", 10_000),
+    new("fee-1", -55),
+    new("chargeback-9", -2_500),
+];
+
+var bank = statement.GroupBy(l => l.Ref)
+    .ToDictionary(g => g.Key, g => g.Sum(l => l.Cents));
+
+var matched = new List<string>();
+var ledgerOnly = new List<string>();
+var diff = new List<string>();
+foreach (var (id, cents) in ledger)
+{
+    if (!bank.TryGetValue(id, out var seen))
+        ledgerOnly.Add(id);
+    else if (seen != cents)
+        diff.Add($"{id} (ledger {cents}, bank {seen})");
+    else
+        matched.Add(id);
+}
+var bankOnly = statement.Select(l => l.Ref)
+    .Distinct()
+    .Where(id => !ledger.ContainsKey(id));
+
+Console.WriteLine($"matched:          [{string.Join(", ", matched)}]");
+Console.WriteLine($"only in ledger:   [{string.Join(", ", ledgerOnly)}]");
+Console.WriteLine($"only in bank:     [{string.Join(", ", bankOnly)}]");
+Console.WriteLine($"different amount: [{string.Join(", ", diff)}]");
+
+record Line(string Ref, long Cents);
+```
+
+```output
+matched:          [dep-1]
+only in ledger:   [dep-2]
+only in bank:     [chargeback-9]
+different amount: [fee-1 (ledger -50, bank -55)]
+```
+
+```notes
+14 = "Add up by reference first: the bank may split one operation into two lines."
+30 = "A reference that shows up twice in the statement is listed once."
 ```
 
 ## incidente-liquidacao.log
