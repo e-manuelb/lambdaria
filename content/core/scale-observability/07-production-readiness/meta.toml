@@ -51,6 +51,11 @@ track = "go"
 name = "cadeia.go"
 command = "go run cadeia.go"
 
+[[chapters.files.variants]]
+track = "js-ts"
+name = "cadeia.ts"
+command = "node cadeia.ts"
+
 [[chapters.files]]
 name = "trap-sizing.java"
 role = "trap"
@@ -87,6 +92,11 @@ command = "python3 pagina.py"
 track = "go"
 name = "pagina.go"
 command = "go run pagina.go"
+
+[[chapters.files.variants]]
+track = "js-ts"
+name = "pagina.ts"
+command = "node pagina.ts"
 
 [[chapters.files]]
 name = "trap-all-rows.java"
