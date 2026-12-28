@@ -1,0 +1,112 @@
+id = "php-engine-and-opcache"
+order = 1
+techniques = ["php-reload-opcache-on-deploy", "php-size-the-opcache", "php-measure-before-jit"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#a86b45"
+hair = "#2b2b2b"
+shirt = "#4f6b3a"
+pants = "#3b332b"
+
+[[chapters]]
+index = 1
+prerequisites = ["php-request-lifecycle"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tokens.php"
+role = "example"
+lang = "php"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estado.php"
+role = "example"
+lang = "php"
+command = "php -d opcache.enable_cli=1 estado.php"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "producao.ini"
+role = "example"
+lang = "ini"
+
+[[chapters.files]]
+name = "publicar.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "publicar_cache.php"
+role = "trap"
+lang = "php"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-metade.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "incidente-cache-cheio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "preload.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "reforcos.ini"
+role = "example"
+lang = "ini"
+
+[[chapters.files]]
+name = "incidente-jit.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tipos.php"
+role = "example"
+lang = "php"
