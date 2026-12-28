@@ -46,6 +46,11 @@ track = "js-ts"
 name = "limitadores.ts"
 command = "node limitadores.ts"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "limitadores.rb"
+command = "ruby limitadores.rb"
+
 [[chapters]]
 index = 2
 
@@ -83,6 +88,11 @@ name = "pods-contando.ts"
 command = "node pods-contando.ts"
 deps = ["fastify-rate-limit"]
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "pods_contando.rb"
+command = "ruby pods_contando.rb"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -113,6 +123,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "js-ts"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "ruby"
 name = "ideia.md"
 
 [[chapters]]

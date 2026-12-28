@@ -67,6 +67,11 @@ track = "kotlin"
 name = "conjunto_avaliacao.kt"
 command = "kotlinc conjunto_avaliacao.kt -include-runtime -d conjunto_avaliacao.jar && java -jar conjunto_avaliacao.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "ConjuntoAvaliacao.cs"
+command = "dotnet run ConjuntoAvaliacao.cs"
+
 [[chapters.files]]
 name = "incidente-vazamento.log"
 role = "incident"
@@ -106,6 +111,11 @@ command = "node juiz_par.ts"
 track = "kotlin"
 name = "juiz_par.kt"
 command = "kotlinc juiz_par.kt -include-runtime -d juiz_par.jar && java -jar juiz_par.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "JuizPar.cs"
+command = "dotnet run JuizPar.cs"
 
 [[chapters.files]]
 name = "incidente-juiz.log"
@@ -154,6 +164,11 @@ track = "kotlin"
 name = "cerca.kt"
 command = "kotlinc cerca.kt -include-runtime -d cerca.jar && java -jar cerca.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Cerca.cs"
+command = "dotnet run Cerca.cs"
+
 [[chapters.files]]
 name = "incidente-documento.log"
 role = "incident"
@@ -195,6 +210,11 @@ command = "node custo_prefixo.ts"
 track = "kotlin"
 name = "custo_prefixo.kt"
 command = "kotlinc custo_prefixo.kt -include-runtime -d custo_prefixo.jar && java -jar custo_prefixo.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "CustoPrefixo.cs"
+command = "dotnet run CustoPrefixo.cs"
 
 [[chapters.files]]
 name = "incidente-latencia.log"
