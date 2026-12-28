@@ -71,6 +71,20 @@ A **dual write** (save and publish) goes wrong both ways: before the commit, it 
 6 = "How the relay fetches what is pending is a matter for Guaranteed delivery."
 ```
 
+```php name=ideia.md
+# No eraser for two books
+The registry office refused after the bank released the loan: the bank makes a new entry, it doesn't erase the old one.
+`$pdo->beginTransaction()` opens an **ACID** (Atomicity, Consistency, Isolation, Durability) transaction on one connection, with a single database.
+An **HTTP** (Hypertext Transfer Protocol) call, a Kafka message and an email stay outside: rollback doesn't undo them.
+A **dual write** (save and publish) goes wrong both ways: before the commit, it spreads a false event; after, it loses the event if the process dies in between.
+**Outbox**: the event goes to a table in the same commit as the data, and a relay publishes later, at least once.
+```
+
+```notes
+5 = "`commit()` can fail at the end, from a deadlock or a deferred constraint, and PDO throws a PDOException."
+6 = "How the relay fetches what is pending is a matter for Guaranteed delivery."
+```
+
 ```panel
 kind = "table"
 title = "Where to publish the event"
@@ -383,6 +397,82 @@ C broker: [OrderClosed 42] | database: [Order 42]
 30 = "Same commit: both or neither."
 ```
 
+```php name=double_write.php
+<?php
+
+declare(strict_types=1);
+
+final class Database
+{
+    /** @var list<string> */
+    public array $orders = [];
+    /** @var list<string> */
+    public array $outbox = [];
+}
+
+final class Broker
+{
+    /** @var list<string> */
+    public array $sent = [];
+}
+
+// the transaction: at the end, COMMIT or ROLLBACK
+function tx(Database $db, bool $commitOk, Closure $work): void
+{
+    $before = clone $db; // arrays are copied with the object
+    $work();
+    if (!$commitOk) { // constraint at COMMIT
+        $db->orders = $before->orders;
+        $db->outbox = $before->outbox;
+    }
+}
+
+/** @param list<string> $items */
+function show(array $items): string
+{
+    return '[' . implode(', ', $items) . ']';
+}
+
+$db = new Database();
+$broker = new Broker();
+
+// A: publishes before the commit
+tx($db, false, function () use ($db, $broker): void {
+    $db->orders[] = 'Order 42';
+    $broker->sent[] = 'OrderClosed 42';
+});
+echo 'A broker: ', show($broker->sent),
+    ' | database: ', show($db->orders), PHP_EOL;
+
+$broker->sent = [];
+// B: event in the outbox, same transaction
+$close = function () use ($db): void {
+    $db->orders[] = 'Order 42';
+    $db->outbox[] = 'OrderClosed 42';
+};
+tx($db, false, $close);
+echo 'B outbox: ', show($db->outbox),
+    ' | database: ', show($db->orders), PHP_EOL;
+
+// C: the commit passes; the relay publishes later
+tx($db, true, $close);
+$broker->sent = $db->outbox; // relay
+$db->outbox = [];
+echo 'C broker: ', show($broker->sent),
+    ' | database: ', show($db->orders), PHP_EOL;
+```
+
+```output
+A broker: [OrderClosed 42] | database: []
+B outbox: [] | database: []
+C broker: [OrderClosed 42] | database: [Order 42]
+```
+
+```notes
+42 = "Published before the commit: the world has already heard, and rollback can't reach the broker."
+58 = "Same commit: both or neither."
+```
+
 # 2PC: atomic, but it blocks
 
 - In 2PC, the coordinator asks for prepare. Whoever votes YES writes, holds the locks and no longer decides alone.
@@ -416,6 +506,15 @@ At a wedding, the judge faints between the last "yes" and the declaration: nobod
 Phase 2: the coordinator writes the decision to the log and only then sends it. If it dies in the middle, the participant is **in doubt**.
 Everyone must speak **XA** (eXtended Architecture). Kafka and **REST** (Representational State Transfer) **APIs** (Application Programming Interface) don't.
 In Go, `database/sql` has no XA or two-phase API: you send `PREPARE TRANSACTION` yourself. And everyone's availability is tied to the coordinator's.
+```
+
+```php name=ideia.md
+# Everyone says yes, then someone decides
+At a wedding, the judge faints between the last "yes" and the declaration: nobody knows whether they got married.
+**2PC** (two-phase commit). Phase 1: the coordinator asks for **prepare**. Whoever votes YES writes, holds the locks and no longer decides alone.
+Phase 2: the coordinator writes the decision to the log and only then sends it. If it dies in the middle, the participant is **in doubt**.
+Everyone must speak **XA** (eXtended Architecture). Kafka and **REST** (Representational State Transfer) **APIs** (Application Programming Interface) don't.
+In PHP, `PDO` has no two-phase API (its `prepare()` is about statements): you send `PREPARE TRANSACTION` yourself. And everyone's availability is tied to the coordinator's.
 ```
 
 ```panel
@@ -916,6 +1015,143 @@ Coordinator comes back, reads the log and finishes phase 2: COMMIT
 67 = "Another order for the same T-shirt gives up. In real life it's a timeout for the customer."
 ```
 
+```php name=two_pc_blocked.php
+<?php
+
+declare(strict_types=1);
+
+enum State
+{
+    case ACTIVE;
+    case PREPARED;
+    case COMMITTED;
+    case ABORTED;
+}
+
+// plays a row lock: an exclusive flock() on a file
+final class RowLock
+{
+    private string $file;
+
+    public function __construct()
+    {
+        $this->file = (string) tempnam(sys_get_temp_dir(), 'row');
+    }
+
+    /** @return resource|null the handle that holds the lock */
+    public function tryLock(int $ms)
+    {
+        $handle = fopen($this->file, 'r')
+            ?: throw new RuntimeException('cannot open');
+        $deadline = hrtime(true) + $ms * 1_000_000;
+        do {
+            if (flock($handle, LOCK_EX | LOCK_NB)) {
+                return $handle;
+            }
+            usleep(10_000);
+        } while (hrtime(true) < $deadline);
+        fclose($handle);
+        return null;
+    }
+}
+
+final class Participant
+{
+    public readonly RowLock $rowLock;
+    private State $state = State::ACTIVE;
+    /** @var resource|null */
+    private $held = null;
+
+    public function __construct(public readonly string $name)
+    {
+        $this->rowLock = new RowLock();
+    }
+
+    public function state(): string
+    {
+        return $this->state->name;
+    }
+
+    public function prepare(): bool // phase 1
+    {
+        $this->held = $this->rowLock->tryLock(300);
+        $this->state = State::PREPARED;
+        say("{$this->name}: PREPARED, votes YES"
+            . ' and holds the row lock');
+        return true;
+    }
+
+    public function decide(bool $commit): void // phase 2
+    {
+        $this->state = $commit ? State::COMMITTED : State::ABORTED;
+        if ($this->held !== null) {
+            fclose($this->held); // closing releases the lock
+            $this->held = null;
+        }
+        say("{$this->name}: {$this->state()}, lock released");
+    }
+}
+
+function say(string $line): void
+{
+    echo '  ', $line, PHP_EOL;
+}
+
+// another transaction wants the same row
+function otherTries(Participant $p): void
+{
+    $handle = $p->rowLock->tryLock(300);
+    say("other transaction on {$p->name}: " . ($handle !== null
+        ? 'got the lock'
+        : 'waited 300 ms and gave up (row'
+            . " locked, state {$p->state()})"));
+    if ($handle !== null) {
+        fclose($handle);
+    }
+}
+
+$inventory = new Participant('inventory-db');
+$payments = new Participant('payments-db');
+$durableLog = [];
+echo 'Phase 1 (prepare):', PHP_EOL;
+$votes = [$inventory->prepare(), $payments->prepare()];
+$durableLog[] = in_array(false, $votes, true) ? 'ABORT' : 'COMMIT';
+say('coordinator writes the decision to the log: ['
+    . implode(', ', $durableLog) . ']');
+echo 'Coordinator DIES before sending phase 2.', PHP_EOL;
+otherTries($inventory);
+otherTries($payments);
+say("participants can't roll back on their own: "
+    . 'the coordinator may have decided COMMIT');
+$d = $durableLog[0];
+echo 'Coordinator comes back, reads the log'
+    . " and finishes phase 2: $d", PHP_EOL;
+$inventory->decide($d === 'COMMIT');
+$payments->decide($d === 'COMMIT');
+otherTries($inventory);
+```
+
+```output
+Phase 1 (prepare):
+  inventory-db: PREPARED, votes YES and holds the row lock
+  payments-db: PREPARED, votes YES and holds the row lock
+  coordinator writes the decision to the log: [COMMIT]
+Coordinator DIES before sending phase 2.
+  other transaction on inventory-db: waited 300 ms and gave up (row locked, state PREPARED)
+  other transaction on payments-db: waited 300 ms and gave up (row locked, state PREPARED)
+  participants can't roll back on their own: the coordinator may have decided COMMIT
+Coordinator comes back, reads the log and finishes phase 2: COMMIT
+  inventory-db: COMMITTED, lock released
+  payments-db: COMMITTED, lock released
+  other transaction on inventory-db: got the lock
+```
+
+```notes
+59 = "It plays the database's row lock, held until phase 2."
+86 = "Another order for the same T-shirt gives up. In real life it's a timeout for the customer."
+100 = "Written before sending: on coming back, the coordinator rereads it and finishes."
+```
+
 ```panel
 kind = "list"
 title = "In PostgreSQL"
@@ -1200,6 +1436,57 @@ undo: cancel the order
 27 = "Stack: the last one done stays on top, and pop returns them in reverse order."
 ```
 
+```php name=saga.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Step
+{
+    public function __construct(
+        public string $does,
+        public string $undoes,
+    ) {}
+}
+
+$steps = [
+    new Step('create PENDING order', 'cancel the order'),
+    new Step('reserve 2 units', 'release the reservation'),
+    new Step('charge R$ 180.00', 'reverse R$ 180.00'),
+    new Step('schedule the delivery', 'cancel the pickup'),
+];
+
+$done = [];
+$failed = false;
+foreach ($steps as $step) {
+    if (str_starts_with($step->does, 'schedule')) {
+        echo 'FAILED: address with no carrier', PHP_EOL;
+        $failed = true;
+        break;
+    }
+    echo 'ok: ', $step->does, PHP_EOL;
+    $done[] = $step; // the last one stays at the end
+}
+// from the last done back to the first
+while ($failed && $done !== []) {
+    echo 'undo: ', array_pop($done)->undoes, PHP_EOL;
+}
+```
+
+```output
+ok: create PENDING order
+ok: reserve 2 units
+ok: charge R$ 180.00
+FAILED: address with no carrier
+undo: reverse R$ 180.00
+undo: release the reservation
+undo: cancel the order
+```
+
+```notes
+33 = "An array used as a stack: array_pop() takes the last one done first, so the undo runs in reverse order."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1274,6 +1561,19 @@ It gains auditing, time queries and new views. It pays with event schema, snapsh
 ```
 
 ```go name=ideia.md
+# The statement, not the balance
+The statement keeps every deposit, Pix and reversal. The balance is the arithmetic done on top.
+**Event sourcing**: keeps the events (PixSent, PixReversed), immutable, and only appends.
+The state is the **fold** of the events: applied in order. "How it was on day 4" comes from rereading up to day 4.
+It gains auditing, time queries and new views. It pays with event schema, snapshots and hard queries.
+**CQRS** (Command Query Responsibility Segregation): the side that validates commands is kept apart from the read side, made of projections and eventually consistent.
+```
+
+```notes
+5 = "To only audit, a history table is enough. Event sourcing pays off when the history is the business: account, ledger, tracking."
+```
+
+```php name=ideia.md
 # The statement, not the balance
 The statement keeps every deposit, Pix and reversal. The balance is the arithmetic done on top.
 **Event sourcing**: keeps the events (PixSent, PixReversed), immutable, and only appends.
@@ -1732,6 +2032,126 @@ on 2026-10-04: 380.00
 33 = "Append only. Nothing is edited or deleted."
 ```
 
+```php name=event_sourcing_account.php
+<?php
+
+declare(strict_types=1);
+
+abstract readonly class Event
+{
+    public function __construct(
+        public string $account,
+        public DateTimeImmutable $date,
+    ) {}
+}
+
+// money in integer cents, never float
+abstract readonly class MoneyEvent extends Event
+{
+    public function __construct(
+        string $account,
+        DateTimeImmutable $date,
+        public int $cents,
+    ) {
+        parent::__construct($account, $date);
+    }
+}
+
+final readonly class AccountOpened extends Event {}
+final readonly class Deposited extends MoneyEvent {}
+final readonly class PixSent extends MoneyEvent {}
+final readonly class PixReversed extends MoneyEvent {}
+
+final readonly class Account
+{
+    public function __construct(public int $balance = 0) {}
+
+    public function apply(Event $e): self
+    {
+        return match (true) {
+            $e instanceof AccountOpened => new self(),
+            $e instanceof Deposited, $e instanceof PixReversed
+                => new self($this->balance + $e->cents),
+            $e instanceof PixSent
+                => new self($this->balance - $e->cents),
+            default => throw new LogicException('unknown event'),
+        };
+    }
+}
+
+function money(int $cents): string
+{
+    return number_format($cents / 100, 2, '.', '');
+}
+
+final class EventStore
+{
+    /** @var list<Event> */
+    private array $events = [];
+
+    public function append(Event $e): void
+    {
+        $this->events[] = $e;
+    }
+
+    public function load(
+        string $id,
+        ?DateTimeImmutable $until = null,
+    ): Account {
+        $account = new Account();
+        foreach ($this->events as $e) {
+            if ($e->account === $id
+                && ($until === null || $e->date <= $until)) {
+                $account = $account->apply($e);
+            }
+        }
+        return $account;
+    }
+}
+
+function sendPix(
+    EventStore $store,
+    string $id,
+    DateTimeImmutable $day,
+    int $cents,
+): void {
+    $balance = $store->load($id)->balance;
+    if ($balance < $cents) {
+        echo 'refused: Pix of ', money($cents),
+            ' with balance ', money($balance), PHP_EOL;
+        return;
+    }
+    $store->append(new PixSent($id, $day, $cents));
+}
+
+$store = new EventStore();
+$d1 = new DateTimeImmutable('2026-10-01');
+$store->append(new AccountOpened('c-77', $d1));
+$store->append(new Deposited('c-77', $d1, 500_00));
+sendPix($store, 'c-77', $d1->modify('+2 days'), 120_00);
+sendPix($store, 'c-77', $d1->modify('+4 days'), 900_00);
+$store->append(
+    new PixReversed('c-77', $d1->modify('+5 days'), 120_00),
+);
+echo 'current balance: ',
+    money($store->load('c-77')->balance), PHP_EOL;
+$day4 = $d1->modify('+3 days');
+echo 'on ', $day4->format('Y-m-d'), ': ',
+    money($store->load('c-77', $day4)->balance), PHP_EOL;
+```
+
+```output
+refused: Pix of 900.00 with balance 380.00
+current balance: 500.00
+on 2026-10-04: 380.00
+```
+
+```notes
+70 = "This is the fold: state = events applied in order."
+83 = "The command validates against the CURRENT state. The past date is only for reading."
+89 = "Append only. Nothing is edited or deleted."
+```
+
 ## incidente-review.txt
 
 {{quiz:c5-incident-1}}
@@ -1931,6 +2351,40 @@ shapes: 8
 ```notes
 1 = "The same 99.9% for each service: the point is how they add up."
 9 = "The queue is one more piece that must be up."
+```
+
+```php name=saga_shapes.php
+<?php
+
+declare(strict_types=1);
+
+function percent(float $p): string
+{
+    return round($p * 10000) / 100 . '%';
+}
+
+$up = 0.999; // each service
+$steps = 4;
+
+// sync: all must answer in the same call
+echo 'sync chain:  ', percent($up ** $steps), PHP_EOL;
+
+// async: only the entry and the queue
+echo 'async entry: ', percent($up * 0.9999), PHP_EOL;
+
+// three yes/no choices
+echo 'shapes: ', 2 * 2 * 2, PHP_EOL;
+```
+
+```output
+sync chain:  99.6%
+async entry: 99.89%
+shapes: 8
+```
+
+```notes
+10 = "The same 99.9% for each service: the point is how they add up."
+17 = "The queue is one more piece that must be up."
 ```
 
 # Going deeper: what the interviewer digs into
@@ -2252,6 +2706,96 @@ console.log("2nd Pix of 400: "
 
 ```notes
 9 = "Same idea as a version column in SQL: write only if nobody moved it."
+```
+
+```php name=optimistic_append.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Event
+{
+    public function __construct(
+        public string $type,
+        public int $amount,
+    ) {}
+}
+
+final class VersionConflict extends RuntimeException {}
+
+final class EventStore
+{
+    /** @var array<string, list<Event>> */
+    private array $streams = [];
+
+    public function append(
+        string $stream,
+        int $expectedVersion,
+        Event $event,
+    ): void {
+        if (count($this->read($stream)) !== $expectedVersion) {
+            throw new VersionConflict();
+        }
+        $this->streams[$stream][] = $event;
+    }
+
+    /** @return list<Event> */
+    public function read(string $stream): array
+    {
+        return $this->streams[$stream] ?? [];
+    }
+}
+
+/** @param list<Event> $events */
+function balance(array $events): int
+{
+    return array_sum(array_map(
+        fn (Event $e): int => $e->amount,
+        $events,
+    ));
+}
+
+// the command remembers the version it read
+function pix(
+    EventStore $store,
+    string $id,
+    int $version,
+    int $balance,
+    int $amount,
+): string {
+    if ($balance < $amount) {
+        return "refused, balance $balance";
+    }
+    try {
+        $store->append($id, $version, new Event('PixSent', -$amount));
+        return 'wrote v' . ($version + 1);
+    } catch (VersionConflict) {
+        $events = $store->read($id); // reload
+        $now = count($events);
+        echo "  conflict: the stream is already at v$now", PHP_EOL;
+        return pix($store, $id, $now, balance($events), $amount);
+    }
+}
+
+$store = new EventStore();
+$store->append('c-77', 0, new Event('Opened', 0));
+$store->append('c-77', 1, new Event('Deposit', 500));
+// both commands read v2, balance 500
+$events = $store->read('c-77');
+$v = count($events);
+$s = balance($events);
+echo '1st Pix of 400: ' . pix($store, 'c-77', $v, $s, 400), PHP_EOL;
+echo '2nd Pix of 400: ' . pix($store, 'c-77', $v, $s, 400), PHP_EOL;
+```
+
+```output
+1st Pix of 400: wrote v3
+  conflict: the stream is already at v3
+2nd Pix of 400: refused, balance 100
+```
+
+```notes
+25 = "Same idea as Doctrine's `#[ORM\\Version]`: the write only passes if the version did not change."
 ```
 
 ```panel

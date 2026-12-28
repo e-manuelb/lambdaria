@@ -18,11 +18,11 @@ use lambdaria_shared::study::{BossPick, BossView, Pick, QuestionView};
 /// starting over after the last.
 const TECHNIQUES: [&str; 4] = ["cache", "index", "queue", "retry"];
 
-pub(super) fn m(id: &str) -> MasterId {
+pub(crate) fn m(id: &str) -> MasterId {
     MasterId::new(id).unwrap()
 }
 
-pub(super) fn boss() -> BossId {
+pub(crate) fn boss() -> BossId {
     BossId::new("hydra").unwrap()
 }
 
@@ -45,7 +45,7 @@ fn master(id: &str, techniques: &[&str]) -> MasterOutline {
 
 /// One island. Its boss requires `alpha` and `beta`, so whoever fights it
 /// has their techniques; `gamma` is optional and gives `trace`.
-pub(super) fn outline() -> Outline {
+pub(crate) fn outline() -> Outline {
     Outline {
         version: 1,
         tracks: vec![TrackOutline {
@@ -73,7 +73,7 @@ pub(super) fn outline() -> Outline {
 }
 
 /// The progress of a player who finished `masters`.
-pub(super) fn done(masters: &[&str]) -> Progress {
+pub(crate) fn done(masters: &[&str]) -> Progress {
     let finished = ChapterProgress {
         required_done: 2,
         ..ChapterProgress::default()
@@ -96,7 +96,7 @@ fn text(q: String, options: &[&str], code: Option<&str>) -> QuestionItemText {
 
 /// A choice question with four options, the right one first in the content.
 /// Its Rust variant has other options, all starting with "rust".
-pub(super) fn question(id: &str, chapter: Option<u8>) -> QuestionItem {
+pub(crate) fn question(id: &str, chapter: Option<u8>) -> QuestionItem {
     let options = ["right", "wrong a", "wrong b", "wrong c"];
     let rust = ["rust right", "rust wrong a", "rust wrong b", "rust wrong c"];
     QuestionItem {
@@ -151,7 +151,7 @@ fn attack(number: usize) -> AttackItem {
 
 /// The boss's quiz: `attack-1` to `attack-8`, then `p2-1` to `p2-4`, of
 /// which `p2-3` is a line question. No master has questions.
-pub(super) fn assessment() -> Assessment {
+pub(crate) fn assessment() -> Assessment {
     Assessment {
         masters: Vec::new(),
         bosses: vec![BossAssessment {
@@ -182,7 +182,7 @@ pub(super) fn assessment() -> Assessment {
     }
 }
 
-pub(super) fn id_of(view: &BossView) -> &str {
+pub(crate) fn id_of(view: &BossView) -> &str {
     match view {
         BossView::Attack { id, .. } => id,
         BossView::Question { id, .. } => id.as_str(),
@@ -191,7 +191,7 @@ pub(super) fn id_of(view: &BossView) -> &str {
 
 /// The buttons or options of `view`, in the order shown; none for a line
 /// question.
-pub(super) fn choices(view: &BossView) -> Vec<String> {
+pub(crate) fn choices(view: &BossView) -> Vec<String> {
     match view {
         BossView::Attack { options, .. } => {
             options.iter().map(|id| id.as_str().to_string()).collect()
@@ -206,7 +206,7 @@ pub(super) fn choices(view: &BossView) -> Vec<String> {
 }
 
 /// The right answer to `view`, known from how this data is written.
-pub(super) fn right_pick(view: &BossView) -> BossPick {
+pub(crate) fn right_pick(view: &BossView) -> BossPick {
     match view {
         BossView::Attack { id, .. } => {
             let number: usize = id.trim_start_matches("attack-").parse().unwrap();

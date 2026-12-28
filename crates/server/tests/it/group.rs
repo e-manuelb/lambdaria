@@ -29,10 +29,11 @@ use crate::look::{LAST, change, changed};
 use crate::support;
 use crate::support::chat::{FRAME_WAIT, Player, account, join, next_msg, send};
 use crate::support::duel::MASTERS;
+use crate::support::group::into_arena;
 use crate::support::study::{m, spawn_study_server};
 use crate::support::world::{
-    ARENA_DOOR, ARENA_EXIT, JVM_MASTER, java_and_duel_catalog, java_catalog, jvm, play_jvm_master,
-    sail_from_dock, walk_to, welcomed, world_settings,
+    ARENA_EXIT, JVM_MASTER, java_and_duel_catalog, java_catalog, play_jvm_master, walk_to,
+    welcomed, world_settings,
 };
 
 const GOLEM: &str = "jvm-golem";
@@ -48,13 +49,13 @@ fn b(id: &str) -> BossId {
 }
 
 /// The server of one test, and a look at its duels and groups.
-struct World {
-    addr: SocketAddr,
+pub struct World {
+    pub addr: SocketAddr,
     /// The same server, for a plain HTTP call.
     app: Router,
     duels: DuelHandle,
-    groups: GroupsHandle,
-    pool: PgPool,
+    pub groups: GroupsHandle,
+    pub pool: PgPool,
 }
 
 impl World {
@@ -69,6 +70,11 @@ impl World {
             look_change_wait: Duration::ZERO,
             ..world_settings()
         };
+        World::serve(pool, catalog, settings).await
+    }
+
+    /// The server with this content and these settings.
+    pub async fn serve(pool: &PgPool, catalog: Arc<Catalog>, settings: Settings) -> World {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         // Book ch. 13: see tests/support/mod.rs for why the server's pool is
@@ -139,7 +145,7 @@ impl World {
     }
 
     /// Waits until the registry is empty.
-    async fn nothing_left(&self) {
+    pub async fn nothing_left(&self) {
         let empty = async {
             while self.groups.open() > 0 {
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -158,20 +164,6 @@ struct Fighter {
     player: Player,
     /// The signs the arena showed on arrival.
     signs: Vec<GroupSign>,
-}
-
-/// From the plaza to the JVM arena. Returns the signs shown on arrival.
-async fn into_arena(player: &mut Player) -> Vec<GroupSign> {
-    sail_from_dock(player, jvm()).await;
-    walk_to(player, ARENA_DOOR).await;
-    send(player, ClientMsg::UseDoor).await;
-    let room = welcomed(player).await;
-    assert_eq!(room.key, RoomKind::Arena);
-    // Right after the hidden list, which `welcomed` read last.
-    match next_msg(&mut player.client).await {
-        ServerMsg::GroupSigns { signs } => signs,
-        other => panic!("expected GroupSigns, got {other:?}"),
-    }
 }
 
 /// What a member reads of their group.
@@ -587,8 +579,8 @@ async fn joining_another_group_leaves_the_first(pool: PgPool) {
     world.nothing_left().await;
 }
 
-/// No group fights yet (M8 Task 7), so a member's fight messages are refused
-/// as `NotAvailable`, not as from somebody with no group.
+/// Before the leader starts, a member's fight messages are refused as
+/// `NotAvailable`, not as from somebody with no group.
 #[sqlx::test]
 async fn fight_messages_in_a_lobby_are_not_available(pool: PgPool) {
     let world = World::start(&pool).await;

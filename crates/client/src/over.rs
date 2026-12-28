@@ -26,13 +26,17 @@ pub struct Over {
     pub sanction: bool,
     /// The moderation panel.
     pub moderation: bool,
+    /// The appearance editor of the first sign-in.
+    pub first_look: bool,
 }
 
-/// What Esc closes, when it is one of the first four.
+/// What Esc closes, when it is one of the first five.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Esc {
     Legal,
     Sanction,
+    /// The appearance editor of the first sign-in, back to its card.
+    FirstLook,
     Map,
     /// The dock panel, or first the whole map open over it.
     Dock,
@@ -87,6 +91,8 @@ impl Over {
             Esc::Legal
         } else if self.sanction {
             Esc::Sanction
+        } else if self.first_look {
+            Esc::FirstLook
         } else if map_open {
             Esc::Map
         } else if self.dock && !(self.moderation || self.profile || self.report) {
@@ -115,11 +121,12 @@ mod tests {
         legal: false,
         sanction: false,
         moderation: false,
+        first_look: false,
     };
 
     /// Each thing alone over the game.
     #[rustfmt::skip]
-    const EACH: [(&str, Over); 11] = [
+    const EACH: [(&str, Over); 12] = [
         ("other_screen", Over { other_screen: true, ..NONE }),
         ("replaced", Over { replaced: true, ..NONE }),
         ("at_sea", Over { at_sea: true, ..NONE }),
@@ -131,6 +138,7 @@ mod tests {
         ("legal", Over { legal: true, ..NONE }),
         ("sanction", Over { sanction: true, ..NONE }),
         ("moderation", Over { moderation: true, ..NONE }),
+        ("first_look", Over { first_look: true, ..NONE }),
     ];
 
     /// The names of what makes `rule` true, alone over the game.
@@ -192,6 +200,7 @@ mod tests {
             let (with_map, without) = match name {
                 "legal" => (Esc::Legal, Esc::Legal),
                 "sanction" => (Esc::Sanction, Esc::Sanction),
+                "first_look" => (Esc::FirstLook, Esc::FirstLook),
                 "dock" => (Esc::Map, Esc::Dock),
                 _ => (Esc::Map, Esc::Rest),
             };
@@ -204,6 +213,13 @@ mod tests {
             ..NONE
         };
         assert_eq!(both.esc(true), Esc::Legal);
+        // The terms, read over the first sign-in.
+        let terms = Over {
+            legal: true,
+            first_look: true,
+            ..NONE
+        };
+        assert_eq!(terms.esc(false), Esc::Legal);
     }
 
     #[test]

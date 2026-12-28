@@ -29,6 +29,7 @@ pub mod ide;
 pub mod incidents;
 pub mod legal;
 pub mod load_window;
+pub mod look_editor;
 pub mod message_menu;
 pub mod minimap;
 pub mod moderation;

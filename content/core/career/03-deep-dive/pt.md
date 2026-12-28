@@ -295,6 +295,43 @@ em andamento no p99: 69.4
 15 = "O fator de pico vem do dashboard, não de um chute."
 ```
 
+```cpp name=conta_sanidade.cpp
+#include <print>
+
+constexpr int DIA = 86'400; // segundos
+
+int main() {
+    // "aguentava 10 mil requisições por segundo"
+    constexpr long long clientes = 2'000'000;
+    constexpr long long por_dia = 10'000LL * DIA;
+    std::println("chamadas/dia: {}", por_dia);
+    std::println("por cliente/dia: {}", por_dia / clientes);
+
+    // números que dá para defender: do dashboard
+    constexpr long long eventos_por_dia = 3'000'000;
+    const double media = static_cast<double>(eventos_por_dia) / DIA;
+    const double pico = media * 5; // fator de pico
+    // Little: em andamento = taxa x tempo (80 ms)
+    const double em_andamento = pico * 0.080;
+    std::println("média {:.1f} rps, pico {:.1f}, em andamento {:.1f}", media, pico, em_andamento);
+    const double no_p99 = pico * 0.400; // p99: 400 ms
+    std::println("em andamento no p99: {:.1f}", no_p99);
+}
+```
+
+```output
+chamadas/dia: 864000000
+por cliente/dia: 432
+média 34.7 rps, pico 173.6, em andamento 13.9
+em andamento no p99: 69.4
+```
+
+```notes
+8 = "O `LL` faz a conta em `long long`: não dependa de o resultado caber em `int`."
+10 = "É a conta que o entrevistador faz de cabeça enquanto você fala."
+15 = "O fator de pico vem do dashboard, não de um chute."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -401,6 +438,22 @@ package main
 ```notes
 6 = "No Exposed, não faça chamada HTTP dentro de um bloco `transaction { }`."
 7 = "Um `Semaphore` é um bulkhead simples: limita quantas chamadas esperam o parceiro ao mesmo tempo."
+```
+
+```cpp name=conexoes.cpp
+// Little diz quantas. Depois: segurando o quê?
+
+// Uma requisição que segura uma conexão numa chamada HTTP
+// externa dimensiona o pool pela latência do parceiro.
+// A 10x, em voo x10. Réplicas de leitura não ajudam.
+// Correção 1: pegue a conexão só em volta do banco.
+// Correção 2: timeout e bulkhead na chamada ao parceiro.
+// Correção 3, só depois: um pooler ou réplicas.
+```
+
+```notes
+6 = "Com RAII, o guard devolve a conexão no fim do escopo: feche o escopo antes do HTTP."
+7 = "`std::counting_semaphore` é um bulkhead simples: limita quantas chamadas esperam o parceiro."
 ```
 
 ```panel
@@ -602,6 +655,43 @@ total do pool: 30
 
 ```notes
 8 = "W é quanto tempo o recurso fica preso, não quanto o request demora. No `Dispatchers.IO` rodam chamadas bloqueantes, como JDBC."
+```
+
+```cpp name=pool_preso.cpp
+#include <print>
+#include <string_view>
+
+constexpr double BANCO = 0.008;    // s de query
+constexpr double PARCEIRO = 0.072; // s esperando
+constexpr int POOL = 30;
+
+// Little: em uso = taxa x tempo PRESO
+constexpr double em_uso(double rps, double w) { return rps * w; }
+
+void mostrar(int x, std::string_view oque, double valor) {
+    std::println("{}x, {}: ~{:.1f}", x, oque, valor);
+}
+
+int main() {
+    for (int x : {1, 10}) {
+        const double rps = 170.0 * x;
+        mostrar(x, "parceiro", em_uso(rps, BANCO + PARCEIRO));
+        mostrar(x, "só banco", em_uso(rps, BANCO));
+    }
+    std::println("total do pool: {}", POOL);
+}
+```
+
+```output
+1x, parceiro: ~13.6
+1x, só banco: ~1.4
+10x, parceiro: ~136.0
+10x, só banco: ~13.6
+total do pool: 30
+```
+
+```notes
+9 = "W é quanto tempo o recurso fica preso, não quanto o request demora."
 ```
 
 # Mais fundo: dados vivos e provar que foi você
