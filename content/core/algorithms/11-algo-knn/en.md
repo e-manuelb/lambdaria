@@ -400,6 +400,45 @@ K=15: grapefruit (3x12)
 32 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, including the far ones."
 ```
 
+```ruby name=neighbors.rb
+ORANGES = [
+  [9.7, 4.9], [9.8, 5.4], [10.8, 3.5], [6.6, 4.0], [7.3, 4.7],
+  [6.3, 3.8], [7.5, 6.0], [5.6, 5.0], [6.2, 4.5], [9.1, 2.2],
+  [7.3, 3.5], [9.0, 3.4], [9.7, 4.4], [9.7, 2.6], [12.2, 6.4]
+].freeze
+GRAPEFRUITS = [
+  [10.2, 8.9], [12.7, 4.8], [13.4, 5.6], [13.2, 5.6], [13.5, 8.1],
+  [12.2, 6.8], [14.9, 7.7], [12.9, 7.0], [11.7, 7.3], [12.8, 6.6],
+  [12.4, 6.3], [10.3, 6.9], [12.7, 6.2], [13.9, 7.3], [8.6, 4.6]
+].freeze
+FRUITS = (ORANGES.map { [it, :orange] } +
+          GRAPEFRUITS.map { [it, :grapefruit] }).freeze
+
+def knn(query, count)
+  x, y = query
+  nearest = FRUITS.sort_by { |(cm, color), _| Math.hypot(cm - x, color - y) }
+                  .first(count)
+  oranges = nearest.count { |_, type| type == :orange }
+  vote = oranges > count - oranges ? "orange" : "grapefruit"
+  "#{vote} (#{oranges}x#{count - oranges})"
+end
+
+[1, 3, 5, 15].each { puts "K=#{it}: #{knn([12.0, 6.2], it)}" }
+```
+
+```output
+K=1: orange (1x0)
+K=3: grapefruit (1x2)
+K=5: grapefruit (1x4)
+K=15: grapefruit (3x12)
+```
+
+```notes
+4 = "On this line, (12.2, 6.4) is the stray orange among the grapefruits. The new fruit lands right next to it."
+16 = "Sorting everything is O(n log n). Ch. 3 does better."
+23 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, even the far ones."
+```
+
 # The ruler decides who is a neighbor
 
 - The distance adds differences, so the feature with the larger range rules: cm to mm changes the neighbor unless I normalize.
@@ -805,6 +844,61 @@ norm: grapefruit (1x4)
 ```notes
 46 = "Min and max come from history."
 49 = "Only the unit changed."
+```
+
+```ruby name=scale.rb
+# [size cm, redness 0-10]
+ORANGES = [
+  [9.7, 4.9], [9.8, 5.4], [10.8, 3.5], [6.6, 4.0], [7.3, 4.7],
+  [6.3, 3.8], [7.5, 6.0], [5.6, 5.0], [6.2, 4.5], [9.1, 2.2],
+  [7.3, 3.5], [9.0, 3.4], [9.7, 4.4], [9.7, 2.6], [12.2, 6.4]
+].freeze
+GRAPEFRUITS = [
+  [10.2, 8.9], [12.7, 4.8], [13.4, 5.6], [13.2, 5.6], [13.5, 8.1],
+  [12.2, 6.8], [14.9, 7.7], [12.9, 7.0], [11.7, 7.3], [12.8, 6.6],
+  [12.4, 6.3], [10.3, 6.9], [12.7, 6.2], [13.9, 7.3], [8.6, 4.6]
+].freeze
+FRUITS = (ORANGES.map { [it, :orange] } +
+          GRAPEFRUITS.map { [it, :grapefruit] }).freeze
+
+def neighbors(query, count, rulers)
+  measure = ->(point) { rulers.zip(point).map { |ruler, x| ruler.call(x) } }
+  x, y = measure.call(query)
+  FRUITS.sort_by do |point, _|
+    a, b = measure.call(point)
+    Math.hypot(a - x, b - y)
+  end.first(count)
+end
+
+def knn(query, count, rulers)
+  nearest = neighbors(query, count, rulers)
+  oranges = nearest.count { |_, type| type == :orange }
+  vote = oranges > count - oranges ? "orange" : "grapefruit"
+  "#{vote} (#{oranges}x#{count - oranges})"
+end
+
+def min_max(column)
+  low, high = column.minmax
+  ->(x) { (x - low) / (high - low) }
+end
+
+same = ->(x) { x }
+sizes, colors = FRUITS.map(&:first).transpose
+fruit = [9.0, 8.0]
+puts "cm:   #{knn(fruit, 5, [same, same])}"
+puts "mm:   #{knn(fruit, 5, [->(x) { x * 10 }, same])}"
+puts "norm: #{knn(fruit, 5, [min_max(sizes), min_max(colors)])}"
+```
+
+```output
+cm:   grapefruit (2x3)
+mm:   orange (4x1)
+norm: grapefruit (1x4)
+```
+
+```notes
+32 = "Minimum and maximum come from the history."
+40 = "Only the unit changed."
 ```
 
 ## incidente-similares.log
@@ -1281,6 +1375,79 @@ votes: 4 orange x 1 grapefruit
 37 = "Leaves from the farthest to the nearest: it is the max-heap order."
 ```
 
+```ruby name=neighbors_heap.rb
+# put into the max-heap: climb while larger than the parent
+def push(heap, item)
+  heap << item
+  i = heap.size - 1
+  while i.positive?
+    parent = (i - 1) / 2
+    break if heap[parent][0] >= heap[i][0]
+
+    heap[parent], heap[i] = heap[i], heap[parent]
+    i = parent
+  end
+end
+
+def larger_child(heap, pos)
+  children = [(2 * pos) + 1, (2 * pos) + 2].select { it < heap.size }
+  children.max_by { heap[it][0] }
+end
+
+# replace the root (the farthest) and sink the new item
+def replace_top(heap, item)
+  heap[0] = item
+  i = 0
+  loop do
+    larger = larger_child(heap, i)
+    break if larger.nil? || heap[larger][0] <= heap[i][0]
+
+    heap[larger], heap[i] = heap[i], heap[larger]
+    i = larger
+  end
+end
+
+fruits = [
+  [[9.8, 5.4], "orange"], [[12.7, 6.2], "grapefruit"],
+  [[9.7, 4.9], "orange"], [[9.7, 4.4], "orange"],
+  [[10.3, 6.9], "grapefruit"], [[10.8, 3.5], "orange"]
+]
+x = 10.4
+y = 5.4
+k = 5
+heap = []
+fruits.each do |(cm, color), type|
+  d = Math.hypot(cm - x, color - y)
+  if heap.size < k
+    push(heap, [d, type]) # (A) heap not full yet
+  elsif d < heap[0][0]
+    replace_top(heap, [d, type]) # (B) the farthest of the K leaves
+  end
+end
+
+oranges = heap.count { |_, type| type == "orange" }
+heap.each do |d, type|
+  far = format("%.2f", d)
+  puts "#{type} at #{far}"
+end
+puts "votes: #{oranges} orange x #{k - oranges} grapefruit"
+```
+
+```output
+orange at 1.94
+grapefruit at 1.50
+orange at 0.86
+orange at 0.60
+orange at 1.22
+votes: 4 orange x 1 grapefruit
+```
+
+```notes
+2 = "Ruby's stdlib ships no heap: moving the item up and down an array is enough."
+45 = "Closer than the top, the worst of the K? Then swap it."
+51 = "The output follows the heap's array order, not distance order; only the first one is guaranteed to be the farthest."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1586,6 +1753,32 @@ d=1000 far/near = 1.13
 15 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
 ```
 
+```ruby name=dimensions.rb
+def distance(point, other)
+  Math.sqrt(point.zip(other).sum { |x, y| (x - y)**2 })
+end
+
+draw = Random.new(42)
+[2, 10, 100, 1000].each do |d|
+  point = -> { Array.new(d) { draw.rand } }
+  query = point.call
+  dist = Array.new(1000) { distance(query, point.call) }
+  ratio = dist.max / dist.min
+  puts format("d=%<d>-4d far/near = %<ratio>.2f", d:, ratio:)
+end
+```
+
+```output
+d=2    far/near = 46.31
+d=10   far/near = 5.98
+d=100  far/near = 1.44
+d=1000 far/near = 1.11
+```
+
+```notes
+10 = "Near 1, the closest and the farthest almost tie: neighbor loses its meaning."
+```
+
 # Going deeper: millions of vectors
 
 - With tens of millions of vectors, brute force O(n·d) blows the latency; an ANN index looks at only a fraction and trades a little recall for speed.
@@ -1866,6 +2059,33 @@ doc2: |q-d|²=0.3834  2-2cos=0.3834
 
 ```notes
 21 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```ruby name=unit_vectors.rb
+def unit(vector)
+  norm = Math.sqrt(vector.sum { it * it })
+  vector.map { it / norm }
+end
+
+q = unit([3.0, 4.0, 0.0])
+docs = [[4.0, 3.0, 0.0], [0.0, 1.0, 1.0], [1.0, 1.0, 1.0]]
+docs.map { unit(it) }.each_with_index do |d, i|
+  squared = q.zip(d).sum { |a, b| (a - b)**2 } # |q - d|²
+  cosine = q.zip(d).sum { |a, b| a * b } # unit vectors: inner product
+  other = 2 - (2 * cosine)
+  puts format("doc%<i>d: |q-d|²=%<squared>.4f  2-2cos=%<other>.4f",
+              i:, squared:, other:)
+end
+```
+
+```output
+doc0: |q-d|²=0.0800  2-2cos=0.0800
+doc1: |q-d|²=0.8686  2-2cos=0.8686
+doc2: |q-d|²=0.3834  2-2cos=0.3834
+```
+
+```notes
+9 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
 ```
 
 ```panel
