@@ -398,7 +398,7 @@ function repositorioCsv(): RepositorioPedidos {
       arquivo += `${codigo},${centavos}\n`;
     },
     todos: () =>
-      arquivo.trimEnd().split("\n").map((linha) => {
+      arquivo.trimEnd().split("\n").filter(Boolean).map((linha) => {
         const [codigo, centavos] = linha.split(",");
         return { codigo, centavos: Number(centavos) };
       }),

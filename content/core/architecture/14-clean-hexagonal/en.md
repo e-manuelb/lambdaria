@@ -398,7 +398,7 @@ function csvStore(): OrderStore {
       file += `${code},${cents}\n`;
     },
     all: () =>
-      file.trimEnd().split("\n").map((line) => {
+      file.trimEnd().split("\n").filter(Boolean).map((line) => {
         const [code, cents] = line.split(",");
         return { code, cents: Number(cents) };
       }),
