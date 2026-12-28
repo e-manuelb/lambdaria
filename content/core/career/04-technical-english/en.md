@@ -285,6 +285,35 @@ fun main() {
 7 = "Say: \"otherwise, map at nums of i equals i\"."
 ```
 
+```cpp name=two_sum_aloud.cpp
+#include <print>
+#include <unordered_map>
+#include <vector>
+
+std::vector<int> two_sum(const std::vector<int>& nums, int target) {
+    std::unordered_map<int, int> map;
+    for (int i = 0; i < std::ssize(nums); ++i) {
+        if (map.contains(target - nums[i])) {
+            return {map.at(target - nums[i]), i};
+        }
+        map[nums[i]] = i;
+    }
+    return {};
+}
+
+int main() { std::println("{}", two_sum({2, 7, 11, 15}, 9)); }
+```
+
+```output
+[0, 1]
+```
+
+```notes
+7 = "Say: \"for i from zero to the size of nums\"."
+8 = "Say: \"if map dot contains, open paren, target minus nums of i, close paren\"."
+11 = "Say: \"otherwise, map of nums of i equals i\"."
+```
+
 ```panel
 kind = "table"
 title = "Symbol → said"

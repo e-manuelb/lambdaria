@@ -1,6 +1,7 @@
 //! The player's own profile (M4.6 Task 10): the window behind the account
 //! button, with a tab for each subject. "You" has the path, the project and
-//! the people you muted; "Look" the colours of the interface; "Safety" the
+//! the people you muted; "Look" how your character looks and the colours of
+//! the interface; "Safety" the
 //! people you blocked and the way out; "Your data" the download, the legal
 //! pages and the end of the account. On a wide screen it stands in the
 //! middle, on a phone it takes the whole screen.
@@ -20,12 +21,14 @@ mod security;
 mod you;
 
 use lambdaria_shared::build::BuildProfile;
+use lambdaria_shared::protocol::Look;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::{self, ApiError, HiddenKind, HiddenRow, api_base, remove_block_url};
 use crate::i18n::{Lang, t, t_text};
+use crate::look_edit::LookEdit;
 use crate::mod_common::Named;
 use crate::my_reports::MyReports;
 use crate::net::SERVER_URL;
@@ -35,10 +38,11 @@ use crate::ui::catalog::Load;
 use crate::ui::entry::Notice;
 use crate::ui::export::Download;
 use crate::ui::icon::{Glyph, Icon};
+use crate::ui::look_editor::DrawShot;
 use crate::ui::parts::{Button, IconButton, Panel, Tabs};
 use crate::ui::toast::Toast;
 
-use appearance::Appearance;
+use appearance::{Appearance, LookFoot};
 #[cfg(test)]
 pub use data::DELETE_ITEMS;
 use data::Data;
@@ -145,6 +149,8 @@ pub struct ProfileState {
     pub lost: RwSignal<Option<u32>>,
     /// "Download my data": here, and not in its tab, which comes and goes.
     pub download: RwSignal<Download>,
+    /// The appearance editor. Here, so its choices stay from tab to tab.
+    pub look: RwSignal<LookEdit>,
     /// How many times the list was asked for.
     asked: StoredValue<u32>,
 }
@@ -160,6 +166,20 @@ impl ProfileState {
             busy: RwSignal::new(None),
             lost: RwSignal::new(None),
             download: RwSignal::new(Download::default()),
+            // Until the server says how the player looks (`Welcome`).
+            look: RwSignal::new(LookEdit::new(
+                Look {
+                    hair: 0,
+                    hair_color: 0,
+                    skin: 0,
+                    shirt: 0,
+                    cap: false,
+                    glasses: false,
+                    beard: false,
+                },
+                // `reset` is told, before the window opens.
+                false,
+            )),
             asked: StoredValue::new(0),
         }
     }
@@ -175,10 +195,13 @@ impl ProfileState {
     /// Only its answer ends it, so `busy` and `Deleting` stay and a second
     /// one cannot start. `lost` stays too: the choice is still not saved. And
     /// `download`: its file may have come, or failed, with the window closed.
-    pub fn reset(self) {
+    /// The editor starts from the saved look, and standing if the system asks
+    /// for less motion (`calm`).
+    pub fn reset(self, calm: bool) {
         self.tab.set(ProfileTab::default());
         self.rows.set(Rows::Loading);
         self.error.set(None);
+        self.look.update(|edit| edit.start_over(calm));
         if self.step.get_untracked() != DeleteStep::Deleting {
             self.step.set(DeleteStep::Idle);
         }
@@ -350,6 +373,8 @@ pub fn Profile(
     state: ProfileState,
     /// The colours the player chose (`theme.rs`).
     choice: RwSignal<Choice>,
+    /// Draws the characters of the appearance editor.
+    draw: DrawShot,
     /// How far the player's track is, or `None` without a track.
     path: Signal<Option<Load<Path>>>,
     /// The account's own build profile, read from its project screen;
@@ -439,7 +464,10 @@ pub fn Profile(
                 }) />
         }
         .into_any(),
-        ProfileTab::Look => view! { <Appearance lang=lang state=state choice=choice /> }.into_any(),
+        ProfileTab::Look => view! {
+            <Appearance lang=lang state=state choice=choice draw=draw />
+        }
+        .into_any(),
         ProfileTab::Safety => view! {
             <Security lang=lang state=state on_undo=undo on_leave=on_leave />
         }
@@ -470,11 +498,16 @@ pub fn Profile(
                 })>
                 <div class="prof-body">{content}</div>
             </Tabs>
+            {move || (state.tab.get() == ProfileTab::Look).then(|| view! {
+                <LookFoot lang=lang state=state on_close=close on_leave=on_leave
+                    focus=Callback::new(move |()| focus()) />
+            })}
         }
     };
+    let wide = move || state.tab.get() == ProfileTab::Look && !asking.get() && !reading.get();
     view! {
         <div class="prof-veil" on:click=move |_| close.run(())></div>
-        <div class="prof" class:ask=asking role="dialog" aria-modal="true"
+        <div class="prof" class:ask=asking class:prof-look=wide role="dialog" aria-modal="true"
             aria-labelledby="prof-title" tabindex="-1" node_ref=window
             on:keydown=|e| {
                 // The game listens to the keys on the window, and the
@@ -509,7 +542,9 @@ pub fn Profile(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::blocks_answer;
+    use crate::api::{LookRefusal, blocks_answer};
+    use crate::css;
+    use crate::ui::look_editor::no_drawing;
 
     /// Two muted players, one of them with no name yet, and one blocked.
     const BLOCKS: &str = r#"[
@@ -617,7 +652,7 @@ mod tests {
         state.rows.set(Rows::Failed);
         state.step.set(DeleteStep::Confirming { understood: true });
         state.error.set(Some("account-error-unmute"));
-        state.reset();
+        state.reset(false);
         assert_eq!(state.tab.get_untracked(), ProfileTab::You);
         assert_eq!(state.rows.get_untracked(), Rows::Loading);
         assert_eq!(state.step.get_untracked(), DeleteStep::Idle);
@@ -634,7 +669,7 @@ mod tests {
         let undo = Some(Busy::Undo("0a1b".to_string()));
         state.busy.set(undo.clone());
         state.step.set(DeleteStep::Deleting);
-        state.reset();
+        state.reset(false);
         assert_eq!(state.busy.get_untracked(), undo);
         assert_eq!(state.step.get_untracked(), DeleteStep::Deleting);
     }
@@ -653,7 +688,7 @@ mod tests {
         let asked = state.download.try_update(Download::press).flatten();
         assert!(asked.is_some());
         assert!(page().contains("aria-busy"), "{}", page());
-        state.reset();
+        state.reset(false);
         assert!(page().contains("aria-busy"), "{}", page());
     }
 
@@ -696,12 +731,139 @@ mod tests {
         let state = ProfileState::new();
         let lang = RwSignal::new(Lang::Pt);
         let choice = RwSignal::new(Choice::Night);
-        let look = || view! { <Appearance lang=lang state=state choice=choice /> }.to_html();
+        let look = || {
+            view! { <Appearance lang=lang state=state choice=choice draw=no_drawing() /> }.to_html()
+        };
         assert!(!look().contains("role=\"alert\""));
         state.choice_saved(false);
         assert!(look().contains("role=\"alert\""));
-        state.reset();
+        state.reset(false);
         assert!(look().contains("role=\"alert\""));
+    }
+
+    /// Before the room said how the player looks there is nothing to choose
+    /// from: a choice over another look would go away as the real one comes.
+    #[test]
+    fn the_look_is_not_offered_before_the_server_says_it() {
+        let owner = Owner::new();
+        owner.set();
+        let state = ProfileState::new();
+        let lang = RwSignal::new(Lang::En);
+        let choice = RwSignal::new(Choice::Night);
+        let page = || {
+            view! { <Appearance lang=lang state=state choice=choice draw=no_drawing() /> }.to_html()
+        };
+        let loading = t(Lang::En, "account-hidden-loading");
+        let themes = |page: &str| page.matches(r#"name="theme""#).count();
+        // Opening the window, or again, does not make it known.
+        state.reset(false);
+        let before = page();
+        assert!(before.contains(&loading), "{before}");
+        assert!(!before.contains("look-opt") && !before.contains("<canvas"));
+        assert_eq!(themes(&before), Choice::ALL.len());
+
+        let look = Look {
+            shirt: 6,
+            ..state.look.get_untracked().draft()
+        };
+        state.look.update(|edit| edit.follow(look));
+        let after = page();
+        assert!(!after.contains(&loading), "{after}");
+        assert!(after.contains("look-opt") && after.contains("<canvas"));
+        assert_eq!(themes(&after), Choice::ALL.len());
+        assert_eq!(state.look.get_untracked().draft(), look);
+    }
+
+    /// The state of a player whose look the server said, with a new shirt.
+    fn with_a_new_shirt() -> (ProfileState, Look) {
+        let state = ProfileState::new();
+        let saved = state.look.get_untracked().draft();
+        state.look.update(|edit| {
+            edit.follow(saved);
+            edit.choose(|look| look.shirt = 3);
+        });
+        (state, saved)
+    }
+
+    #[test]
+    fn the_look_chosen_stays_from_tab_to_tab_until_the_window_opens_again() {
+        let owner = Owner::new();
+        owner.set();
+        let (state, saved) = with_a_new_shirt();
+        state.tab.set(ProfileTab::Data);
+        state.tab.set(ProfileTab::Look);
+        assert_eq!(state.look.get_untracked().draft().shirt, 3);
+        state.reset(false);
+        assert_eq!(state.look.get_untracked().draft(), saved);
+        assert!(!state.look.get_untracked().dirty());
+    }
+
+    /// The preview starts standing for who asked the system for less motion,
+    /// here and on the first sign-in.
+    #[test]
+    fn opening_asks_the_system_about_motion() {
+        let owner = Owner::new();
+        owner.set();
+        let state = ProfileState::new();
+        for calm in [true, false] {
+            state.reset(calm);
+            assert_eq!(state.look.get_untracked().walking(), !calm);
+        }
+        let app = css::code("src/app.rs");
+        let openings = app.matches("profile_state.reset(").count();
+        let asked = "profile_state.reset(scene::reduced_motion());";
+        assert!(openings > 0);
+        assert_eq!(app.matches(asked).count(), openings);
+        assert!(app.contains("LookEdit::new(roll_look(), scene::reduced_motion())"));
+    }
+
+    /// The line and the buttons under the editor, in each of its states.
+    #[test]
+    fn the_foot_of_the_look_says_what_it_can_do() {
+        let owner = Owner::new();
+        owner.set();
+        let (state, _) = with_a_new_shirt();
+        let foot = || {
+            let lang = RwSignal::new(Lang::En);
+            let (on_close, on_leave) = (Callback::new(|()| ()), Callback::new(|_| ()));
+            view! {
+                <LookFoot lang=lang state=state on_close=on_close on_leave=on_leave focus=on_close />
+            }
+            .to_html()
+        };
+        let says = |key| foot().contains(&t(Lang::En, key));
+        assert!(says("look-unsaved") && says("dialog-cancel") && says("look-save"));
+        assert!(!foot().contains("disabled"), "{}", foot());
+
+        assert!(
+            state
+                .look
+                .try_update(LookEdit::start_save)
+                .flatten()
+                .is_some()
+        );
+        assert!(says("look-saving") && !says("look-unsaved"));
+        assert_eq!(foot().matches(" disabled").count(), 2, "{}", foot());
+
+        for (why, key) in [
+            (LookRefusal::Wait, "look-error-wait"),
+            (LookRefusal::Network, "look-error-network"),
+            (LookRefusal::Other, "look-error-generic"),
+        ] {
+            state.look.update(|edit| {
+                edit.start_save();
+                edit.answered(Err(why));
+            });
+            assert!(says(key) && says("dialog-cancel"), "{why:?} {}", foot());
+            assert!(foot().contains("role=\"alert\""));
+        }
+
+        state.look.update(|edit| {
+            edit.start_save();
+            edit.answered(Ok(()));
+        });
+        assert!(says("look-saved") && says("dialog-close"), "{}", foot());
+        assert_eq!(foot().matches(" disabled").count(), 1, "{}", foot());
     }
 
     /// "You don't see their messages" needs somebody it speaks of.

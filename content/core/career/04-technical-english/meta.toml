@@ -85,6 +85,11 @@ track = "kotlin"
 name = "soma_dois_falada.kt"
 command = "kotlinc soma_dois_falada.kt -include-runtime -d soma_dois_falada.jar && java -jar soma_dois_falada.jar"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "soma_dois_falada.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app soma_dois_falada.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-tela.txt"
 role = "incident"

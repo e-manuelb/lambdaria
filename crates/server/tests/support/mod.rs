@@ -11,6 +11,7 @@ pub mod chat;
 pub mod content;
 pub mod duel;
 pub mod github;
+pub mod group;
 pub mod locks;
 pub mod moderation;
 pub mod study;

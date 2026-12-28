@@ -323,6 +323,64 @@ resign 2026-03-02, earliest start 2026-06-02
 24 = "Calendar months, not 90 days."
 ```
 
+```cpp name=overlap.cpp
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
+#include <print>
+
+using std::chrono::year_month_day;
+
+constexpr const char* SP = "America/Sao_Paulo";
+constexpr const char* BERLIN = "Europe/Berlin";
+
+// `hour`:00 local time of `zone` on day d, as an instant
+std::time_t instant(const char* zone, year_month_day d, int hour) {
+    setenv("TZ", zone, 1);
+    tzset();
+    std::tm t{};
+    t.tm_year = static_cast<int>(d.year()) - 1900;
+    t.tm_mon = static_cast<int>(static_cast<unsigned>(d.month())) - 1;
+    t.tm_mday = static_cast<int>(static_cast<unsigned>(d.day()));
+    t.tm_hour = hour;
+    t.tm_isdst = -1;
+    return std::mktime(&t);
+}
+
+// Berlin team works 09:00-17:00 local time
+void day(year_month_day d) {
+    const std::time_t start = instant(BERLIN, d, 9);
+    setenv("TZ", SP, 1);
+    tzset();
+    std::tm sp{};
+    localtime_r(&start, &sp);
+    const int s = sp.tm_hour;
+    const int e = s + 8;
+    // you work 09:00-18:00 in Sao Paulo
+    std::println("{}: their day is {:02}:00-{:02}:00 in SP, overlap {} h", d, s, e, e - 9);
+}
+
+int main() {
+    day(std::chrono::year{2026} / 1 / 15); // winter
+    day(std::chrono::year{2026} / 7 / 15); // summer
+    // contract says 3 months of notice
+    const year_month_day resign = std::chrono::year{2026} / 3 / 2;
+    std::println("resign {}, earliest start {}", resign, resign + std::chrono::months{3});
+}
+```
+
+```output
+2026-01-15: their day is 05:00-13:00 in SP, overlap 4 h
+2026-07-15: their day is 04:00-12:00 in SP, overlap 3 h
+resign 2026-03-02, earliest start 2026-06-02
+```
+
+```notes
+9 = "Zone names, not fixed offsets."
+13 = "`zoned_time` is experimental here."
+42 = "Nov 30 + 3 months is invalid: check `ok()`."
+```
+
 ```panel
 kind = "table"
 title = "Their clock vs São Paulo"
@@ -558,6 +616,47 @@ B: 240000 220000 220000 220000 160000
 ```notes
 5 = "Paid once; sometimes you pay it back if you leave before 1 year."
 6 = "Without refresh, year 5 plunges: ask whether there is a refresh and how it is decided."
+```
+
+```cpp name=years.cpp
+#include <print>
+#include <string>
+#include <vector>
+
+struct Offer {
+    std::string name;
+    int base;
+    int sign_on;
+    int grant;
+};
+
+// 4-year vesting, sign-on only in year 1
+constexpr int year(const Offer& o, int y) {
+    return o.base                        // every year
+           + (y == 1 ? o.sign_on : 0)    // once
+           + (y <= 4 ? o.grant / 4 : 0); // up to year 4
+}
+
+int main() {
+    const std::vector<Offer> offers{{"A", 180'000, 0, 0}, {"B", 160'000, 20'000, 240'000}};
+    for (const auto& o : offers) {
+        std::print("{}:", o.name);
+        for (int y = 1; y <= 5; ++y) {
+            std::print(" {}", year(o, y));
+        }
+        std::println();
+    }
+}
+```
+
+```output
+A: 180000 180000 180000 180000 180000
+B: 240000 220000 220000 220000 160000
+```
+
+```notes
+15 = "Paid once; sometimes you pay it back if you leave before 1 year."
+16 = "Without a refresh year 5 drops: ask whether there is one and how it is decided."
 ```
 
 ```panel

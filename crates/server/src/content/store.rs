@@ -51,6 +51,27 @@ pub struct Catalog {
     duel_bank: Option<Bank>,
 }
 
+#[cfg(test)]
+impl Catalog {
+    /// Only what a boss fight reads: the rules and the questions, with no
+    /// lesson, for the unit tests that run a fight without a database.
+    pub(crate) fn of_bosses(outline: Outline, assessment: Assessment) -> Catalog {
+        Catalog {
+            version: 1,
+            quiz_digest: None,
+            outlines: HashMap::new(),
+            rules: Some(outline),
+            projects: BTreeMap::new(),
+            incidents: HashMap::new(),
+            workshops: HashMap::new(),
+            lessons: HashMap::new(),
+            techniques: HashMap::new(),
+            assessment: Some(assessment),
+            duel_bank: None,
+        }
+    }
+}
+
 impl Catalog {
     /// The id of the version in `content_versions`.
     pub fn version(&self) -> i64 {

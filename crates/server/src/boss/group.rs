@@ -4,10 +4,11 @@
 //! left. It never sees an item. This module adds them: the boss's own plus
 //! extra questions for each player after the first, each turn's choices for
 //! the player who must answer, and the judging, with the solo fight's
-//! functions (`boss.rs`).
+//! functions (`boss.rs`). An extra question remembers the master it came
+//! from: masters reuse ids such as `c1-q1`, so the id alone names nothing.
 //!
 //! It is pure like the solo fight: no clock, no I/O, and the random numbers
-//! come in as an argument. The group task (M8 Tasks 6 and 7) keeps the time
+//! come in as an argument. The group task (`crate::group`) keeps the time
 //! and sends the frames. What is right leaves only in a [`Verdict`], after
 //! the answer.
 
@@ -22,10 +23,11 @@ use lambdaria_shared::group::{
     StartRefused,
 };
 use lambdaria_shared::lesson::{ChapterView, LessonView, Outline};
+use lambdaria_shared::moderation::QuestionPlace;
 use lambdaria_shared::study::{BossLines, BossPick, BossRefusal, BossView, Pick};
 
 use super::{Attack, Fighter, Item, Shown, Verdict};
-use crate::study::{self, Player, Question, Rng};
+use crate::study::{self, Player, Question, Rng, Served};
 
 /// One fight of a group against one boss.
 #[derive(Debug)]
@@ -37,6 +39,9 @@ pub struct GroupFight {
     /// In this fight's shuffled order: `Turn::Attack(i)` is `attacks[i]`.
     attacks: Vec<Attack>,
     seats: Vec<Seat>,
+    /// The master that lent each phase 2 item, by the same index as the
+    /// questions; `None` for the boss's own.
+    lenders: Vec<Option<MasterId>>,
     /// The choices shown in the latest turn.
     shown: Shown,
     rng: Rng,
@@ -67,17 +72,19 @@ pub struct GroupAsked {
     pub phase: u8,
     /// Whether a help can still remove an option.
     pub can_help: bool,
+    /// The master that lent an extra question; `None` for an attack and for
+    /// the boss's own.
+    pub lender: Option<MasterId>,
 }
 
 /// What an answer did.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only the fight reads these fields (M8 Task 7)")
-)]
 #[derive(Debug)]
 pub struct GroupAnswered {
     pub verdict: Verdict,
     pub outcome: Outcome,
+    /// The question answered, as its player saw it, for a report about it
+    /// (ADR 050). `None` for an attack, which is not a question.
+    pub question: Option<Served>,
 }
 
 /// What a help did.
@@ -156,11 +163,6 @@ impl From<GroupRefused> for AnswerRefused {
     }
 }
 
-// The lobby is open (M8 Task 6), but no group fights yet.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the group task starts the fight in M8 Task 7")
-)]
 impl GroupFight {
     /// Starts a fight of `players`, by seat, against `boss`, and asks turn 1
     /// of a random one. Each of them must be allowed to fight the boss alone
@@ -198,7 +200,14 @@ impl GroupFight {
             phase2: item.phase2.len(),
             extras: extras.len(),
         };
-        let phase2: Vec<&QuestionItem> = item.phase2.iter().chain(extras).collect();
+        // Book ch. 13 (iterators): two lists in the same order, so index `i`
+        // of one belongs to index `i` of the other.
+        let own = item.phase2.iter().map(|question| (None, question));
+        let lent = extras
+            .into_iter()
+            .map(|(id, item)| (Some(id.clone()), item));
+        let (lenders, phase2): (Vec<Option<MasterId>>, Vec<&QuestionItem>) =
+            own.chain(lent).unzip();
         let seats = fighters
             .into_iter()
             .map(|fighter| seat(fighter, &phase2, lang))
@@ -210,6 +219,7 @@ impl GroupFight {
             battle: GroupBattle::new(players.len(), usize::from(first), items)?,
             attacks,
             seats,
+            lenders,
             shown: Shown::default(),
             rng,
         };
@@ -253,6 +263,7 @@ impl GroupFight {
             of,
             phase: state.phase,
             can_help: self.can_help(),
+            lender: self.lender(now).cloned(),
         })
     }
 
@@ -271,8 +282,37 @@ impl GroupFight {
         let now = self.battle.turn().ok_or(GroupRefused::WrongTurn)?;
         let verdict =
             super::judge(self.item(now), &self.shown, pick).ok_or(AnswerRefused::InvalidPick)?;
+        let question = self.served(now);
         let outcome = self.battle.answer(seat, turn, verdict.right)?;
-        Ok(GroupAnswered { verdict, outcome })
+        Ok(GroupAnswered {
+            verdict,
+            outcome,
+            question,
+        })
+    }
+
+    /// The master that lent the question of the turn `now`; `None` for an
+    /// attack and for the boss's own. What the players are told and what the
+    /// server keeps for a report both come from here, so they always agree.
+    fn lender(&self, now: GroupTurn) -> Option<&MasterId> {
+        match now.item {
+            super::Turn::Attack(_) => None,
+            super::Turn::Phase2(index) => self.lenders[index].as_ref(),
+        }
+    }
+
+    /// The question of the turn `now`; `None` for an attack. An extra one is
+    /// a chapter question of the master that lent it: that is the file a
+    /// report about it must lead to, and the boss's file does not have it.
+    fn served(&self, now: GroupTurn) -> Option<Served> {
+        let super::Turn::Phase2(index) = now.item else {
+            return None;
+        };
+        let question = &self.seats[now.seat].questions[index];
+        Some(match self.lender(now) {
+            Some(master) => question.served(QuestionPlace::Chapter, master.as_str()),
+            None => question.served(QuestionPlace::Boss, self.boss.as_str()),
+        })
     }
 
     /// Spends one help of `seat` on another player's `turn`: a wrong option
@@ -366,6 +406,15 @@ impl GroupFight {
         picks(&self.shown).len() - self.shown.removed.len()
     }
 
+    /// Whether `seat` could help in the turn played now: the rules are tried
+    /// on a copy, as in [`GroupFight::answer`].
+    pub fn can_help_from(&self, seat: usize) -> bool {
+        self.battle.turn().is_some_and(|now| {
+            let mut battle = self.battle.clone();
+            battle.help(seat, now.number, self.options_left()).is_ok()
+        })
+    }
+
     /// Whether a help can still remove an option. It counts the options and
     /// does not look at which one is right.
     fn can_help(&self) -> bool {
@@ -403,7 +452,7 @@ fn seat(fighter: Fighter, phase2: &[&QuestionItem], lang: Lang) -> Result<Seat, 
 /// required chapters of every master the boss requires. No question comes
 /// twice and no id is one of the boss's, but two questions may share an id:
 /// it is unique only inside its master, and most masters start at `c1-q1`.
-/// `tracks` has one entry per player.
+/// So each comes with its master. `tracks` has one entry per player.
 // Book ch. 10 (lifetimes): the questions are borrowed from the assessment,
 // and `'a` says so; the other arguments can go away before them.
 fn extras<'a>(
@@ -412,10 +461,10 @@ fn extras<'a>(
     lesson: impl Fn(&MasterId) -> Option<LessonView>,
     tracks: &[Option<Track>],
     rng: &mut Rng,
-) -> Vec<&'a QuestionItem> {
+) -> Vec<(&'a MasterId, &'a QuestionItem)> {
     // Book ch. 8 (sets): a set answers "is this id in it?" directly.
     let used: BTreeSet<&QuestionId> = boss.phase2.iter().map(|item| &item.id).collect();
-    let mut chapters: Vec<Vec<&QuestionItem>> = Vec::new();
+    let mut chapters: Vec<Vec<(&MasterId, &QuestionItem)>> = Vec::new();
     for id in &boss.requires {
         let master = assessment
             .masters
@@ -426,8 +475,11 @@ fn extras<'a>(
             continue;
         };
         for chapter in lesson.chapters.iter().filter(|chapter| !chapter.extra) {
-            let mut questions = asked_of_all(master, chapter, tracks);
-            questions.retain(|item| !used.contains(&item.id));
+            let questions = asked_of_all(master, chapter, tracks)
+                .into_iter()
+                .filter(|item| !used.contains(&item.id))
+                .map(|item| (id, item))
+                .collect();
             chapters.push(questions);
         }
     }

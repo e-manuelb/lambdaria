@@ -30,6 +30,31 @@ impl Account {
     }
 }
 
+/// Whose button the HUD shows, by name. A guest has none, and with it no way
+/// to the profile.
+pub fn button_owner(account: Option<&Account>) -> Option<String> {
+    account.map(|account| account.name.clone())
+}
+
+/// The way of an account to its profile, and in it to the appearance editor:
+/// its button. A guest gets nothing here.
+#[component]
+pub fn AccountMenu(
+    lang: RwSignal<Lang>,
+    account: RwSignal<Option<Account>>,
+    open: Signal<bool>,
+    on_open: Callback<()>,
+    button: NodeRef<html::Button>,
+    news: Signal<u32>,
+) -> impl IntoView {
+    move || {
+        let name = account.with(|account| button_owner(account.as_ref()))?;
+        Some(view! {
+            <AccountButton lang=lang name=name open=open on_open=on_open button=button news=news />
+        })
+    }
+}
+
 /// The letter on the account button: the name's first character in
 /// upper case, or `None` for a name with nothing to show (the button then
 /// shows the person icon).
@@ -95,6 +120,7 @@ mod tests {
     use lambdaria_shared::protocol::{Look, TilePos};
 
     use super::*;
+    use crate::css;
 
     #[test]
     fn account_button_initial() {
@@ -140,6 +166,37 @@ mod tests {
         );
         assert_eq!(account.new_name(PlayerId(2), &[player(2, "Ana")]), None);
         assert_eq!(account.new_name(PlayerId(3), &players), None);
+    }
+
+    /// No button, so no profile and no appearance editor.
+    #[test]
+    fn a_guest_has_no_account_button() {
+        assert_eq!(button_owner(None), None);
+        let account = Account {
+            name: "Ana".to_string(),
+            login: "ana-dev".to_string(),
+        };
+        assert_eq!(button_owner(Some(&account)).as_deref(), Some("Ana"));
+        let html = |account| {
+            let owner = Owner::new();
+            owner.set();
+            view! {
+                <AccountMenu lang=RwSignal::new(Lang::En) account=RwSignal::new(account)
+                    open=Signal::derive(|| false) on_open=Callback::new(|()| ())
+                    button=NodeRef::new() news=Signal::derive(|| 0) />
+            }
+            .to_html()
+        };
+        let guest = html(None);
+        assert!(!guest.contains("<button"), "{guest}");
+        assert!(html(Some(account)).contains("<button"));
+        // What opens the profile is given to this button and to nothing else.
+        let app = css::code("src/app.rs");
+        let (_, menu) = app.split_once("<AccountMenu ").expect("the button");
+        let (menu, _) = menu.split_once("/>").expect("its end");
+        assert!(menu.contains("on_open=open_profile"), "{menu}");
+        let uses = app.matches("open_profile").count();
+        assert_eq!(uses, 2, "where it is made, and the button");
     }
 
     #[test]
