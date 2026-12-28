@@ -16,18 +16,19 @@ use lambdaria_server::{DuelHandle, GroupsHandle, Settings, app_and_groups, progr
 use lambdaria_shared::progress::{ChapterProgress, Missing};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, ClientMsg, DuelRefusal, GroupId, GroupRefusal, GroupSign, Lang,
-    Look, Pick, PlayerId, RoomKind, ServerMsg,
+    Look, Pick, PlayerId, RoomKind, ServerMsg, StudyRefusal,
 };
 use serde_json::json;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 
+use crate::circle::{ask, circle_msg, expect_joined, expect_left};
 use crate::invites::{accept, befriend, call};
 use crate::look::{LAST, change, changed};
 use crate::support;
 use crate::support::chat::{FRAME_WAIT, Player, account, join, next_msg, send};
 use crate::support::duel::MASTERS;
-use crate::support::study::m;
+use crate::support::study::{m, spawn_study_server};
 use crate::support::world::{
     ARENA_DOOR, ARENA_EXIT, JVM_MASTER, java_and_duel_catalog, java_catalog, jvm, play_jvm_master,
     sail_from_dock, walk_to, welcomed, world_settings,
@@ -119,6 +120,21 @@ impl World {
                 .await
                 .unwrap();
         }
+    }
+
+    /// Schedules the account's review of the JVM master, due long ago.
+    async fn review_is_due(&self, id: i64) {
+        let done = ChapterProgress {
+            required_done: 1,
+            extra_done: false,
+        };
+        let long_ago = progress::FirstReview {
+            now: 0,
+            day: Duration::from_secs(1),
+        };
+        progress::save_chapters(&self.pool, id, &m(JVM_MASTER), done, Some(long_ago))
+            .await
+            .unwrap();
     }
 
     /// Waits until the registry is empty.
@@ -376,6 +392,7 @@ async fn a_full_group_refuses_and_a_removed_player_stays_out(pool: PgPool) {
 async fn whatever_a_member_starts_instead_leaves_the_group(pool: PgPool) {
     let world = World::start(&pool).await;
     let (ana, bia) = tokio::join!(world.fighter("Ana"), world.fighter("Bia"));
+    world.review_is_due(bia.id).await;
     let (mut ana, mut bia) = (ana.player, bia.player);
     let group = open(&mut ana, GOLEM).await;
 
@@ -419,6 +436,197 @@ async fn whatever_a_member_starts_instead_leaves_the_group(pool: PgPool) {
     send(&mut bia, ClientMsg::UseDoor).await;
     welcomed(&mut bia).await;
     world.nothing_left().await;
+}
+
+/// A start that is refused leaves nothing: who asked is still a member, whom
+/// the group answers as one.
+#[sqlx::test]
+async fn a_refused_start_keeps_the_group(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia) = tokio::join!(world.fighter("Ana"), world.fighter("Bia"));
+    let (mut ana, mut bia) = (ana.player, bia.player);
+    let group = open(&mut ana, GOLEM).await;
+    enter(&mut bia, group).await;
+
+    send(&mut bia, ClientMsg::StartBoss { boss: b("nobody") }).await;
+    let missing = Missing::UnknownBoss;
+    assert_eq!(
+        boss_refusal(&mut bia).await,
+        BossRefusal::Locked { missing }
+    );
+    still_a_member(&mut bia).await;
+
+    let no_such_chapter = ClientMsg::StartChapter {
+        master: m(JVM_MASTER),
+        chapter: 9,
+    };
+    assert_eq!(
+        study_refused(&mut bia, no_such_chapter).await,
+        StudyRefusal::Locked
+    );
+    still_a_member(&mut bia).await;
+
+    let not_due = ClientMsg::StartReview {
+        master: m(JVM_MASTER),
+    };
+    assert_eq!(
+        study_refused(&mut bia, not_due).await,
+        StudyRefusal::OutOfOrder
+    );
+    still_a_member(&mut bia).await;
+
+    // A door asked for away from its tile is refused as well.
+    send(&mut bia, ClientMsg::UseDoor).await;
+    still_a_member(&mut bia).await;
+
+    drop((ana, bia));
+    world.nothing_left().await;
+}
+
+/// Checks that `player` is in a group that somebody else leads: only such a
+/// member is refused as `NotLeader`.
+async fn still_a_member(player: &mut Player) {
+    assert_eq!(
+        refused(player, ClientMsg::StartGroup).await,
+        no(GroupRefusal::NotLeader)
+    );
+}
+
+/// Sends `msg` and returns the reason of the next `StudyRefused`.
+async fn study_refused(player: &mut Player, msg: ClientMsg) -> StudyRefusal {
+    send(player, msg).await;
+    loop {
+        if let ServerMsg::StudyRefused { reason } = next_msg(&mut player.client).await {
+            return reason;
+        }
+    }
+}
+
+/// Opening and joining a group both end a chapter going on. `FinishChapter`
+/// tells: too early in a chapter (`OutOfOrder`), and `NoSession` without one.
+#[sqlx::test]
+async fn a_group_ends_the_chapter_going_on(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia) = tokio::join!(world.fighter("Ana"), world.fighter("Bia"));
+    let (mut ana, mut bia) = (ana.player, bia.player);
+    for player in [&mut ana, &mut bia] {
+        let chapter = ClientMsg::StartChapter {
+            master: m(JVM_MASTER),
+            chapter: 1,
+        };
+        send(player, chapter).await;
+        assert_eq!(
+            study_refused(player, ClientMsg::FinishChapter).await,
+            StudyRefusal::OutOfOrder
+        );
+    }
+
+    let group = open(&mut ana, GOLEM).await;
+    enter(&mut bia, group).await;
+    for player in [&mut ana, &mut bia] {
+        assert_eq!(
+            study_refused(player, ClientMsg::FinishChapter).await,
+            StudyRefusal::NoSession
+        );
+    }
+    drop((ana, bia));
+    world.nothing_left().await;
+}
+
+/// Opening and joining a group both leave the lesson circle.
+#[sqlx::test]
+async fn a_group_leaves_the_lesson_circle(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia, caio) = tokio::join!(
+        world.fighter("Ana"),
+        world.fighter("Bia"),
+        world.fighter("Caio"),
+    );
+    let (mut ana, mut bia, mut caio) = (ana.player, bia.player, caio.player);
+    ask(&mut caio, JVM_MASTER, None).await;
+    let alone = circle_msg(&mut caio).await;
+    assert!(matches!(alone, ServerMsg::Circle { .. }), "{alone:?}");
+    for player in [&mut ana, &mut bia] {
+        ask(player, JVM_MASTER, None).await;
+        expect_joined(&mut caio, player.id).await;
+    }
+
+    let group = open(&mut ana, GOLEM).await;
+    expect_left(&mut caio, ana.id).await;
+    enter(&mut bia, group).await;
+    expect_left(&mut caio, bia.id).await;
+    drop((ana, bia));
+    world.nothing_left().await;
+}
+
+/// Joining another group leaves the first one: its other member hears it,
+/// and with nobody left its sign goes.
+#[sqlx::test]
+async fn joining_another_group_leaves_the_first(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let (ana, bia, caio) = tokio::join!(
+        world.fighter("Ana"),
+        world.fighter("Bia"),
+        world.fighter("Caio"),
+    );
+    let (mut ana, mut bia, mut caio) = (ana.player, bia.player, caio.player);
+    let first = open(&mut ana, GOLEM).await;
+    enter(&mut caio, first).await;
+    let ids = [ana.id, caio.id];
+    members_are(&mut ana, &ids).await;
+    let second = open(&mut bia, GOLEM).await;
+
+    enter(&mut ana, second).await;
+    let ids = [caio.id];
+    members_are(&mut caio, &ids).await;
+    enter(&mut caio, second).await;
+    assert_eq!(sign_gone(&mut bia).await, first);
+
+    drop((ana, bia, caio));
+    world.nothing_left().await;
+}
+
+/// No group fights yet (M8 Task 7), so a member's fight messages are refused
+/// as `NotAvailable`, not as from somebody with no group.
+#[sqlx::test]
+async fn fight_messages_in_a_lobby_are_not_available(pool: PgPool) {
+    let world = World::start(&pool).await;
+    let mut ana = world.fighter("Ana").await.player;
+    open(&mut ana, GOLEM).await;
+    let fight = [
+        ClientMsg::GroupAnswer {
+            turn: 1,
+            pick: BossPick::Answer(Pick::Option(0)),
+        },
+        ClientMsg::GroupHelp { turn: 1 },
+        ClientMsg::GroupCoffee,
+        ClientMsg::GroupReady { turn: 1 },
+    ];
+    for msg in fight {
+        assert_eq!(refused(&mut ana, msg).await, no(GroupRefusal::NotAvailable));
+    }
+    drop(ana);
+    world.nothing_left().await;
+}
+
+/// Group messages share the study limit. With no refill, the bucket holds
+/// exactly two.
+#[tokio::test]
+async fn too_many_group_messages_are_slowed_down() {
+    let settings = Settings {
+        study_per_second: 0,
+        study_burst: 2,
+        ..world_settings()
+    };
+    let addr = spawn_study_server(settings, None, None).await;
+    let mut guest = join(addr, None, Lang::En).await;
+    for reason in [
+        GroupRefusal::NoGroup,
+        GroupRefusal::NoGroup,
+        GroupRefusal::SlowDown,
+    ] {
+        assert_eq!(refused(&mut guest, ClientMsg::LeaveGroup).await, no(reason));
+    }
 }
 
 /// The other way round: a group ends the solo fight, but only once it is
@@ -528,6 +736,39 @@ async fn a_duel_takes_its_player_out_of_the_group(pool: PgPool) {
     );
     drop(ana);
     assert_eq!(sign_gone(&mut caio).await, group);
+    world.nothing_left().await;
+}
+
+/// Who is in a duel neither opens nor joins a group.
+#[sqlx::test]
+async fn a_group_waits_until_the_duel_is_over(pool: PgPool) {
+    let catalog = java_and_duel_catalog(&pool).await;
+    let world = World::start_with(&pool, catalog).await;
+    let (ana, bia, caio) = tokio::join!(
+        world.fighter("Ana"),
+        world.fighter("Bia"),
+        world.fighter("Caio"),
+    );
+    let accounts = [bia.id, caio.id];
+    for id in accounts {
+        world.learn_to_duel(id).await;
+    }
+    let (mut ana, mut bia) = (ana.player, bia.player);
+    let group = open(&mut ana, GOLEM).await;
+    world.duels.start(accounts, true).await.expect("a duel");
+
+    let in_duel = ServerMsg::DuelRefused {
+        reason: DuelRefusal::InDuel,
+    };
+    for msg in [
+        ClientMsg::OpenGroup { boss: b(GOLEM) },
+        ClientMsg::JoinGroup { group },
+    ] {
+        send(&mut bia, msg).await;
+        assert_eq!(duel_news(&mut bia).await, in_duel);
+    }
+    assert_eq!(world.groups.open(), 1);
+    drop(ana);
     world.nothing_left().await;
 }
 
