@@ -3,20 +3,31 @@
 //! the track, the terms box and "Start". On a short phone the fields scroll;
 //! "Start", and why the server refused, stay at the foot of the card.
 //!
+//! A new player also sees a look drawn by lot, which "Randomize" draws again
+//! and "Customize" changes in the appearance editor, in this same card. The
+//! account keeps a look for ever after its first profile, so who is asked
+//! again (their track went away) has no such box: it is changed in the
+//! profile, not here.
+//!
 //! The checks here only help the player: the server checks every rule
 //! again when the profile is sent (`POST /me/profile`).
 
+use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use web_sys::SubmitEvent;
+use wasm_bindgen::JsCast;
+use web_sys::{HtmlElement, SubmitEvent};
 
 use lambdaria_shared::account::{DisplayName, MAX_DISPLAY_NAME_CHARS, NameError, Track};
+use lambdaria_shared::protocol::Look;
 
 use crate::api::{self, Me, NAME_LIMITS, ProfileRefusal, api_base, name_error_key};
 use crate::i18n::{Lang, t, t_text, t_with};
+use crate::look_edit::LookEdit;
 use crate::net::SERVER_URL;
 use crate::ui::icon::{Glyph, Icon};
-use crate::ui::parts::CheckBox;
+use crate::ui::look_editor::{DrawShot, LookEditor, Picture, RandomButton, Shot};
+use crate::ui::parts::{Button, ButtonKind, CheckBox};
 use crate::ui::{Banner, Choice, LangChoice, Logo};
 
 /// The name the card starts with: the name the account already saved (a
@@ -77,6 +88,36 @@ impl Choices {
     }
 }
 
+/// Whether the card asks `me` for a look. The server keeps the one an account
+/// has, so a player asked again is not offered a choice that would be lost.
+pub fn asks_look(me: &Me) -> bool {
+    me.name.is_none()
+}
+
+/// The look over the fields: its picture, "Customize" and "Randomize".
+/// `button` finds "Customize" again when the editor closes.
+#[component]
+fn LookBox(
+    lang: RwSignal<Lang>,
+    look: RwSignal<LookEdit>,
+    draw: DrawShot,
+    on_open: Callback<()>,
+    button: NodeRef<html::Div>,
+) -> impl IntoView {
+    let shot = Signal::derive(move || Shot::front(look.with(LookEdit::draft)));
+    view! {
+        <div class="look-box">
+            <div class="look-floor"><Picture draw=draw class="look-big" shot=shot /></div>
+            <div class="look-box-acts" node_ref=button>
+                <h2>{move || t(lang.get(), "look-section")}</h2>
+                <Button label=Signal::derive(move || t(lang.get(), "look-customize"))
+                    icon=Icon::Brush on_press=on_open />
+                <RandomButton lang=lang edit=look />
+            </div>
+        </div>
+    }
+}
+
 /// The first-login card for `me`. `on_saved` runs with the account once
 /// the server has stored the profile; `on_signed_out` when the session has
 /// ended meanwhile.
@@ -84,10 +125,16 @@ impl Choices {
 pub fn FirstLogin(
     lang: RwSignal<Lang>,
     me: Me,
+    /// The look being picked. The app's, as `editing` is: whether the card
+    /// shows the editor instead of its fields.
+    look: RwSignal<LookEdit>,
+    editing: RwSignal<bool>,
+    draw: DrawShot,
     on_saved: Callback<Me>,
     on_signed_out: Callback<()>,
 ) -> impl IntoView {
     let login = me.login.clone();
+    let asks_look = asks_look(&me);
     let (name, set_name) = signal(suggested_name(me.name.as_deref(), &me.login));
     let (track, set_track) = signal(None::<Track>);
     let (terms, set_terms) = signal(false);
@@ -128,10 +175,15 @@ pub fn FirstLogin(
     let base = api_base(SERVER_URL);
     let submit = move |ev: SubmitEvent| {
         ev.prevent_default();
+        // Enter on an option of the editor is not "Start".
+        if editing.get_untracked() {
+            return;
+        }
         let Some(picked) = track.get_untracked().filter(|_| choices().can_start()) else {
             return;
         };
-        let body = api::profile_body(&name.get_untracked(), lang.get_untracked(), picked);
+        let look: Option<Look> = asks_look.then(|| look.with_untracked(LookEdit::draft));
+        let body = api::profile_body(&name.get_untracked(), lang.get_untracked(), picked, look);
         let base = base.clone();
         set_sending.set(true);
         set_refusal.set(None);
@@ -159,12 +211,54 @@ pub fn FirstLogin(
         }
     };
 
+    // The focus goes into the editor as it opens, and back to "Customize".
+    let customize = NodeRef::<html::Div>::new();
+    let editor = NodeRef::<html::Div>::new();
+    // Each opening puts another element in `editor`, which runs this again.
+    Effect::new(move |_| {
+        if let Some(editor) = editor.get() {
+            let _ = editor.focus();
+        }
+    });
+    let done = Callback::new(move |()| {
+        editing.set(false);
+        // The button can take the focus only once its fields are shown again.
+        request_animation_frame(move || {
+            let acts = customize.try_get_untracked().flatten();
+            let button = acts.and_then(|acts| acts.query_selector("button").ok().flatten());
+            if let Some(button) = button.and_then(|b| b.dyn_into::<HtmlElement>().ok()) {
+                let _ = button.focus();
+            }
+        });
+    });
+    let open = Callback::new(move |()| editing.set(true));
+
     view! {
-        <div class="entry" role="dialog" aria-modal="true" aria-labelledby="entry-title">
-            <form class="ui-panel entry-card entry-first" on:submit=submit novalidate>
+        <div class="entry" role="dialog" aria-modal="true"
+            aria-labelledby=move || if editing.get() { "look-title" } else { "entry-title" }>
+            <form class="ui-panel entry-card entry-first" class:entry-look=asks_look
+                class:entry-editing=editing on:submit=submit novalidate
+                on:keydown=move |e| {
+                    if e.key() == "Escape" && editing.get_untracked() {
+                        done.run(());
+                    }
+                }>
+                <Show when=move || editing.get()>
+                    <h1 id="look-title" class="ui-title look-title">
+                        {move || t(lang.get(), "look-section")}
+                    </h1>
+                    <div class="ui-scroll look-scroll" tabindex="-1" node_ref=editor>
+                        <LookEditor lang=lang edit=look draw=draw />
+                    </div>
+                    <div class="look-foot">
+                        <Button label=Signal::derive(move || t(lang.get(), "look-done"))
+                            kind=ButtonKind::Main icon=Icon::Check on_press=done />
+                    </div>
+                </Show>
                 // The fields scroll on a short phone; "Start" stays below
-                // them, never over them (board row 217).
-                <div class="ui-scroll entry-fields">
+                // them, never over them (board row 217). Behind the editor they
+                // are hidden and not gone, so what was typed stays.
+                <div class="ui-scroll entry-fields" hidden=editing>
                     <p class="entry-brand">
                         <Logo />
                         <span>{move || t(lang.get(), "app-title")}</span>
@@ -173,6 +267,9 @@ pub fn FirstLogin(
                         {move || t_text(lang.get(), "first-title", &[("login", &login)])}
                     </h1>
                     <p class="entry-lead">{move || t(lang.get(), "first-lead")}</p>
+                    {asks_look.then(|| view! {
+                        <LookBox lang=lang look=look draw=draw on_open=open button=customize />
+                    })}
                     <label class="ui-label entry-label" for="f-name">
                         {move || t(lang.get(), "first-name")}
                     </label>
@@ -225,7 +322,7 @@ pub fn FirstLogin(
                         <span>{move || t(lang.get(), "first-age-done")}</span>
                     </p>
                 </div>
-                <div class="entry-start">
+                <div class="entry-start" hidden=editing>
                     // Beside the button just pressed, never below the scroll.
                     {banner}
                     // Not the `Button` part, whose type is "button": Enter in
@@ -243,6 +340,46 @@ pub fn FirstLogin(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::look_editor::no_drawing;
+
+    const LOOK: Look = Look {
+        hair: 1,
+        hair_color: 2,
+        skin: 3,
+        shirt: 4,
+        cap: false,
+        glasses: false,
+        beard: false,
+    };
+
+    /// The look is asked of who has none: the server would drop another one.
+    #[test]
+    fn only_a_new_player_is_asked_for_a_look() {
+        // Book ch. 10 (traits): `Me` can be read from the server's own JSON.
+        let mut me: Me = serde_json::from_str(r#"{"login":"lia-dev","needs_profile":true}"#)
+            .expect("the answer of /me");
+        assert!(asks_look(&me));
+        me.name = Some("Lia".to_string());
+        assert!(!asks_look(&me));
+    }
+
+    #[test]
+    fn the_look_box_opens_the_editor_and_draws_lots() {
+        let owner = Owner::new();
+        owner.set();
+        for lang in [Lang::Pt, Lang::En] {
+            let look = RwSignal::new(LookEdit::new(LOOK));
+            let on_open = Callback::new(|()| ());
+            let (words, button) = (RwSignal::new(lang), NodeRef::new());
+            let html = view! {
+                <LookBox lang=words look=look draw=no_drawing() on_open=on_open button=button />
+            }
+            .to_html();
+            for key in ["look-section", "look-customize", "look-random"] {
+                assert!(html.contains(&t(lang, key)), "{key} {html}");
+            }
+        }
+    }
 
     #[test]
     fn suggested_name_is_the_login_cut_to_the_limit() {

@@ -30,6 +30,12 @@ impl Account {
     }
 }
 
+/// Whose button the HUD shows, by name. A guest has none, and with it no way
+/// to the profile.
+pub fn button_owner(account: Option<&Account>) -> Option<String> {
+    account.map(|account| account.name.clone())
+}
+
 /// The letter on the account button: the name's first character in
 /// upper case, or `None` for a name with nothing to show (the button then
 /// shows the person icon).
@@ -140,6 +146,17 @@ mod tests {
         );
         assert_eq!(account.new_name(PlayerId(2), &[player(2, "Ana")]), None);
         assert_eq!(account.new_name(PlayerId(3), &players), None);
+    }
+
+    /// No button, so no profile and no appearance editor.
+    #[test]
+    fn a_guest_has_no_account_button() {
+        assert_eq!(button_owner(None), None);
+        let account = Account {
+            name: "Ana".to_string(),
+            login: "ana-dev".to_string(),
+        };
+        assert_eq!(button_owner(Some(&account)).as_deref(), Some("Ana"));
     }
 
     #[test]

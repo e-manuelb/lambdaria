@@ -8,6 +8,14 @@ The project has no releases yet; entries are grouped by delivery (see the
 
 ## Unreleased
 
+### M5 · Friendship
+
+#### Added
+
+- The appearance editor, on the first sign-in and in the profile: hair, skin,
+  shirt and extras, with a preview that turns and walks. A new look shows at
+  once to everyone in the room.
+
 ### M4.6 · Interface refresh
 
 #### Added

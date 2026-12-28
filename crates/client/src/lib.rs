@@ -33,6 +33,7 @@ mod hud;
 mod i18n;
 mod incidents;
 mod input;
+mod look_edit;
 mod masters;
 mod mod_common;
 mod moderation;

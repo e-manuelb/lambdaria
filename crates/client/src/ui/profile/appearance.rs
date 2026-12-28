@@ -1,13 +1,22 @@
-//! The "Look" tab: Light, Night, or the one of the sky (`theme.rs`). The
-//! choice shows at once and is kept in this browser.
+//! The "Look" tab: the appearance editor, whose choices nobody else sees
+//! before "Save look", and under it the colours of the interface: Light,
+//! Night, or the one of the sky (`theme.rs`). That choice shows at once and is
+//! kept in this browser.
 
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 
 use super::{ErrorLine, ProfileState};
+use crate::api::{self, LookRefusal, api_base};
 use crate::i18n::{Lang, t};
+use crate::look_edit::{LookEdit, Note};
+use crate::net::SERVER_URL;
 use crate::storage::Browser;
 use crate::theme::{self, Choice};
+use crate::ui::entry::Notice;
 use crate::ui::icon::{Glyph, Icon};
+use crate::ui::look_editor::{DrawShot, LookEditor};
+use crate::ui::parts::{Button, ButtonKind};
 
 /// The Fluent key of a choice's name, and its icon while it is not the
 /// chosen one, which has a tick.
@@ -25,6 +34,7 @@ pub fn Appearance(
     lang: RwSignal<Lang>,
     state: ProfileState,
     choice: RwSignal<Choice>,
+    draw: DrawShot,
 ) -> impl IntoView {
     // Whether the last choice could not be kept for the next visit. The
     // app's, not this tab's: the warning is still true on the way back.
@@ -52,7 +62,7 @@ pub fn Appearance(
         }
     };
     view! {
-        <div class="prof-half">
+        <LookEditor lang=lang edit=state.look draw=draw>
             <h3 id="prof-theme">{move || t(lang.get(), "theme-title")}</h3>
             <div class="prof-choices" role="radiogroup" aria-labelledby="prof-theme">
                 {Choice::ALL.map(option).collect_view()}
@@ -63,6 +73,77 @@ pub fn Appearance(
             <For each=move || lost.get() key=|n| *n children=move |_| {
                 view! { <ErrorLine lang=lang key="theme-not-kept" /> }
             } />
+        </LookEditor>
+    }
+}
+
+/// "Save look". What it changes belongs to the app, so an answer that comes
+/// after the window closed finds it there (`LookEdit::start_over`).
+fn save_look(state: ProfileState, on_leave: Callback<Notice>) {
+    // Nothing to save, or a save is on its way.
+    let Some(look) = state.look.try_update(LookEdit::start_save).flatten() else {
+        return;
+    };
+    spawn_local(async move {
+        let answer = api::save_look(&api_base(SERVER_URL), &api::look_body(look)).await;
+        if answer == Err(LookRefusal::SignedOut) {
+            on_leave.run(Notice::Expired);
+        }
+        state.look.update(|edit| edit.answered(answer));
+    });
+}
+
+/// Under the tab: how the save went, and the two buttons. With choices not
+/// saved the first one takes them back; without any it closes the window.
+/// `focus` puts the focus on the window: the pressed button goes off or
+/// becomes the other one.
+#[component]
+pub fn LookFoot(
+    lang: RwSignal<Lang>,
+    state: ProfileState,
+    on_close: Callback<()>,
+    on_leave: Callback<Notice>,
+    focus: Callback<()>,
+) -> impl IntoView {
+    let look = state.look;
+    let note = Memo::new(move |_| look.with(LookEdit::note));
+    let dirty = Memo::new(move |_| look.with(LookEdit::dirty));
+    let sending = Memo::new(move |_| look.with(LookEdit::is_sending));
+    let text = move |yes: Memo<bool>, a: &'static str, b: &'static str| {
+        Signal::derive(move || t(lang.get(), if yes.get() { a } else { b }))
+    };
+    let back = Callback::new(move |()| {
+        if dirty.get_untracked() {
+            look.update(LookEdit::cancel);
+            focus.run(());
+        } else {
+            on_close.run(());
+        }
+    });
+    let save = Callback::new(move |()| {
+        save_look(state, on_leave);
+        focus.run(());
+    });
+    view! {
+        {move || note.get().map(|note| {
+            let (key, icon) = note.face();
+            let (class, role) = match note {
+                Note::Unsaved => ("look-note", "status"),
+                Note::Saved => ("look-note look-ok", "status"),
+                Note::Refused(_) => ("look-note look-err", "alert"),
+            };
+            view! {
+                <div class=class role=role>
+                    <Glyph icon=icon />
+                    <span>{move || t(lang.get(), key)}</span>
+                </div>
+            }
+        })}
+        <div class="look-foot">
+            <Button label=text(dirty, "dialog-cancel", "dialog-close") disabled=sending
+                on_press=back />
+            <Button label=text(sending, "look-saving", "look-save") kind=ButtonKind::Main
+                disabled=Signal::derive(move || sending.get() || !dirty.get()) on_press=save />
         </div>
     }
 }
