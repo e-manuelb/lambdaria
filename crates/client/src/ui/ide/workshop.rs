@@ -683,6 +683,9 @@ mod tests {
         Owner::new().with(|| {
             let (marked, drawer) = (RwSignal::new(false), RwSignal::new(None));
             let done = Memo::new(move |_| marked.get());
+            // A memo is lazy, like an iterator (Book ch. 13): it
+            // follows `marked` only once something has read it, as the view does.
+            assert!(!done.get_untracked());
             // It runs again after what it reads changes, as the effect of
             // `keep_focus` does, and counts its runs.
             let runs = Memo::new(move |last: Option<&u32>| {
