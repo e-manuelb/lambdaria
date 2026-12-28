@@ -317,6 +317,46 @@ replay:   400 code já usado
 31 = "O code chegou pelo redirect; o verifier nunca passou por lá."
 ```
 
+```ruby name=pkce.rb
+require "digest"
+
+def s256(verificador)
+  Digest::SHA256.base64digest(verificador)
+                .tr("+/", "-_").delete("=")
+end
+
+# o servidor guarda o challenge de cada code
+def trocar(codigos, codigo, verificador)
+  desafio = codigos.delete(codigo) # uso único
+  return "400 code já usado" unless desafio
+  return "400 invalid_grant" unless verificador && s256(verificador) == desafio
+
+  "200 tokens"
+end
+
+# verifier do apêndice B da RFC 7636
+v = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r" \
+    "_wW1gFWFOEjXk"
+desafio = s256(v)
+puts "challenge: #{desafio}"
+codigos = { "c1" => desafio, "c2" => desafio }
+puts "atacante: #{trocar(codigos, "c1", nil)}"
+puts "legítimo: #{trocar(codigos, "c2", v)}"
+puts "replay:   #{trocar(codigos, "c2", v)}"
+```
+
+```output
+challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+atacante: 400 invalid_grant
+legítimo: 200 tokens
+replay:   400 code já usado
+```
+
+```notes
+12 = "Uso único: o code some na 1ª troca, certa ou errada."
+23 = "O code chegou pelo redirect; o verifier nunca passou por lá."
+```
+
 ```panel
 kind = "table"
 title = "O que viaja por onde"

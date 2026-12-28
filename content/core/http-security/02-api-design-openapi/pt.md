@@ -53,6 +53,16 @@ items = [
 ]
 ```
 
+```panel
+kind = "text"
+track = "ruby"
+title = "No Rails"
+lines = [
+  "`limit` com `offset` pagina por posição.",
+  "Keyset: um `where` na chave de ordenação, no lugar do `offset`.",
+]
+```
+
 ## Paginas.java
 
 ```java
@@ -255,6 +265,47 @@ cursor id < 9: [8, 7, 6, 5]
 14 = "As novas empurram tudo duas posições."
 ```
 
+```ruby name=paginas.rb
+class Tabela
+  def initialize(ids)
+    @ids = []
+    inserir(ids)
+  end
+
+  # ids crescem com o tempo: mais novas primeiro
+  def inserir(novos)
+    @ids = (@ids + novos).sort.reverse
+  end
+
+  def por_offset(pular)
+    @ids.drop(pular).take(4)
+  end
+
+  def por_cursor(ultimo)
+    @ids.select { it < ultimo }.take(4)
+  end
+end
+
+tabela = Tabela.new((1..12).to_a)
+p1 = tabela.por_offset(0)
+puts "página 1:         #{p1}"
+tabela.inserir([13, 14]) # 2 novas
+puts "offset 4:       #{tabela.por_offset(4)}  repete 10 e 9"
+ultimo = p1.last
+puts "cursor id < #{ultimo}: #{tabela.por_cursor(ultimo)}"
+```
+
+```output
+página 1:         [12, 11, 10, 9]
+offset 4:       [10, 9, 8, 7]  repete 10 e 9
+cursor id < 9: [8, 7, 6, 5]
+```
+
+```notes
+13 = "A exclusão também desloca: sem 12 e 11 depois da página 1, o offset 4 pularia 8 e 7."
+24 = "As novas empurram tudo duas posições."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -295,6 +346,16 @@ rows = [
   ["`detail`", "humano, este caso", "A cobrança 999 não existe."],
   ["`instance`", "qual ocorrência", "`/v1/cobrancas/999`"],
   ["extensão", "suporte e rastreio", "`cobrancaId`, `traceId`"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Erros no Rails"
+lines = [
+  "`rescue_from` transforma a exceção em Problem Details.",
+  "Verbo sem rota recebe 404, não 405.",
 ]
 ```
 
@@ -591,6 +652,70 @@ cobrancaId: 999
 21 = "Uma extensão permitida pela RFC, no nível de cima do JSON."
 ```
 
+```ruby name=cobranca_nao_encontrada.rb
+require "rails"
+require "action_controller/railtie"
+require "rack/mock"
+require "json"
+
+class CobrancaNaoEncontrada < StandardError
+  attr_reader :id
+
+  def initialize(id)
+    @id = id
+    super("A cobrança #{id} não existe.")
+  end
+end
+
+class CobrancasController < ActionController::API
+  rescue_from CobrancaNaoEncontrada, with: :cobranca_nao_encontrada
+
+  def show
+    raise CobrancaNaoEncontrada, params[:id].to_i
+  end
+
+  private
+
+  def cobranca_nao_encontrada(erro)
+    render json: problema_de(erro), status: :not_found,
+           content_type: "application/problem+json"
+  end
+
+  def problema_de(erro)
+    {
+      type: "https://api.loja.com.br/problemas/cobranca-nao-encontrada",
+      title: "Cobrança não encontrada",
+      status: 404,
+      detail: erro.message,
+      cobrancaId: erro.id
+    }
+  end
+end
+
+rotas = ActionDispatch::Routing::RouteSet.new
+rotas.draw { get "/v1/cobrancas/:id", to: CobrancasController.action(:show) }
+resposta = Rack::MockRequest.new(rotas).get("/v1/cobrancas/999")
+puts "#{resposta.status} #{resposta.media_type}"
+puts JSON.pretty_generate(JSON.parse(resposta.body))
+```
+
+```output
+404 application/problem+json
+{
+  "type": "https://api.loja.com.br/problemas/cobranca-nao-encontrada",
+  "title": "Cobrança não encontrada",
+  "status": 404,
+  "detail": "A cobrança 999 não existe.",
+  "cobrancaId": 999
+}
+```
+
+```notes
+26 = "`render json:` sozinho responde application/json: o tipo do Problem Details é você quem define."
+31 = "Estável e documentado: o cliente decide por ele, nunca pelo detail."
+35 = "Extensão permitida pela RFC: um campo a mais no topo do JSON."
+```
+
 ```panel
 kind = "table"
 title = "Respostas reais da aplicação"
@@ -823,6 +948,37 @@ Status does not contain element with name 'ESTORNADA' at path $.status
 11 = "O `Json` padrão já falha no campo novo. Ele tem outras chaves também, como `coerceInputValues` e `isLenient`."
 ```
 
+```ruby name=enum_novo.rb
+require "json"
+
+SITUACOES = { "PENDENTE" => :pendente, "PAGA" => :paga }.freeze
+Cobranca = Data.define(:id, :status)
+
+def ler_cobranca(texto)
+  campos = JSON.parse(texto)
+  status = SITUACOES.fetch(campos.fetch("status"))
+  Cobranca.new(id: campos.fetch("id"), status: status)
+end
+
+puts ler_cobranca('{"id":1,"status":"PAGA","campoNovo":"x"}')
+begin
+  puts ler_cobranca('{"id":1,"status":"ESTORNADA"}')
+rescue KeyError => e
+  puts e.message
+end
+```
+
+```output
+#<data Cobranca id=1, status=:paga>
+key not found: "ESTORNADA"
+```
+
+```notes
+8 = "`fetch` é estrito; `[]` daria nil."
+9 = "Campo não lido é ignorado."
+14 = "Para o backend era só mais um valor."
+```
+
 ## incidente-estornada.log
 
 {{quiz:c3-incident-1}}
@@ -856,6 +1012,16 @@ rows = [
   ["Quem escreve primeiro", "o código", "o contrato (YAML)"],
   ["Ponto forte", "sempre atualizado; rápido", "consumidores opinam antes; mocks cedo"],
   ["Risco", "contrato sem revisão, que pode mentir", "código se afasta sem validação no CI"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "No Ruby"
+lines = [
+  "rswag gera o arquivo OpenAPI a partir de specs de request: code-first.",
+  "committee confere requisições e respostas contra o arquivo.",
 ]
 ```
 
@@ -935,6 +1101,16 @@ steps = [
   "springdoc gera o YAML",
   "oasdiff contra o publicado",
   "Build falha em quebra",
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Versão no Rails"
+lines = [
+  "`namespace :v1` versiona pelo caminho.",
+  "Por cabeçalho: `constraints` na rota.",
 ]
 ```
 
@@ -1220,6 +1396,43 @@ cobrança 5
 ```notes
 12 = "Pede um a mais que a página, só para saber se há outra."
 21 = "O cursor é o id da última linha entregue."
+```
+
+```ruby name=janela.rb
+Cobranca = Data.define(:id, :status)
+TABELA = 10.downto(5).map { Cobranca.new(it, "PAID") }.freeze
+
+# repositório de mentira: keyset pelo id
+def pagina_apos(status, antes)
+  linhas = TABELA.select { it.status == status && it.id < antes }.first(5)
+  [linhas.first(4), (linhas[3].id if linhas.size > 4)]
+end
+
+def percorrer(status)
+  Enumerator.new do |saida|
+    antes = Float::INFINITY
+    while antes
+      pagina, antes = pagina_apos(status, antes)
+      pagina.each { saida << it }
+    end
+  end
+end
+
+percorrer("PAID").each { puts "cobrança #{it.id}" }
+```
+
+```output
+cobrança 10
+cobrança 9
+cobrança 8
+cobrança 7
+cobrança 6
+cobrança 5
+```
+
+```notes
+6 = "Pede um a mais que a página, só para saber se existe outra."
+7 = "O cursor é o id da última linha entregue. Coluna de ordem nula quebraria a comparação."
 ```
 
 ```panel

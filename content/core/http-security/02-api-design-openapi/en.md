@@ -53,6 +53,16 @@ items = [
 ]
 ```
 
+```panel
+kind = "text"
+track = "ruby"
+title = "In Rails"
+lines = [
+  "`limit` with `offset` pages by position.",
+  "Keyset: a `where` on the sort key, in place of `offset`.",
+]
+```
+
 ## Pages.java
 
 ```java
@@ -255,6 +265,47 @@ cursor id < 9: [8, 7, 6, 5]
 14 = "The new ones push everything two positions."
 ```
 
+```ruby name=pages.rb
+class Table
+  def initialize(ids)
+    @ids = []
+    insert(ids)
+  end
+
+  # ids grow over time: newest first
+  def insert(new_ids)
+    @ids = (@ids + new_ids).sort.reverse
+  end
+
+  def by_offset(skip)
+    @ids.drop(skip).take(4)
+  end
+
+  def by_cursor(last)
+    @ids.select { it < last }.take(4)
+  end
+end
+
+table = Table.new((1..12).to_a)
+p1 = table.by_offset(0)
+puts "page 1:         #{p1}"
+table.insert([13, 14]) # 2 new
+puts "offset 4:       #{table.by_offset(4)}  repeats 10 and 9"
+last = p1.last
+puts "cursor id < #{last}: #{table.by_cursor(last)}"
+```
+
+```output
+page 1:         [12, 11, 10, 9]
+offset 4:       [10, 9, 8, 7]  repeats 10 and 9
+cursor id < 9: [8, 7, 6, 5]
+```
+
+```notes
+13 = "Deletion shifts too: without 12 and 11 after page 1, offset 4 would skip 8 and 7."
+24 = "The new ones push everything two positions."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -295,6 +346,16 @@ rows = [
   ["`detail`", "human, this case", "Charge 999 does not exist."],
   ["`instance`", "which occurrence", "`/v1/charges/999`"],
   ["extension", "support and tracing", "`chargeId`, `traceId`"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Errors in Rails"
+lines = [
+  "`rescue_from` turns the exception into Problem Details.",
+  "A verb with no route gets 404, not 405.",
 ]
 ```
 
@@ -591,6 +652,70 @@ chargeId: 999
 21 = "An extension allowed by the RFC, at the top level of the JSON."
 ```
 
+```ruby name=charge_not_found.rb
+require "rails"
+require "action_controller/railtie"
+require "rack/mock"
+require "json"
+
+class ChargeNotFound < StandardError
+  attr_reader :id
+
+  def initialize(id)
+    @id = id
+    super("Charge #{id} does not exist.")
+  end
+end
+
+class ChargesController < ActionController::API
+  rescue_from ChargeNotFound, with: :charge_not_found
+
+  def show
+    raise ChargeNotFound, params[:id].to_i
+  end
+
+  private
+
+  def charge_not_found(error)
+    render json: problem_for(error), status: :not_found,
+           content_type: "application/problem+json"
+  end
+
+  def problem_for(error)
+    {
+      type: "https://api.example.com/problems/charge-not-found",
+      title: "Charge not found",
+      status: 404,
+      detail: error.message,
+      chargeId: error.id
+    }
+  end
+end
+
+routes = ActionDispatch::Routing::RouteSet.new
+routes.draw { get "/v1/charges/:id", to: ChargesController.action(:show) }
+response = Rack::MockRequest.new(routes).get("/v1/charges/999")
+puts "#{response.status} #{response.media_type}"
+puts JSON.pretty_generate(JSON.parse(response.body))
+```
+
+```output
+404 application/problem+json
+{
+  "type": "https://api.example.com/problems/charge-not-found",
+  "title": "Charge not found",
+  "status": 404,
+  "detail": "Charge 999 does not exist.",
+  "chargeId": 999
+}
+```
+
+```notes
+26 = "`render json:` alone answers application/json: the Problem Details media type is yours to set."
+31 = "Stable and documented: the client switches on it, never on the detail."
+35 = "An extension allowed by the RFC: one more field at the top level of the JSON."
+```
+
 ```panel
 kind = "table"
 title = "Real responses from the application"
@@ -823,6 +948,37 @@ Status does not contain element with name 'REVERSED' at path $.status
 11 = "The default `Json` already fails on the new field. It has other switches too, such as `coerceInputValues` and `isLenient`."
 ```
 
+```ruby name=new_enum.rb
+require "json"
+
+STATUSES = { "PENDING" => :pending, "PAID" => :paid }.freeze
+Charge = Data.define(:id, :status)
+
+def parse_charge(text)
+  fields = JSON.parse(text)
+  status = STATUSES.fetch(fields.fetch("status"))
+  Charge.new(id: fields.fetch("id"), status: status)
+end
+
+puts parse_charge('{"id":1,"status":"PAID","newField":"x"}')
+begin
+  puts parse_charge('{"id":1,"status":"REVERSED"}')
+rescue KeyError => e
+  puts e.message
+end
+```
+
+```output
+#<data Charge id=1, status=:paid>
+key not found: "REVERSED"
+```
+
+```notes
+8 = "`fetch` is strict; `[]` would answer nil."
+9 = "Unfetched fields are ignored."
+14 = "For the backend it was just one more value."
+```
+
 ## incidente-estornada.log
 
 {{quiz:c3-incident-1}}
@@ -856,6 +1012,16 @@ rows = [
   ["Who writes first", "the code", "the contract (YAML)"],
   ["Strength", "always up to date; fast", "consumers weigh in early; mocks early"],
   ["Risk", "an unreviewed contract, which can lie", "code drifts without CI validation"],
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "In Ruby"
+lines = [
+  "rswag writes the OpenAPI file from request specs: code-first.",
+  "committee checks requests and responses against the file.",
 ]
 ```
 
@@ -935,6 +1101,16 @@ steps = [
   "springdoc generates the YAML",
   "oasdiff against the published one",
   "Build fails on a break",
+]
+```
+
+```panel
+kind = "text"
+track = "ruby"
+title = "Versioning in Rails"
+lines = [
+  "`namespace :v1` versions by path.",
+  "By header: `constraints` on the route.",
 ]
 ```
 
@@ -1220,6 +1396,43 @@ charge 5
 ```notes
 12 = "Asks for one more than the page, just to know whether there is another."
 21 = "The cursor is the id of the last row delivered."
+```
+
+```ruby name=window_scroll.rb
+Charge = Data.define(:id, :status)
+TABLE = 10.downto(5).map { Charge.new(it, "PAID") }.freeze
+
+# fake repository: keyset by id
+def page_after(status, before)
+  rows = TABLE.select { it.status == status && it.id < before }.first(5)
+  [rows.first(4), (rows[3].id if rows.size > 4)]
+end
+
+def scroll(status)
+  Enumerator.new do |out|
+    before = Float::INFINITY
+    while before
+      page, before = page_after(status, before)
+      page.each { out << it }
+    end
+  end
+end
+
+scroll("PAID").each { puts "charge #{it.id}" }
+```
+
+```output
+charge 10
+charge 9
+charge 8
+charge 7
+charge 6
+charge 5
+```
+
+```notes
+6 = "Asks for one more than the page, just to know whether there is another."
+7 = "The cursor is the id of the last row delivered. A null sort column would break the comparison."
 ```
 
 ```panel

@@ -411,6 +411,85 @@ POST /cobrancas
 17 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
 ```
 
+```ruby name=repetir.rb
+Resposta = Data.define(:status, :corpo)
+
+class Api
+  attr_reader :cobrancas
+
+  def initialize(cobrancas)
+    @cobrancas = cobrancas
+    @ids = (43..).each
+  end
+
+  def chamar(metodo, id, corpo)
+    case metodo
+    when "PUT" then put(id, corpo)
+    when "DELETE" then delete(id)
+    else post(corpo)
+    end
+  end
+
+  private
+
+  def put(id, corpo)
+    @cobrancas[id] = corpo
+    Resposta.new(200, corpo)
+  end
+
+  def delete(id)
+    return Resposta.new(204, "sem corpo") if @cobrancas.delete(id)
+
+    Resposta.new(404, "não existe")
+  end
+
+  def post(corpo)
+    criada = @ids.next
+    @cobrancas[criada] = corpo
+    Resposta.new(201, "/cobrancas/#{criada}")
+  end
+end
+
+# as 2 primeiras respostas se perdem na rede
+def com_retry(api, metodo, id, corpo)
+  puts "#{metodo} /cobrancas#{"/#{id}" if id}"
+  1.upto(3) do |tentativa|
+    resposta = api.chamar(metodo, id, corpo)
+    fim = tentativa < 3 ? "(perdida)" : "(recebida)"
+    puts "  #{tentativa}: #{resposta.status} #{resposta.corpo} #{fim}"
+  end
+  puts "  estado: #{api.cobrancas}"
+end
+
+api = Api.new({ 42 => "R$ 100,00 PENDENTE" })
+com_retry(api, "PUT", 42, "R$ 100,00 PAGA")
+com_retry(api, "DELETE", 42, nil)
+com_retry(api, "POST", nil, "R$ 250,00")
+```
+
+```output
+PUT /cobrancas/42
+  1: 200 R$ 100,00 PAGA (perdida)
+  2: 200 R$ 100,00 PAGA (perdida)
+  3: 200 R$ 100,00 PAGA (recebida)
+  estado: {42 => "R$ 100,00 PAGA"}
+DELETE /cobrancas/42
+  1: 204 sem corpo (perdida)
+  2: 404 não existe (perdida)
+  3: 404 não existe (recebida)
+  estado: {}
+POST /cobrancas
+  1: 201 /cobrancas/43 (perdida)
+  2: 201 /cobrancas/44 (perdida)
+  3: 201 /cobrancas/45 (recebida)
+  estado: {43 => "R$ 250,00", 44 => "R$ 250,00", 45 => "R$ 250,00"}
+```
+
+```notes
+29 = "A resposta mudou, o efeito não: trate esse 404 como sucesso."
+35 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -457,6 +536,17 @@ lines = [
   "`criar(@RequestHeader(\"Idempotency-Key\") String chave,`",
   "`      @RequestBody NovaCobranca nova)`",
   "`→ ResponseEntity.created(location)`",
+]
+```
+```panel
+kind = "text"
+track = "ruby"
+title = "Onde mora no Rails"
+lines = [
+  "`post \"/cobrancas\", to: \"cobrancas#create\"`",
+  "`chave = request.headers[\"Idempotency-Key\"]`",
+  "`render json: cobranca, status: :created,`",
+  "`       location: \"/cobrancas/#{cobranca.id}\"`",
 ]
 ```
 
@@ -667,6 +757,46 @@ POST /cobrancas
 
 ```notes
 6 = "Aqui é um mapa, sem proteção para chamadas simultâneas. Em produção é uma tabela com chave única, como o Extra mostra."
+```
+
+```ruby name=repetir_com_chave.rb
+class Api
+  attr_reader :cobrancas
+
+  def initialize
+    @cobrancas = {}
+    @respostas = {}
+    @ids = (43..).each
+  end
+
+  def post(chave, corpo)
+    @respostas[chave] ||= begin
+      id = @ids.next
+      @cobrancas[id] = corpo
+      "201 Location: /cobrancas/#{id}"
+    end
+  end
+end
+
+api = Api.new
+chave = "7f3c9a10-pedido-981"
+puts "POST /cobrancas"
+puts "  Idempotency-Key: #{chave}"
+1.upto(3) { puts "  #{it}: #{api.post(chave, "R$ 250,00")}" }
+puts "  estado: #{api.cobrancas}"
+```
+
+```output
+POST /cobrancas
+  Idempotency-Key: 7f3c9a10-pedido-981
+  1: 201 Location: /cobrancas/43
+  2: 201 Location: /cobrancas/43
+  3: 201 Location: /cobrancas/43
+  estado: {43 => "R$ 250,00"}
+```
+
+```notes
+6 = "Um Hash sem trava: um pedido por vez. Em produção, uma tabela com chave única barra o segundo write; o Hash só cobre um processo, como o Extra mostra."
 ```
 
 # O número do selo
@@ -1164,6 +1294,90 @@ reserva: 1 cobrança(s) [201, 409 EM_ANDAMENTO]
 ```notes
 27 = "A barreira obriga as duas a checar antes de qualquer uma inserir: a corrida acontece em toda execução."
 38 = "O putIfAbsent é o UNIQUE de um processo só. No banco, é o INSERT que falha."
+```
+
+```ruby name=reserva.rb
+class Loja
+  attr_reader :cobrancas
+
+  def initialize
+    @chaves = {}
+    @cobrancas = []
+    @trava = Mutex.new
+  end
+
+  # verifica e depois insere: dois passos
+  def ingenua(chave, porta)
+    existe = @chaves.key?(chave)
+    porta.call # as duas já verificaram
+    return "guardada" if existe
+
+    cobrar(chave)
+  end
+
+  # reserva antes de cobrar: um passo só
+  def com_reserva(chave, porta, viu)
+    porta.call # chegam juntas
+    antes = reservar(chave)
+    if antes
+      viu << true
+      return "409 #{antes}"
+    end
+    viu.pop # a outra chega no meio
+    cobrar(chave)
+  end
+
+  private
+
+  def reservar(chave)
+    @trava.synchronize do
+      @chaves[chave].tap { @chaves[chave] ||= :em_andamento }
+    end
+  end
+
+  def cobrar(chave)
+    @cobrancas << "R$ 250,00"
+    @chaves[chave] = :concluida
+    "201"
+  end
+end
+
+# segura cada thread até chegarem `total` delas
+def barreira(total)
+  chegaram = Thread::Queue.new
+  aberta = Thread::Queue.new
+  lambda do
+    chegaram << true
+    aberta.close if chegaram.size == total
+    aberta.pop
+  end
+end
+
+def rodar(nome)
+  loja = Loja.new
+  porta = barreira(2)
+  threads = Array.new(2) do
+    Thread.new { yield(loja, "pedido-981", porta) }
+  end
+  respostas = threads.map(&:value).sort.join(", ")
+  puts "#{nome}: #{loja.cobrancas.size} cobrança(s) [#{respostas}]"
+end
+
+rodar("ingênua") { |loja, chave, porta| loja.ingenua(chave, porta) }
+viu = Thread::Queue.new
+rodar("reserva") do |loja, chave, porta|
+  loja.com_reserva(chave, porta, viu)
+end
+```
+
+```output
+ingênua: 2 cobrança(s) [201, 201]
+reserva: 1 cobrança(s) [201, 409 em_andamento]
+```
+
+```notes
+13 = "A barreira força a corrida em toda execução."
+35 = "`||=` dentro do `Mutex` é o UNIQUE de um processo só. No banco, é o INSERT que falha."
 ```
 
 ## incidente-presa.log

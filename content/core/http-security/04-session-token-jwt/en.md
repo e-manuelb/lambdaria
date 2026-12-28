@@ -609,6 +609,113 @@ GET    A  200 ana
 42 = "hashCode in place of a signature just to keep it short; ch. 2 signs for real."
 ```
 
+```ruby name=session_instances.rb
+require "digest"
+
+class Inst
+  attr_reader :name, :mem
+
+  def initialize(name)
+    @name = name
+    @mem = {} # this process's heap
+  end
+end
+
+# in memory: only the login's replica knows it
+class InMemory
+  def login(inst, user)
+    inst.mem["SESSION=s1"] = user
+    "SESSION=s1"
+  end
+
+  def who_is(inst, cred) = inst.mem[cred]
+
+  def logout(inst, cred) = inst.mem.delete(cred)
+end
+
+# a store outside the replicas, like Redis
+class Shared
+  def initialize = @redis = {}
+
+  def login(_inst, user)
+    @redis["SESSION=r1"] = user
+    "SESSION=r1"
+  end
+
+  def who_is(_inst, cred) = @redis[cred]
+
+  def logout(_inst, cred) = @redis.delete(cred)
+end
+
+# token: nobody stores anything, everyone has the key
+class SignedToken
+  def login(_inst, user)
+    "#{user}.#{seal(user)}"
+  end
+
+  def who_is(_inst, cred)
+    user, received = cred.split(".")
+    user if received == seal(user)
+  end
+
+  def logout(_inst, _cred) = nil
+
+  private
+
+  def seal(user)
+    Digest::SHA256.hexdigest("#{user}key")[0, 8]
+  end
+end
+
+def serve(inst, strategy, cred)
+  user = strategy.who_is(inst, cred)
+  puts "GET    #{inst.name}  #{user ? "200 #{user}" : "401"}"
+end
+
+def run(title, strategy)
+  pool = %w[A B C].map { Inst.new(it) }
+  puts "== #{title}"
+  cred = strategy.login(pool[0], "ana")
+  puts "login  A  #{cred}"
+  # the load balancer: B, C, B, A
+  pool.values_at(1, 2).each { serve(it, strategy, cred) }
+  strategy.logout(pool[1], cred)
+  puts "logout B"
+  serve(pool[0], strategy, cred)
+end
+
+run("memory", InMemory.new)
+run("Redis", Shared.new)
+run("token", SignedToken.new)
+```
+
+```output
+== memory
+login  A  SESSION=s1
+GET    B  401
+GET    C  401
+logout B
+GET    A  200 ana
+== Redis
+login  A  SESSION=r1
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  401
+== token
+login  A  ana.1fda8e3e
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  200 ana
+```
+
+```notes
+8 = "Like Rails' `:memory_store`: it lives in one process's heap, and each Puma worker has its own. Restart the process and the session vanishes with it."
+49 = "There is nothing to delete at logout: ch. 3 solves that."
+54 = "A truncated SHA-256 in place of a signature just to keep it short; ch. 2 signs for real."
+```
+
 ## incidente-escalar.log
 
 {{quiz:c1-incident-1}}
@@ -938,6 +1045,48 @@ became admin: false
 22 = "Verifying is redoing the signature with the same key: whoever verifies can sign. In **RS256** (RSA with SHA-256), the private key signs and the public one verifies."
 24 = "Compares in constant time: it doesn't leak how many bytes matched."
 39 = "The attacker swaps the payload and keeps the old signature: they don't have the key."
+```
+
+```ruby name=jwt.rb
+require "openssl"
+
+KEY = "example-secret-with-32-bytes-ok!".freeze # 256 bits
+
+def b64(bytes)
+  [bytes].pack("m0").tr("+/", "-_").delete("=")
+end
+
+def hmac(data)
+  b64(OpenSSL::HMAC.digest("SHA256", KEY, data))
+end
+
+def verify?(jwt)
+  data, _, signature = jwt.rpartition(".")
+  OpenSSL.secure_compare(hmac(data), signature)
+end
+
+h = b64('{"alg":"HS256"}')
+pl = b64('{"sub":"ana","role":"customer"}')
+jwt = "#{h}.#{pl}.#{hmac("#{h}.#{pl}")}"
+puts jwt.split(".")
+puts "original: #{verify?(jwt)}"
+
+admin = b64('{"sub":"ana","role":"admin"}')
+puts "became admin: #{verify?(jwt.sub(pl, admin))}"
+```
+
+```output
+eyJhbGciOiJIUzI1NiJ9
+eyJzdWIiOiJhbmEiLCJyb2xlIjoiY3VzdG9tZXIifQ
+WcJA6ukJkpf1UfLujSktCVdP-KLzIXw4l3k4VLUw4xA
+original: true
+became admin: false
+```
+
+```notes
+13 = "Verifying is redoing the signature with the same key: whoever verifies can sign. In **RS256** (RSA with SHA-256), the private key signs and the public one verifies."
+15 = "Compares in constant time: it doesn't leak how many bytes matched."
+25 = "The attacker swaps the payload and keeps the old signature: they don't have the key."
 ```
 
 ## armadilha.java
@@ -1295,6 +1444,65 @@ denied: session revoked
 ```notes
 17 = "If the database leaks, refresh tokens don't: only the hash is stored, like a password."
 33 = "In the database it's UPDATE ... SET used = true WHERE hash = ? AND used = false: with two simultaneous requests, only one wins."
+```
+
+```ruby name=refresh_rotation.rb
+require "digest"
+require "securerandom"
+
+Reg = Data.define(:family, :used)
+
+class Vault
+  def initialize
+    @db = {}
+    @revoked = Set.new
+  end
+
+  def issue(family)
+    refresh = SecureRandom.hex(32) # 256 bits
+    @db[sha256(refresh)] = Reg.new(family, false)
+    refresh
+  end
+
+  def renew(refresh)
+    hash = sha256(refresh)
+    reg = @db.fetch(hash)
+    return puts "denied: session revoked" if @revoked.include?(reg.family)
+    return revoke(reg.family) if reg.used
+
+    @db[hash] = reg.with(used: true)
+    puts "renewed: new refresh"
+    issue(reg.family)
+  end
+
+  private
+
+  def sha256(text) = Digest::SHA256.hexdigest(text)
+
+  def revoke(family)
+    @revoked << family
+    puts "reuse: family revoked"
+  end
+end
+
+vault = Vault.new
+r1 = vault.issue("family-1")
+puts "login: issues r1"
+r2 = vault.renew(r1) # the user
+vault.renew(r1) # attacker, with the copy
+vault.renew(r2) # the user, again
+```
+
+```output
+login: issues r1
+renewed: new refresh
+reuse: family revoked
+denied: session revoked
+```
+
+```notes
+14 = "If the database leaks, refresh tokens don't: only the hash is stored, like a password."
+24 = "In the database it's UPDATE ... SET used = true WHERE hash = ? AND used = false: with two simultaneous requests, only one wins."
 ```
 
 # Cookie, header and the browser

@@ -411,6 +411,85 @@ POST /charges
 17 = "Each POST is born with a new id: 3 attempts, 3 charges."
 ```
 
+```ruby name=repeat.rb
+Reply = Data.define(:status, :body)
+
+class Api
+  attr_reader :charges
+
+  def initialize(charges)
+    @charges = charges
+    @ids = (43..).each
+  end
+
+  def call(method, id, body)
+    case method
+    when "PUT" then put(id, body)
+    when "DELETE" then delete(id)
+    else post(body)
+    end
+  end
+
+  private
+
+  def put(id, body)
+    @charges[id] = body
+    Reply.new(200, body)
+  end
+
+  def delete(id)
+    return Reply.new(204, "no body") if @charges.delete(id)
+
+    Reply.new(404, "does not exist")
+  end
+
+  def post(body)
+    created = @ids.next
+    @charges[created] = body
+    Reply.new(201, "/charges/#{created}")
+  end
+end
+
+# the first 2 responses get lost on the network
+def with_retry(api, method, id, body)
+  puts "#{method} /charges#{"/#{id}" if id}"
+  1.upto(3) do |attempt|
+    reply = api.call(method, id, body)
+    fate = attempt < 3 ? "(lost)" : "(received)"
+    puts "  #{attempt}: #{reply.status} #{reply.body} #{fate}"
+  end
+  puts "  state: #{api.charges}"
+end
+
+api = Api.new({ 42 => "R$ 100.00 PENDING" })
+with_retry(api, "PUT", 42, "R$ 100.00 PAID")
+with_retry(api, "DELETE", 42, nil)
+with_retry(api, "POST", nil, "R$ 250.00")
+```
+
+```output
+PUT /charges/42
+  1: 200 R$ 100.00 PAID (lost)
+  2: 200 R$ 100.00 PAID (lost)
+  3: 200 R$ 100.00 PAID (received)
+  state: {42 => "R$ 100.00 PAID"}
+DELETE /charges/42
+  1: 204 no body (lost)
+  2: 404 does not exist (lost)
+  3: 404 does not exist (received)
+  state: {}
+POST /charges
+  1: 201 /charges/43 (lost)
+  2: 201 /charges/44 (lost)
+  3: 201 /charges/45 (received)
+  state: {43 => "R$ 250.00", 44 => "R$ 250.00", 45 => "R$ 250.00"}
+```
+
+```notes
+29 = "The response changed, the effect didn't: treat that 404 as success."
+35 = "Each POST is born with a new id: 3 attempts, 3 charges."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -457,6 +536,17 @@ lines = [
   "`create(@RequestHeader(\"Idempotency-Key\") String key,`",
   "`       @RequestBody NewCharge charge)`",
   "`→ ResponseEntity.created(location)`",
+]
+```
+```panel
+kind = "text"
+track = "ruby"
+title = "Where it lives in Rails"
+lines = [
+  "`post \"/charges\", to: \"charges#create\"`",
+  "`key = request.headers[\"Idempotency-Key\"]`",
+  "`render json: charge, status: :created,`",
+  "`       location: \"/charges/#{charge.id}\"`",
 ]
 ```
 
@@ -667,6 +757,46 @@ POST /charges
 
 ```notes
 6 = "Here it's a map, with no protection against simultaneous calls. In production it's a table with a unique key, as the Extra shows."
+```
+
+```ruby name=repeat_with_key.rb
+class Api
+  attr_reader :charges
+
+  def initialize
+    @charges = {}
+    @responses = {}
+    @ids = (43..).each
+  end
+
+  def post(key, body)
+    @responses[key] ||= begin
+      id = @ids.next
+      @charges[id] = body
+      "201 Location: /charges/#{id}"
+    end
+  end
+end
+
+api = Api.new
+key = "7f3c9a10-order-981"
+puts "POST /charges"
+puts "  Idempotency-Key: #{key}"
+1.upto(3) { puts "  #{it}: #{api.post(key, "R$ 250.00")}" }
+puts "  state: #{api.charges}"
+```
+
+```output
+POST /charges
+  Idempotency-Key: 7f3c9a10-order-981
+  1: 201 Location: /charges/43
+  2: 201 Location: /charges/43
+  3: 201 Location: /charges/43
+  state: {43 => "R$ 250.00"}
+```
+
+```notes
+6 = "A Hash with no lock: one request at a time. In production, a table with a unique key; a Hash covers one process only, as the Extra shows."
 ```
 
 # The number on the seal
@@ -1164,6 +1294,90 @@ reservation: 1 charge(s) [201, 409 IN_PROGRESS]
 ```notes
 27 = "The barrier forces both to check before either inserts: the race happens on every run."
 38 = "putIfAbsent is the UNIQUE of a single process. In the database, it's the INSERT that fails."
+```
+
+```ruby name=reservation.rb
+class Store
+  attr_reader :charges
+
+  def initialize
+    @keys = {}
+    @charges = []
+    @lock = Mutex.new
+  end
+
+  # check, then insert: two steps
+  def naive(key, gate)
+    exists = @keys.key?(key)
+    gate.call # both have checked
+    return "stored" if exists
+
+    charge(key)
+  end
+
+  # reserve before charging: a single step
+  def with_reservation(key, gate, seen)
+    gate.call # they arrive together
+    before = reserve(key)
+    if before
+      seen << true
+      return "409 #{before}"
+    end
+    seen.pop # the other arrives midway
+    charge(key)
+  end
+
+  private
+
+  def reserve(key)
+    @lock.synchronize do
+      @keys[key].tap { @keys[key] ||= :in_progress }
+    end
+  end
+
+  def charge(key)
+    @charges << "R$ 250.00"
+    @keys[key] = :completed
+    "201"
+  end
+end
+
+# holds every thread until `count` of them arrive
+def barrier(count)
+  arrived = Thread::Queue.new
+  opened = Thread::Queue.new
+  lambda do
+    arrived << true
+    opened.close if arrived.size == count
+    opened.pop
+  end
+end
+
+def run(name)
+  store = Store.new
+  gate = barrier(2)
+  threads = Array.new(2) do
+    Thread.new { yield(store, "order-981", gate) }
+  end
+  replies = threads.map(&:value).sort.join(", ")
+  puts "#{name}: #{store.charges.size} charge(s) [#{replies}]"
+end
+
+run("naive") { |store, key, gate| store.naive(key, gate) }
+seen = Thread::Queue.new
+run("reservation") do |store, key, gate|
+  store.with_reservation(key, gate, seen)
+end
+```
+
+```output
+naive: 2 charge(s) [201, 201]
+reservation: 1 charge(s) [201, 409 in_progress]
+```
+
+```notes
+13 = "The barrier makes both check before either inserts: the race happens on every run."
+35 = "`||=` inside the `Mutex` is the UNIQUE of a single process. In the database, it's the INSERT that fails."
 ```
 
 ## incidente-presa.log
