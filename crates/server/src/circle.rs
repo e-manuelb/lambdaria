@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use lambdaria_shared::circle::{CIRCLE_CAP, StudyStep};
 use lambdaria_shared::protocol::{
-    CircleMember, CircleRefusal, Lang, MasterId, PlayerId, ServerMsg,
+    CircleMember, CircleRefusal, Lang, Look, MasterId, PlayerId, ServerMsg,
 };
 use tokio::sync::mpsc;
 
@@ -59,6 +59,10 @@ enum Command {
     Hides {
         id: PlayerId,
         hides: HashSet<Who>,
+    },
+    Look {
+        id: PlayerId,
+        look: Look,
     },
     Leave {
         id: PlayerId,
@@ -201,10 +205,13 @@ struct Circle {
 
 impl Circle {
     fn handle(&mut self, command: Command) {
+        // Book ch. 6 (match): the arms must cover every variant, so a new
+        // command does not compile until the circle handles it.
         match command {
             Command::Join(member) => self.join(member),
             Command::Chapter { id, chapter } => self.set_chapter(id, chapter),
             Command::Hides { id, hides } => self.set_hides(id, hides),
+            Command::Look { id, look } => self.set_look(id, look),
             Command::Leave { id } => self.leave(id),
             Command::Ask { id, chapter, step } => self.ask(id, chapter, step),
             Command::Done { id } => self.end_help(id),
@@ -310,6 +317,17 @@ impl Circle {
         member.view.chapter = chapter;
         let who = member.who;
         self.announce(who, ServerMsg::CircleMoved { id, chapter });
+    }
+
+    /// The new look of `id` (ADR 060): kept for whoever joins or appears
+    /// later, and told to the others. `id` hears it from its own room.
+    fn set_look(&mut self, id: PlayerId, look: Look) {
+        let Some(member) = self.members.iter_mut().find(|m| m.view.id == id) else {
+            return;
+        };
+        member.view.look = look;
+        let who = member.who;
+        self.announce_except(who, Some(id), ServerMsg::LookChanged { id, look });
     }
 
     /// A new list of who `id` does not hear: the newly hidden leave their
@@ -487,13 +505,30 @@ impl CircleLink {
     /// again, now in `lang` (ADR 064).
     // Book ch. 6 (Option): `?` returns `None` when there is no circle.
     pub(crate) fn leave_other_language(&mut self, lang: Lang) -> Option<ServerMsg> {
-        let joined = self.joined.as_ref()?;
-        if joined.key.0 == lang {
+        if self.joined.as_ref()?.key.0 == lang {
             return None;
         }
-        let id = joined.id;
+        self.leave_and_tell()
+    }
+
+    /// Leaves for a reason the client did not ask for, and returns what
+    /// tells it so; `None` when it was in no circle.
+    pub(crate) fn leave_and_tell(&mut self) -> Option<ServerMsg> {
+        let id = self.joined.as_ref()?.id;
         self.leave();
         Some(ServerMsg::CircleLeft { id })
+    }
+
+    /// The player changed their look: the circle shows it from now on.
+    pub(crate) fn set_look(&self, look: Look) {
+        if let Some(joined) = &self.joined {
+            // Book ch. 16 (channels): the circle's task owns the members, so
+            // a change to one is a message to it, not a lock.
+            let _ = joined.inbox.send(Command::Look {
+                id: joined.id,
+                look,
+            });
+        }
     }
 
     /// Leaves unless the circle is `master`'s.
@@ -586,8 +621,6 @@ impl CircleLink {
 mod tests {
     use std::time::Duration;
 
-    use lambdaria_shared::protocol::Look;
-
     use super::*;
 
     fn master() -> MasterId {
@@ -646,6 +679,36 @@ mod tests {
         assert_eq!(circles.may_ask(who, every, later), Err(120));
         assert_eq!(circles.may_ask(other, every, later), Ok(()));
         assert_eq!(circles.may_ask(who, every, start + every), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn a_new_look_is_told_to_the_others_only() {
+        let circles = Arc::new(Circles::default());
+        let (mut a, mut b) = (link(&circles), link(&circles));
+        join(&mut a, 1, Some(1));
+        join(&mut b, 2, Some(1));
+        assert_eq!(snapshot(next(&mut a).await), (1, 1));
+        assert!(matches!(next(&mut a).await, ServerMsg::CircleJoined { .. }));
+        assert_eq!(snapshot(next(&mut b).await), (1, 2));
+        let look = Look {
+            hair: 1,
+            hair_color: 1,
+            skin: 1,
+            shirt: 1,
+            cap: true,
+            glasses: true,
+            beard: true,
+        };
+        a.set_look(look);
+        let changed = ServerMsg::LookChanged {
+            id: PlayerId(1),
+            look,
+        };
+        assert_eq!(next(&mut b).await, changed);
+        // The next thing `a` hears is the other's move, not its own look.
+        join(&mut b, 2, Some(2));
+        let msg = next(&mut a).await;
+        assert!(matches!(msg, ServerMsg::CircleMoved { .. }), "{msg:?}");
     }
 
     #[tokio::test]

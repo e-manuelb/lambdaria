@@ -1,0 +1,113 @@
+id = "csharp-spans-and-allocations"
+order = 3
+techniques = ["csharp-count-allocations-before-optimizing", "csharp-span-instead-of-substring", "csharp-rent-and-always-return", "csharp-measure-linq-in-hot-loops"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#b97a55"
+hair = "#2b2b2b"
+shirt = "#2f6d62"
+pants = "#3b332b"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["csharp-value-and-reference-types", "csharp-garbage-collector"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Contar.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Fatias.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-importacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Aluguel.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Juntar.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "armadilha-coletor.cs"
+role = "trap"
+lang = "csharp"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-respostas.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Escondidas.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "incidente-rodada.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Campos.cs"
+role = "example"
+lang = "csharp"

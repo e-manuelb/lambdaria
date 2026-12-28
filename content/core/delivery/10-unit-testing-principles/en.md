@@ -408,6 +408,82 @@ v2 internals: FAIL: expected 2, got 0
 56 = "Version 2 never recalculates, and nobody outside could tell. The test could."
 ```
 
+```kotlin name=fragile.kt
+interface Cart {
+    fun add(sku: String, cents: Int)
+    val total: Int
+    val recalcs: Int
+}
+
+// version 1: keeps the list and counts its own recalculations
+class CartV1 : Cart {
+    private val prices = mutableListOf<Int>()
+
+    override var recalcs = 0
+        private set
+
+    override fun add(sku: String, cents: Int) {
+        prices += cents
+        recalcs++
+    }
+
+    override val total get() = prices.sum()
+}
+
+// version 2: refactored to a running sum; same behavior
+class CartV2 : Cart {
+    override var total = 0
+        private set
+
+    override val recalcs = 0
+
+    override fun add(sku: String, cents: Int) {
+        total += cents
+    }
+}
+
+fun same(expected: Int, actual: Int) {
+    if (actual != expected) {
+        throw AssertionError("expected $expected, got $actual")
+    }
+}
+
+fun attempt(test: () -> Unit): String = try {
+    test()
+    "ok"
+} catch (e: AssertionError) {
+    "FAIL: ${e.message}"
+}
+
+fun check(label: String, cart: Cart) {
+    cart.add("tea", 300)
+    cart.add("jam", 200)
+    // observable: what the client of the cart sees
+    val behavior = attempt { same(500, cart.total) }
+    // internal: how many times the code recalculated
+    val internals = attempt { same(2, cart.recalcs) }
+    println("$label behavior: $behavior")
+    println("$label internals: $internals")
+}
+
+fun main() {
+    check("v1", CartV1())
+    check("v2", CartV2())
+}
+```
+
+```output
+v1 behavior: ok
+v1 internals: ok
+v2 behavior: ok
+v2 internals: FAIL: expected 2, got 0
+```
+
+```notes
+51 = "Both versions give 500: the client sees the same thing."
+53 = "Version 2 never recalculates, and nobody outside could tell. The test could."
+```
+
 
 ## trap-internals.java
 
@@ -831,6 +907,114 @@ FAIL  asked the price table 2 times: expected 2, got 1
 71 = "A refactoring changed how often the table is asked, not what the client gets."
 ```
 
+```kotlin name=boundary.kt
+fun interface Mailer {
+    fun send(to: String, body: String)
+}
+
+// the application's own database: managed, used only by us
+class Store {
+    val orders = mutableListOf<String>()
+}
+
+// the outside world sees these messages: unmanaged
+class SpyMailer : Mailer {
+    val sent = mutableListOf<Pair<String, String>>()
+
+    override fun send(to: String, body: String) {
+        sent += to to body
+    }
+}
+
+// a query: the test only feeds it, and must never count it
+class CountingPrices {
+    var calls = 0
+        private set
+
+    fun of(sku: String): Int {
+        calls++
+        return 300
+    }
+}
+
+open class Checkout(
+    private val store: Store,
+    private val mailer: Mailer,
+    protected val prices: CountingPrices,
+) {
+    open fun place(who: String, sku: String, qty: Int): Int =
+        close(who, (1..qty).sumOf { prices.of(sku) })
+
+    protected fun close(who: String, total: Int): Int {
+        store.orders += "$who:$total"
+        mailer.send(who, "total $total")
+        return total
+    }
+}
+
+// refactored: asks the price once, however many units
+class CheckoutV2(store: Store, mailer: Mailer, prices: CountingPrices) :
+    Checkout(store, mailer, prices) {
+    override fun place(who: String, sku: String, qty: Int): Int =
+        close(who, prices.of(sku) * qty)
+}
+
+fun same(expected: Any, actual: Any) {
+    if (actual != expected) {
+        throw AssertionError("expected $expected, got $actual")
+    }
+}
+
+fun test(name: String, check: () -> Unit) {
+    try {
+        check()
+        println("ok    $name")
+    } catch (e: AssertionError) {
+        println("FAIL  $name: ${e.message}")
+    }
+}
+
+fun suite(label: String, refactored: Boolean) {
+    val store = Store()
+    val mail = SpyMailer()
+    val prices = CountingPrices()
+    val checkout =
+        if (refactored) CheckoutV2(store, mail, prices)
+        else Checkout(store, mail, prices)
+    checkout.place("ana", "tea", 2)
+    println(label)
+    test("stores the order") {
+        same(listOf("ana:600"), store.orders)
+    }
+    test("one e-mail left the system") {
+        same(listOf("ana" to "total 600"), mail.sent)
+    }
+    test("asked the price table 2 times") {
+        same(2, prices.calls)
+    }
+}
+
+fun main() {
+    suite("before the refactoring", false)
+    suite("after the refactoring", true)
+}
+```
+
+```output
+before the refactoring
+ok    stores the order
+ok    one e-mail left the system
+ok    asked the price table 2 times
+after the refactoring
+ok    stores the order
+ok    one e-mail left the system
+FAIL  asked the price table 2 times: expected 2, got 1
+```
+
+```notes
+49 = "A refactoring changed how often the table is asked, not what the client gets."
+```
+
 
 ## trap-mock-store.java
 
@@ -1139,6 +1323,72 @@ ok    shell writes the new stock
 
 ```notes
 5 = "The cap is checked first: with 50 in stock, 11 units still go no further."
+```
+
+```kotlin name=shell.kt
+// core: pure decision, no database, no clock, no doubles
+fun decide(stock: Int, qty: Int, cap: Int): String = when {
+    qty > cap -> "reject: over the cap"
+    qty > stock -> "backorder"
+    else -> "ship"
+}
+
+// shell: reads, calls the core, writes. No rule lives here.
+fun handle(stock: MutableMap<String, Int>, sku: String, qty: Int): String {
+    val have = stock.getOrDefault(sku, 0)
+    val decision = decide(have, qty, cap = 10)
+    if (decision == "ship") stock[sku] = have - qty
+    return decision
+}
+
+fun same(expected: Any?, actual: Any?) {
+    if (actual != expected) {
+        throw AssertionError("expected $expected, got $actual")
+    }
+}
+
+fun test(name: String, check: () -> Unit) {
+    try {
+        check()
+        println("ok    $name")
+    } catch (e: AssertionError) {
+        println("FAIL  $name: ${e.message}")
+    }
+}
+
+fun main() {
+    // output-based: input in, value out, nothing to set up
+    test("ships when there is stock") {
+        same("ship", decide(5, 3, 10))
+    }
+    test("backorder past the stock") {
+        same("backorder", decide(5, 6, 10))
+    }
+    test("exactly the stock ships") {
+        same("ship", decide(5, 5, 10))
+    }
+    test("the cap wins over the stock") {
+        same("reject: over the cap", decide(50, 11, 10))
+    }
+    // state-based: one test for the shell, on a real map
+    test("shell writes the new stock") {
+        val stock = mutableMapOf("tea" to 5)
+        handle(stock, "tea", 3)
+        same(2, stock["tea"])
+    }
+}
+```
+
+```output
+ok    ships when there is stock
+ok    backorder past the stock
+ok    exactly the stock ships
+ok    the cap wins over the stock
+ok    shell writes the new stock
+```
+
+```notes
+3 = "The cap is checked first: with 50 in stock, 11 units still go no further."
 ```
 
 
