@@ -17,12 +17,10 @@
 //!
 //! Plain Rust, tested on the host.
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use lambdaria_shared::content::BossId;
 use lambdaria_shared::group::MAX_PLAYERS;
 use lambdaria_shared::protocol::{
-    ClientMsg, GroupId, GroupSign, Look, PlayerId, RoomName, ServerMsg,
+    ClientMsg, GroupId, GroupSign, PlayerId, PlayerView, RoomName, ServerMsg,
 };
 use lambdaria_shared::study::GroupRefusal;
 
@@ -39,13 +37,20 @@ pub enum Notice {
 }
 
 /// What the player knows of the groups around them, and of their own.
+// Book ch. 8 (collections): a map finds a key fast among thousands, but its
+// code is compiled again for each pair of types, and all of it is in the file
+// every player downloads. A room has a few dozen people and signs, and for
+// those a `Vec` read from the start is as fast and much smaller.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Groups {
     /// The room, and the player's id in it.
     place: Option<(RoomName, PlayerId)>,
-    /// The players of the room: a sign only has its leader's id.
-    people: BTreeMap<PlayerId, (String, Look)>,
-    signs: BTreeMap<GroupId, GroupSign>,
+    /// The players of the room: a sign only has its leader's id. Their names
+    /// and looks are kept right, and where they stand is not: the world has
+    /// that.
+    people: Vec<PlayerView>,
+    /// In the order of their ids, one for each group (`put_sign`).
+    signs: Vec<GroupSign>,
     lobby: Option<Lobby>,
     screen: Option<Screen>,
     asked: Option<Asked>,
@@ -53,7 +58,7 @@ pub struct Groups {
     /// not bring the lobby back.
     left: Option<Lobby>,
     /// The groups a leader took the player out of.
-    removed_from: BTreeSet<GroupId>,
+    removed_from: Vec<GroupId>,
 }
 
 impl Groups {
@@ -96,34 +101,32 @@ impl Groups {
                 // new connection, and the server forgot the group.
                 let stays = self.place == place;
                 self.place = place;
-                self.people = players
-                    .iter()
-                    .map(|p| (p.id, (p.name.clone(), p.look)))
-                    .collect();
+                self.people = players.clone();
                 self.signs.clear();
                 self.enter_room(stays);
                 return None;
             }
             ServerMsg::Joined { player, .. } => {
-                self.people
-                    .insert(player.id, (player.name.clone(), player.look));
+                self.people.retain(|p| p.id != player.id);
+                self.people.push(player.clone());
             }
             ServerMsg::Left { id } => {
-                self.people.remove(id);
+                self.people.retain(|p| p.id != *id);
             }
             ServerMsg::LookChanged { id, look } => {
-                if let Some((_, old)) = self.people.get_mut(id) {
-                    *old = *look;
+                if let Some(player) = self.people.iter_mut().find(|p| p.id == *id) {
+                    player.look = *look;
                 }
             }
             ServerMsg::GroupSigns { signs } => {
-                self.signs = signs.iter().map(|s| (s.group, s.clone())).collect();
+                self.signs.clear();
+                for sign in signs {
+                    self.put_sign(sign);
+                }
             }
-            ServerMsg::GroupSign { sign } => {
-                self.signs.insert(sign.group, sign.clone());
-            }
+            ServerMsg::GroupSign { sign } => self.put_sign(sign),
             ServerMsg::GroupSignGone { group } => {
-                self.signs.remove(group);
+                self.signs.retain(|s| s.group != *group);
             }
             ServerMsg::GroupState {
                 group,
@@ -152,6 +155,15 @@ impl Groups {
             _ => return None,
         }
         self.close_if_gone()
+    }
+
+    /// Puts `sign` in its place in the order, instead of the one its group
+    /// had.
+    fn put_sign(&mut self, sign: &GroupSign) {
+        self.signs.retain(|s| s.group != sign.group);
+        let after = self.signs.iter().position(|s| s.group > sign.group);
+        self.signs
+            .insert(after.unwrap_or(self.signs.len()), sign.clone());
     }
 
     fn enter_room(&mut self, stays: bool) {
@@ -242,8 +254,8 @@ impl Groups {
             GroupRefusal::Removed | GroupRefusal::Away | GroupRefusal::NoGroup
         );
         if out && let Some(lobby) = self.lobby.take() {
-            if *reason == GroupRefusal::Removed {
-                self.removed_from.insert(lobby.group);
+            if *reason == GroupRefusal::Removed && !self.removed_from.contains(&lobby.group) {
+                self.removed_from.push(lobby.group);
             }
             if self.asked == Some(Asked::Start) {
                 self.asked = None;
@@ -467,15 +479,22 @@ impl Groups {
             Screen::Lobby | Screen::Removing(_) | Screen::Lost(_) => Vec::new(),
         };
         let lobby = self.shows_lobby().then(|| self.lobby.clone()).flatten();
-        let mut named: Vec<&BossId> = signs.iter().map(|s| &s.boss).collect();
-        named.extend(lobby.as_ref().map(|l| &l.boss));
-        if let Screen::Lost(boss) = &screen {
-            named.push(boss);
-        }
+        let mut bosses: Vec<BossLabel> = Vec::new();
         // Each boss once.
-        named.sort();
-        named.dedup();
-        let bosses = named.into_iter().filter_map(label).collect();
+        let mut name = |boss: &BossId| {
+            if bosses.iter().all(|b| b.id != *boss) {
+                bosses.extend(label(boss));
+            }
+        };
+        for sign in &signs {
+            name(&sign.boss);
+        }
+        if let Some(lobby) = &lobby {
+            name(&lobby.boss);
+        }
+        if let Screen::Lost(boss) = &screen {
+            name(boss);
+        }
         Some(View {
             screen,
             signs,
@@ -525,7 +544,7 @@ impl Groups {
 
     /// The sign of `group`, if it is there to be seen.
     pub fn sign(&self, group: GroupId) -> Option<Sign> {
-        self.sign_of(self.signs.get(&group)?)
+        self.sign_of(self.signs.iter().find(|s| s.group == group)?)
     }
 
     /// The signs to show, always in the same order. One whose leader is not
@@ -533,14 +552,11 @@ impl Groups {
     // Book ch. 13 (iterators): `filter_map` keeps what the closure gives and
     // drops each `None`.
     pub fn signs(&self) -> Vec<Sign> {
-        self.signs
-            .values()
-            .filter_map(|s| self.sign_of(s))
-            .collect()
+        self.signs.iter().filter_map(|s| self.sign_of(s)).collect()
     }
 
     fn sign_of(&self, sign: &GroupSign) -> Option<Sign> {
-        let (name, look) = self.people.get(&sign.leader)?;
+        let leader = self.people.iter().find(|p| p.id == sign.leader)?;
         let state = if !sign.open {
             SignState::Fighting
         } else if usize::from(sign.players) >= MAX_PLAYERS {
@@ -551,8 +567,8 @@ impl Groups {
         Some(Sign {
             group: sign.group,
             leader: sign.leader,
-            name: name.clone(),
-            look: *look,
+            name: leader.name.clone(),
+            look: leader.look,
             boss: sign.boss.clone(),
             players: sign.players,
             state,

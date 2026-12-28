@@ -1,6 +1,6 @@
 use lambdaria_shared::battle::BattleState;
 use lambdaria_shared::map::TilePos;
-use lambdaria_shared::protocol::{GroupMember, Lang, PlayerView, RoomKind, decode};
+use lambdaria_shared::protocol::{GroupMember, Lang, Look, RoomKind, decode};
 use lambdaria_shared::study::{BossPick, Pick};
 
 use super::*;
@@ -161,6 +161,29 @@ fn a_sign_has_the_name_of_its_leader_and_says_its_state() {
     });
     assert_eq!(groups.sign_count(), 1);
     assert!(groups.sign(THEIRS).is_none());
+}
+
+/// By the ids of the groups, whatever comes first or changes.
+#[test]
+fn the_signs_keep_their_order() {
+    let leaders = [(7, RAFA), (3, DUDA), (5, GABI)];
+    let signs = leaders.map(|(id, leader)| sign(GroupId(id), leader, 1, true));
+    let mut groups = arena();
+    groups.on_server(&ServerMsg::GroupSigns {
+        signs: signs.to_vec(),
+    });
+    let ids = |groups: &Groups| -> Vec<u32> { groups.signs().iter().map(|s| s.group.0).collect() };
+    assert_eq!(ids(&groups), [3, 5, 7]);
+    // A new state of one takes the place of the old.
+    for (id, leader) in leaders {
+        groups.on_server(&ServerMsg::GroupSign {
+            sign: sign(GroupId(id), leader, 2, true),
+        });
+        assert_eq!(ids(&groups), [3, 5, 7]);
+        assert_eq!(groups.sign(GroupId(id)).map(|s| s.players), Some(2));
+    }
+    groups.on_server(&ServerMsg::GroupSignGone { group: GroupId(5) });
+    assert_eq!(ids(&groups), [3, 7]);
 }
 
 #[test]
