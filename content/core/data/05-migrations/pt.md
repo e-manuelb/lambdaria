@@ -1204,7 +1204,7 @@ kind = "text"
 track = "ruby"
 title = "Rails"
 lines = [
-  "`self.ignored_columns` esconde colunas do model.",
+  "`remove_column` com o tipo tem rollback, mas a coluna volta vazia.",
 ]
 ```
 

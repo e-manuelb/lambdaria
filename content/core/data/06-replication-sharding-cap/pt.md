@@ -847,7 +847,6 @@ items = [
 - O **DatabaseSelector**, um middleware, escolhe por pedido HTTP (HyperText Transfer Protocol): GET e HEAD leem da réplica.
 - A hora da última escrita fica na sessão: por 2 s depois dela, o GET lê do primário.
 - Quem não pediu leitura vai ao primário: errar para esse lado é só carga a mais.
-- `find_or_create_by!` procura uma linha e, se não achar, grava.
 ```
 
 ## roteamento.rb

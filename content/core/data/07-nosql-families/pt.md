@@ -411,9 +411,9 @@ a tela mostra 5 e lê 3906 KB
 ```
 
 ```notes
-4 = "Em cluster sharded, só desde a 4.2. Mudar um documento só é mais barato."
+4 = "Em cluster sharded, só desde a 4.2. Modelar para mudar um documento só sai mais barato."
 5 = "`@CompoundIndex` só declara: desde o Spring Data 3.0, `auto-index-creation` vem desligado."
-6 = "totalKeysExamined perto de nReturned é bom."
+6 = "Compare chaves examinadas (totalKeysExamined) com devolvidos (nReturned): perto de 1 para 1 é bom."
 ```
 
 ```ruby name=ideia.md
