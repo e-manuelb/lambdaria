@@ -19,6 +19,7 @@ mod export_places;
 mod filter;
 mod friend_link;
 pub mod friends;
+mod group;
 mod guest;
 mod http_client;
 mod invites;
@@ -61,6 +62,7 @@ use crate::content::ContentState;
 use crate::content::store::Catalog;
 pub use crate::duel::{DuelHandle, StartError};
 use crate::export_places::ExportPlaces;
+pub use crate::group::GroupsHandle;
 use crate::limit::ChatBuckets;
 use crate::receipt::KeyStore;
 use crate::rooms::{Notice, Rooms};
@@ -342,6 +344,20 @@ pub fn app_and_duels(
         catalog: state.catalog.clone(),
     };
     (router(state), duels)
+}
+
+/// [`app_with_content`], plus the [`GroupsHandle`] of its boss groups, for
+/// the tests to see that none is left behind.
+pub fn app_and_groups(
+    settings: Settings,
+    pool: Option<PgPool>,
+    catalog: Option<Arc<Catalog>>,
+) -> (Router, GroupsHandle) {
+    let state = state(settings, pool, catalog);
+    let groups = GroupsHandle {
+        rooms: Arc::clone(&state.rooms),
+    };
+    (router(state), groups)
 }
 
 /// The shared state of one server, saying in the log what is turned off.
