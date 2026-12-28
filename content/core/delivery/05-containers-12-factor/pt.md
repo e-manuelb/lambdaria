@@ -433,6 +433,70 @@ dependências antes, mudou lock: 4 de 5
 28 = "O RUN não olha arquivos: só o texto do comando e a camada de baixo."
 ```
 
+```cpp name=camadas.cpp
+#include <print>
+#include <string>
+#include <vector>
+
+// instrucao do Dockerfile e o que ela le
+struct Passo {
+    std::string texto, le;
+};
+
+void build(const std::string& nome, const std::vector<Passo>& df, const std::string& mudou) {
+    int refeitas = 0;
+    std::string linhas;
+    bool cache = true;
+    for (const auto& p : df) {
+        // perdeu o cache: as de cima refazem
+        cache = cache && !p.le.contains(mudou);
+        if (!cache)
+            refeitas++;
+        linhas += (cache ? "  CACHE " : "  REFAZ  ") + p.texto + "\n";
+    }
+    std::println("{}, mudou {}: {} de {}", nome, mudou, refeitas, df.size());
+    std::print("{}", linhas);
+}
+
+int main() {
+    std::vector<Passo> tudo_junto{{"FROM cpp-build:1", "base"},
+                                  {"COPY . .", "vcpkg.json src"},
+                                  {"RUN vcpkg install && cmake --build b", ""}};
+    std::vector<Passo> camadas{{"FROM cpp-build:1", "base"},
+                               {"COPY vcpkg.json .", "vcpkg.json"},
+                               {"RUN vcpkg install", ""},
+                               {"COPY CMakeLists.txt src/ .", "src"},
+                               {"RUN cmake --build b", ""}};
+    build("COPY . . primeiro", tudo_junto, "src");
+    build("deps primeiro", camadas, "src");
+    build("deps primeiro", camadas, "vcpkg.json");
+}
+```
+
+```output
+COPY . . primeiro, mudou src: 2 de 3
+  CACHE FROM cpp-build:1
+  REFAZ  COPY . .
+  REFAZ  RUN vcpkg install && cmake --build b
+deps primeiro, mudou src: 2 de 5
+  CACHE FROM cpp-build:1
+  CACHE COPY vcpkg.json .
+  CACHE RUN vcpkg install
+  REFAZ  COPY CMakeLists.txt src/ .
+  REFAZ  RUN cmake --build b
+deps primeiro, mudou vcpkg.json: 4 de 5
+  CACHE FROM cpp-build:1
+  REFAZ  COPY vcpkg.json .
+  REFAZ  RUN vcpkg install
+  REFAZ  COPY CMakeLists.txt src/ .
+  REFAZ  RUN cmake --build b
+```
+
+```notes
+16 = "Perdeu o cache uma vez, perdeu para todas as de cima, mesmo as de conteúdo igual."
+31 = "O RUN não olha arquivos: só o texto do próprio comando, os ARG/ENV em escopo e a camada de baixo."
+```
+
 ## Dockerfile
 
 {{quiz:c2-trap-1}}
@@ -852,6 +916,87 @@ fun main() {
 ## incidente-oom.log
 
 {{quiz:c3-incident-5}}
+
+# O C++ dentro do limite {track=c-cpp}
+
+- Passou do limite, o kernel mata o processo (saída 137): não vem exceção e nenhum destrutor roda.
+- `std::thread::hardware_concurrency()` conta os núcleos da máquina, não a cota do pod: dimensiono pools por configuração ou pelo `cpu.max`.
+- Memória conta quando é escrita: `reserve` sozinho ocupa endereços, não RAM.
+- `clear()` esvazia o vector, mas mantém a capacidade.
+
+## ideia.md
+
+```md
+# Pergunte quanto cabe no quarto
+- O limite é do cgroup: `memory.max` e `cpu.max` em `/sys/fs/cgroup`.
+- Não há coletor de lixo: o que o código não libera fica.
+- Cada thread custa uma pilha, mais os próprios buffers.
+- Tamanho do pool: cota ÷ período, arredondado para cima.
+- O código carregado e o cache de arquivo também contam.
+```
+
+```panel
+kind = "table"
+title = "Medido com --cpus=2 --memory=1g"
+header = ["O que o programa olhou", "Valor"]
+rows = [
+  ["`hardware_concurrency()`", "14, os núcleos da máquina"],
+  ["`cpu.max`", "`200000 100000`"],
+  ["RSS antes e depois de `reserve` de 256 MiB", "6 e 6 MiB"],
+  ["RSS depois de escrever os 256 MiB", "262 MiB"],
+]
+```
+
+## cabe.cpp
+
+```cpp
+#include <print>
+#include <sstream>
+#include <string>
+
+const int LIMITE = 1024;   // MiB
+const int BASE = 200;      // o processo parado
+const int POR_WORKER = 16; // pilha + buffer
+
+// cpu.max: "cota periodo"
+int cpus(const std::string& cpu_max) {
+    std::istringstream in(cpu_max);
+    int cota = 0, periodo = 0;
+    in >> cota >> periodo;
+    return (cota + periodo - 1) / periodo;
+}
+
+void conta(int workers) {
+    int soma = BASE + workers * POR_WORKER;
+    int sobra = LIMITE - soma;
+    std::println("{} workers: {} + {} x {} = {} MiB", workers, BASE, workers, POR_WORKER, soma);
+    if (sobra < 0)
+        std::println("    passa do limite: OOMKilled");
+    else
+        std::println("    cabe, sobram {} MiB", sobra);
+}
+
+int main() {
+    conta(64); // um por nucleo da maquina
+    conta(cpus("200000 100000"));
+}
+```
+
+```output
+64 workers: 200 + 64 x 16 = 1224 MiB
+    passa do limite: OOMKilled
+2 workers: 200 + 2 x 16 = 232 MiB
+    cabe, sobram 792 MiB
+```
+
+```notes
+14 = "`200000 100000` são 2 CPUs: 200 ms de CPU a cada período de 100 ms."
+28 = "Numa máquina de 64 núcleos, é o número que `hardware_concurrency()` daria, qualquer que seja a cota do pod."
+```
+
+## incidente-oom.log
+
+{{quiz:c3-incident-6}}
 
 # Descartável e sem estado
 
