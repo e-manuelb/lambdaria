@@ -559,15 +559,15 @@ class PixParcelado
   def taxa(centavos) = centavos * 149 / 10_000 * @vezes
 end
 
-# escolhe o meio pelo codigo
+# escolhe o meio pelo código
 class Pagamentos
   attr_reader :por_codigo
 
-  # a lista vem de quem monta a aplicacao
+  # a lista vem de quem monta a aplicação
   def initialize(meios)
     @por_codigo = {}
     meios.each do |m|
-      raise ArgumentError, "codigo repetido: #{m.codigo}" if @por_codigo[m.codigo]
+      raise ArgumentError, "código repetido: #{m.codigo}" if @por_codigo[m.codigo]
 
       @por_codigo[m.codigo] = m
     end
@@ -593,7 +593,7 @@ PIX     taxa R$ 0,00
 BOLETO  taxa R$ 3,50
 CARTAO  taxa R$ 7,47
 PIX_3X  taxa R$ 11,16
-codigo repetido: PIX
+código repetido: PIX
 ```
 
 ```notes
@@ -950,7 +950,7 @@ Pix = Data.define(:centavos)
 Boleto = Data.define(:centavos)
 Cartao = Data.define(:centavos)
 
-# aliquotas ilustrativas, em centavos
+# alíquotas ilustrativas, em centavos
 def imposto(pagamento)
   case pagamento
   in Pix then 0
@@ -959,7 +959,7 @@ def imposto(pagamento)
   end
 end
 
-# operacao nova: um metodo, nenhum tipo muda
+# operação nova: um método, nenhum tipo muda
 def dias_para_compensar(pagamento)
   case pagamento
   in Pix then 0
@@ -1335,7 +1335,7 @@ objeto recusado: o valor deve ser positivo
 
 ```ruby name=cobranca.rb
 Cobranca = Data.define(:pedido, :valor, :meio, :vencimento) do
-  # padroes e validacao num lugar so
+  # padrões e validação num lugar só
   def initialize(pedido:, valor:, meio: "PIX", vencimento: nil)
     raise ArgumentError, "valor deve ser positivo" unless valor.positive?
 
@@ -1975,7 +1975,7 @@ cobranças efetivas: [CB-1 (P-8)]
 ```ruby name=embrulho.rb
 require "timeout"
 
-# cobra e perde a 1a resposta no caminho
+# cobra e perde a 1ª resposta no caminho
 class GatewayInstavel
   attr_reader :efetivas
 
@@ -2367,7 +2367,7 @@ rasa:  [data, custo]
 
 ```ruby name=criacao.rb
 Dinheiro = Data.define(:centavos) do
-  # fabrica nomeada: o nome diz a unidade
+  # fábrica nomeada: o nome diz a unidade
   def self.de_reais(reais) = new(centavos: reais * 100)
 end
 
@@ -2376,7 +2376,7 @@ class Relatorio
 
   def initialize(colunas) = @colunas = colunas
 
-  # prototipo
+  # protótipo
   def copia_rasa = dup
 
   def copia_funda = Relatorio.new(colunas.map(&:dup))
@@ -2798,7 +2798,7 @@ log depois da autenticação
 ```ruby name=cadeia.rb
 Requisicao = Data.define(:usuario, :rota, :chamadas)
 
-# cada elo recebe a requisicao e o que vem depois
+# cada elo recebe a requisição e o que vem depois
 AUTENTICACAO = ->(r, proximo) { r.usuario.nil? ? "401" : proximo.call(r) }
 LIMITE = ->(r, proximo) { r.chamadas > 100 ? "429" : proximo.call(r) }
 LOG = lambda do |r, proximo|
@@ -2820,7 +2820,7 @@ puts "log na frente"
 a = [LOG, AUTENTICACAO, LIMITE]
 puts rodar(a, anonimo)
 puts rodar(a, guloso)
-puts "log depois da autenticacao"
+puts "log depois da autenticação"
 b = [AUTENTICACAO, LOG, LIMITE]
 puts rodar(b, anonimo)
 puts rodar(b, guloso)
@@ -2832,7 +2832,7 @@ log na frente
 401
   log /saldo 429
 429
-log depois da autenticacao
+log depois da autenticação
 401
   log /saldo 429
 429
@@ -3199,7 +3199,7 @@ SEGUINTES = {
   cancelado: []
 }.freeze
 
-# o comando e so dado: cabe numa fila
+# o comando é só dado: cabe numa fila
 Comando = Data.define(:pedido, :alvo)
 
 def executar(pedidos, comando)
@@ -3600,7 +3600,7 @@ def na_uf(sigla) = ->(carrinho) { carrinho.uf == sigla }
 
 NOVATO = lambda(&:primeira_compra)
 
-# compostos: tambem sao regra
+# compostos: também são regra
 def todas(*partes) = ->(c) { partes.all? { |regra| regra.call(c) } }
 def alguma(*partes) = ->(c) { partes.any? { |regra| regra.call(c) } }
 

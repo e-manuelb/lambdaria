@@ -440,7 +440,7 @@ ADR 0013: falta consequência negativa
 ```ruby name=adrs.rb
 Adr = Data.define(:num, :titulo, :status, :alts, :cons)
 
-# docs/adr: um arquivo por decisao
+# docs/adr: um arquivo por decisão
 class Decisoes
   attr_reader :docs
 
@@ -448,9 +448,9 @@ class Decisoes
 
   def aceitar(adr) = @docs[adr.num] = adr
 
-  # a decisao mudou: acrescenta, nao edita
+  # a decisão mudou: acrescenta, não edita
   def substituir(velho, novo)
-    status = format("substituido por %04d", novo.num)
+    status = format("substituído por %04d", novo.num)
     @docs[velho] = @docs.fetch(velho).with(status:)
     aceitar(novo)
   end
@@ -461,14 +461,14 @@ def checar(adr)
   puts "#{prefixo}alternativa" if adr.alts.size < 2
   return if adr.cons.any? { |c| c.start_with?("-") }
 
-  puts "#{prefixo}consequencia negativa"
+  puts "#{prefixo}consequência negativa"
 end
 
 alts = %w[RabbitMQ Kafka]
 decisoes = Decisoes.new
 decisoes.aceitar(Adr.new(7, "RabbitMQ para eventos", "aceito", alts,
-                         ["+ o time ja opera",
-                          "- nao guarda eventos ja lidos"]))
+                         ["+ o time já opera",
+                          "- não guarda eventos já lidos"]))
 decisoes.substituir(7, Adr.new(12, "Kafka para eventos", "aceito", alts,
                                ["+ reprocessa eventos",
                                 "- mais um cluster para operar"]))
@@ -477,15 +477,15 @@ decisoes.docs.each_value do |a|
   puts "#{format("%04d", a.num)} #{a.titulo.ljust(22)} #{a.status}"
 end
 
-checar(Adr.new(13, "Cache no catalogo", "proposto", %w[Redis Memcached],
+checar(Adr.new(13, "Cache no catálogo", "proposto", %w[Redis Memcached],
                ["+ menos leituras no banco"]))
 ```
 
 ```output
 docs/adr
-0007 RabbitMQ para eventos  substituido por 0012
+0007 RabbitMQ para eventos  substituído por 0012
 0012 Kafka para eventos     aceito
-ADR 0013: falta consequencia negativa
+ADR 0013: falta consequência negativa
 ```
 
 ```notes
@@ -943,7 +943,7 @@ P95: 33,8 dias
 
 ```ruby name=estimativa.rb
 Tarefa = Data.define(:oti, :prov, :pess) do
-  # sorteio numa distribuicao triangular
+  # sorteio numa distribuição triangular
   def sortear(rng)
     u = rng.rand
     return oti + lado(u, prov - oti) if u < corte
@@ -971,7 +971,7 @@ rng = Random.new(42) # semente fixa
 totais = Array.new(rodadas) { projeto.sum { |t| t.sortear(rng) } }.sort
 cumpre = totais.count { |x| x <= prov }
 
-puts "soma dos provaveis: #{prov} dias"
+puts "soma dos prováveis: #{prov} dias"
 puts "chance de cumprir:  #{format("%.0f", 100.0 * cumpre / rodadas)}%"
 [50, 85, 95].each do |p|
   puts "P#{p}: #{format("%.1f", totais[rodadas * p / 100]).tr(".", ",")} dias"
@@ -979,7 +979,7 @@ end
 ```
 
 ```output
-soma dos provaveis: 21 dias
+soma dos prováveis: 21 dias
 chance de cumprir:  2%
 P50: 27,4 dias
 P85: 31,5 dias
