@@ -165,8 +165,9 @@ impl Lobby {
         }
         let fight = self.new_fight().map_err(|refused| {
             // Not by the way in: each one was checked there, and progress
-            // only grows. The text names a seat, never a player.
-            tracing::warn!("a boss group could not fight: {refused}");
+            // only grows. The log has a count only (ADR 062): the refusal
+            // names a seat and what its player did not finish.
+            tracing::warn!(players = self.members.len(), "a boss group could not fight");
             match refused {
                 GroupStartRefused::Boss(_) => GroupRefusal::AssessmentUnavailable,
                 GroupStartRefused::Group(_) | GroupStartRefused::Player { .. } => {
@@ -372,13 +373,13 @@ impl Lobby {
             return;
         };
         for (seat, player) in fighting.seats.iter().enumerate() {
-            let here = self.members.iter().any(|m| m.player.id == *player);
+            if self.members.iter().any(|m| m.player.id == *player) {
+                continue;
+            }
             // Refused for who had left before, and once the fight is over.
-            if !here && fighting.fight.leave(seat).is_ok() {
-                self.stale = true;
-                if let Stage::Reading(ready) = &mut fighting.stage {
-                    ready.retain(|id| id != player);
-                }
+            let _ = fighting.fight.leave(seat);
+            if let Stage::Reading(ready) = &mut fighting.stage {
+                ready.retain(|id| id != player);
             }
         }
     }

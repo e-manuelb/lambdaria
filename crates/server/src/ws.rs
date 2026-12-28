@@ -4185,7 +4185,8 @@ impl Session {
     /// group nor the other players wait for it. A connection that closes, or
     /// leaves the group, before it gets here saves nothing.
     async fn group_over(&mut self, over: FightOver) -> Next {
-        let victory = if over.won && over.counted {
+        // Only a victory counts.
+        let victory = if over.counted {
             match self.record_victory(&over.boss).await {
                 Ok(victory) => Some(victory),
                 Err(reason) => return self.refuse_group(group_refusal(reason), None).await,
