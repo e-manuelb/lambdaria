@@ -541,6 +541,75 @@ geleia: desconhecido
 45 = "Eventos entregues em ordem inversa ainda terminam no preço mais novo."
 ```
 
+```csharp name=cache_de_preco.cs
+var catalogo = new Catalogo();
+var copia = new CopiaCarrinho();
+catalogo.DefinirPreco("chá", 400);
+foreach (var e in catalogo.Esvaziar()) copia.Aplicar(e);
+Console.WriteLine($"depois de sincronizar: {copia.Preco("chá")}");
+catalogo.DefinirPreco("chá", 450);
+Console.WriteLine($"evento não entregue: {copia.Preco("chá")}");
+catalogo.DefinirPreco("chá", 500);
+var atrasados = catalogo.Esvaziar();
+atrasados.Reverse();
+foreach (var e in atrasados) copia.Aplicar(e);
+Console.WriteLine($"entrega invertida: {copia.Preco("chá")}");
+Console.WriteLine($"geleia: {copia.Preco("geleia")}");
+
+record Evento(string Sku, int Centavos, int Versao);
+
+// dono: o único que escreve preços
+class Catalogo
+{
+    private readonly Dictionary<string, int> _precos = [];
+    private readonly List<Evento> _pendentes = [];
+    private int _versao;
+
+    public void DefinirPreco(string sku, int centavos)
+    {
+        _precos[sku] = centavos;
+        _pendentes.Add(new Evento(sku, centavos, ++_versao));
+    }
+
+    public List<Evento> Esvaziar()
+    {
+        List<Evento> saida = [.. _pendentes];
+        _pendentes.Clear();
+        return saida;
+    }
+}
+
+// leitor: cópia local, mudada só por eventos
+class CopiaCarrinho
+{
+    private readonly Dictionary<string, int> _copia = [];
+    private readonly Dictionary<string, int> _vistos = [];
+
+    public void Aplicar(Evento e)
+    {
+        if (e.Versao <= _vistos.GetValueOrDefault(e.Sku)) return;
+        _vistos[e.Sku] = e.Versao;
+        _copia[e.Sku] = e.Centavos;
+    }
+
+    public string Preco(string sku) =>
+        _copia.TryGetValue(sku, out var c) ? $"{c} centavos" : "desconhecido";
+}
+```
+
+```output
+depois de sincronizar: 400 centavos
+evento não entregue: 400 centavos
+entrega invertida: 500 centavos
+geleia: desconhecido
+```
+
+```notes
+7 = "O dono mudou o preço, mas o evento não chegou: a cópia está velha, e isso é o orçamento em ação."
+12 = "Eventos entregues na ordem inversa ainda terminam no preço mais novo."
+46 = "A cópia ignora qualquer evento que não seja mais novo que a versão que ela já tem."
+```
+
 ## incident-stale.txt
 
 {{quiz:c4-incident-1}}
@@ -862,6 +931,65 @@ tolerante: Mensagem(id=B2, centavos=480)
 ```notes
 14 = "O leitor estrito falha em qualquer campo desconhecido."
 21 = "O leitor tolerante nem olha as chaves de que não precisa."
+```
+
+```csharp name=leitor_tolerante.cs
+string[] mensagens =
+    ["id=A1;centavos=1250", "id=B2;centavos=480;moeda=EUR"];
+foreach (var texto in mensagens)
+{
+    try
+    {
+        Console.WriteLine($"estrito:    {Leitores.Estrito(texto)}");
+    }
+    catch (FormatException e)
+    {
+        Console.WriteLine($"estrito:    falhou, {e.Message}");
+    }
+    Console.WriteLine($"tolerante:  {Leitores.Tolerante(texto)}");
+}
+
+record Mensagem(string Id, int Centavos);
+
+static class Leitores
+{
+    // formato: pares chave=valor separados por ponto e vírgula
+    static Dictionary<string, string> Campos(string texto) =>
+        texto.Split(';')
+             .Select(par => par.Split('=', 2))
+             .ToDictionary(kv => kv[0], kv => kv[1]);
+
+    static Mensagem Montar(Dictionary<string, string> c) =>
+        new(c["id"], int.Parse(c["centavos"]));
+
+    // estrito: campo que não conhece é erro
+    public static Mensagem Estrito(string texto)
+    {
+        var c = Campos(texto);
+        foreach (var chave in c.Keys)
+        {
+            if (chave is not ("id" or "centavos"))
+                throw new FormatException($"campo desconhecido {chave}");
+        }
+        return Montar(c);
+    }
+
+    // tolerante: pega os campos de que precisa e ignora o resto
+    public static Mensagem Tolerante(string texto) =>
+        Montar(Campos(texto));
+}
+```
+
+```output
+estrito:    Mensagem { Id = A1, Centavos = 1250 }
+tolerante:  Mensagem { Id = A1, Centavos = 1250 }
+estrito:    falhou, campo desconhecido moeda
+tolerante:  Mensagem { Id = B2, Centavos = 480 }
+```
+
+```notes
+35 = "O leitor estrito falha com qualquer campo desconhecido."
+42 = "O leitor tolerante nunca olha para as chaves de que não precisa."
 ```
 
 ## incident-unit.txt

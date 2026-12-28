@@ -541,6 +541,75 @@ jam: unknown
 45 = "Events delivered in reverse order still end on the newest price."
 ```
 
+```csharp name=price_cache.cs
+var catalog = new Catalog();
+var cache = new CartCache();
+catalog.SetPrice("tea", 400);
+foreach (var e in catalog.Drain()) cache.Apply(e);
+Console.WriteLine($"after sync: {cache.Price("tea")}");
+catalog.SetPrice("tea", 450);
+Console.WriteLine($"event not delivered: {cache.Price("tea")}");
+catalog.SetPrice("tea", 500);
+var late = catalog.Drain();
+late.Reverse();
+foreach (var e in late) cache.Apply(e);
+Console.WriteLine($"reversed delivery: {cache.Price("tea")}");
+Console.WriteLine($"jam: {cache.Price("jam")}");
+
+record Event(string Sku, int Cents, int Version);
+
+// owner: the only writer of prices
+class Catalog
+{
+    private readonly Dictionary<string, int> _prices = [];
+    private readonly List<Event> _outbox = [];
+    private int _version;
+
+    public void SetPrice(string sku, int cents)
+    {
+        _prices[sku] = cents;
+        _outbox.Add(new Event(sku, cents, ++_version));
+    }
+
+    public List<Event> Drain()
+    {
+        List<Event> drained = [.. _outbox];
+        _outbox.Clear();
+        return drained;
+    }
+}
+
+// reader: a local copy, changed only by events
+class CartCache
+{
+    private readonly Dictionary<string, int> _copy = [];
+    private readonly Dictionary<string, int> _seen = [];
+
+    public void Apply(Event e)
+    {
+        if (e.Version <= _seen.GetValueOrDefault(e.Sku)) return;
+        _seen[e.Sku] = e.Version;
+        _copy[e.Sku] = e.Cents;
+    }
+
+    public string Price(string sku) =>
+        _copy.TryGetValue(sku, out var cents) ? $"{cents} cents" : "unknown";
+}
+```
+
+```output
+after sync: 400 cents
+event not delivered: 400 cents
+reversed delivery: 500 cents
+jam: unknown
+```
+
+```notes
+7 = "The owner changed the price, but the event has not arrived: the copy is stale, and that is the budget at work."
+12 = "Events delivered in reverse order still end on the newest price."
+46 = "A copy ignores any event not newer than the version it already holds."
+```
+
 ## incident-stale.txt
 
 {{quiz:c4-incident-1}}
@@ -862,6 +931,65 @@ tolerant: Message(id=B2, cents=480)
 ```notes
 14 = "The strict reader fails on any unknown field."
 21 = "The tolerant reader never looks at keys it does not need."
+```
+
+```csharp name=tolerant_reader.cs
+string[] wires =
+    ["id=A1;cents=1250", "id=B2;cents=480;currency=EUR"];
+foreach (var wire in wires)
+{
+    try
+    {
+        Console.WriteLine($"strict:   {Readers.Strict(wire)}");
+    }
+    catch (FormatException e)
+    {
+        Console.WriteLine($"strict:   failed, {e.Message}");
+    }
+    Console.WriteLine($"tolerant: {Readers.Tolerant(wire)}");
+}
+
+record Message(string Id, int Cents);
+
+static class Readers
+{
+    // wire format: key=value pairs separated by semicolons
+    static Dictionary<string, string> Fields(string wire) =>
+        wire.Split(';')
+            .Select(pair => pair.Split('=', 2))
+            .ToDictionary(kv => kv[0], kv => kv[1]);
+
+    static Message Build(Dictionary<string, string> f) =>
+        new(f["id"], int.Parse(f["cents"]));
+
+    // strict: a field it does not know is an error
+    public static Message Strict(string wire)
+    {
+        var f = Fields(wire);
+        foreach (var key in f.Keys)
+        {
+            if (key is not ("id" or "cents"))
+                throw new FormatException($"unknown field {key}");
+        }
+        return Build(f);
+    }
+
+    // tolerant: takes the fields it needs and ignores the rest
+    public static Message Tolerant(string wire) =>
+        Build(Fields(wire));
+}
+```
+
+```output
+strict:   Message { Id = A1, Cents = 1250 }
+tolerant: Message { Id = A1, Cents = 1250 }
+strict:   failed, unknown field currency
+tolerant: Message { Id = B2, Cents = 480 }
+```
+
+```notes
+35 = "The strict reader fails on any unknown field."
+42 = "The tolerant reader never looks at keys it does not need."
 ```
 
 ## incident-unit.txt

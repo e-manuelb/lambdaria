@@ -332,6 +332,61 @@ volta atrás:     ImpostoAntigo -> 4800
 23 = "Quem chama passa pela interface e nunca nomeia uma classe."
 ```
 
+```csharp name=troca_imposto.cs
+var nome = Faturamento.Atual().GetType().Name;
+Console.WriteLine($"chave desligada: {nome} -> {Faturamento.Total(4000)}");
+Faturamento.UsarNova = true;
+nome = Faturamento.Atual().GetType().Name;
+Console.WriteLine($"chave ligada:    {nome} -> {Faturamento.Total(4000)}");
+Faturamento.UsarNova = false;
+nome = Faturamento.Atual().GetType().Name;
+Console.WriteLine($"volta atrás:     {nome} -> {Faturamento.Total(4000)}");
+
+interface ICalculoImposto
+{
+    int ImpostoEmCentavos(int liquido);
+}
+
+// o código antigo, ainda o padrão
+class ImpostoAntigo : ICalculoImposto
+{
+    public int ImpostoEmCentavos(int liquido) => liquido * 20 / 100;
+}
+
+// a substituta, feita atrás da mesma interface
+class ImpostoPorTabela : ICalculoImposto
+{
+    private readonly Dictionary<string, int> _aliquotas =
+        new() { ["padrao"] = 20 };
+
+    public int ImpostoEmCentavos(int liquido) =>
+        liquido * _aliquotas["padrao"] / 100;
+}
+
+// quem chama só conhece a interface; uma chave escolhe o código
+static class Faturamento
+{
+    public static bool UsarNova;
+
+    public static ICalculoImposto Atual() =>
+        UsarNova ? new ImpostoPorTabela() : new ImpostoAntigo();
+
+    public static int Total(int liquido) =>
+        liquido + Atual().ImpostoEmCentavos(liquido);
+}
+```
+
+```output
+chave desligada: ImpostoAntigo -> 4800
+chave ligada:    ImpostoPorTabela -> 4800
+volta atrás:     ImpostoAntigo -> 4800
+```
+
+```notes
+37 = "A chave é o único lugar que conhece as duas implementações."
+40 = "Quem chama passa pela interface e nunca cita uma classe."
+```
+
 ## armadilha-ramo.txt
 
 {{quiz:c1-trap-1}}
@@ -660,6 +715,74 @@ fidelidade viu: [A1:25]
 27 = "A falha no serviço novo é registrada e engolida: o pedido sai mesmo assim."
 ```
 
+```csharp name=gancho_fidelidade.cs
+var fidelidade = new ServicoFidelidade();
+IRegistradorPedido registrador =
+    new DecoradorFidelidade(new RegistradorMonolito(), fidelidade);
+Console.WriteLine(registrador.Registrar("A1", 2500));
+fidelidade.NoAr = false;
+Console.WriteLine(registrador.Registrar("A2", 1800));
+var viu = string.Join(", ", fidelidade.Log);
+Console.WriteLine($"fidelidade viu: [{viu}]");
+
+interface IRegistradorPedido
+{
+    string Registrar(string pedidoId, int centavos);
+}
+
+// o código do próprio monólito, intocado
+class RegistradorMonolito : IRegistradorPedido
+{
+    public string Registrar(string pedidoId, int centavos) =>
+        $"registrado {pedidoId}";
+}
+
+class ServicoFidelidade
+{
+    public bool NoAr = true;
+    public List<string> Log { get; } = [];
+
+    public void Avisar(string pedidoId, int centavos)
+    {
+        if (!NoAr)
+            throw new InvalidOperationException("fidelidade fora do ar");
+        Log.Add($"{pedidoId}:{centavos / 100}");
+    }
+}
+
+// o decorador repassa primeiro, depois avisa o serviço novo
+class DecoradorFidelidade(
+    IRegistradorPedido interno, ServicoFidelidade fidelidade)
+    : IRegistradorPedido
+{
+    public string Registrar(string pedidoId, int centavos)
+    {
+        var resultado = interno.Registrar(pedidoId, centavos);
+        try
+        {
+            fidelidade.Avisar(pedidoId, centavos);
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"  pulou {pedidoId}: {e.Message}");
+        }
+        return resultado;
+    }
+}
+```
+
+```output
+registrado A1
+  pulou A2: fidelidade fora do ar
+registrado A2
+fidelidade viu: [A1:25]
+```
+
+```notes
+42 = "O original roda primeiro e o resultado dele é mantido."
+49 = "Uma falha no serviço novo é registrada e engolida: o pedido é registrado de qualquer jeito."
+```
+
 ## incidente-notificacao.txt
 
 {{quiz:c2-incident-1}}
@@ -962,6 +1085,62 @@ diferenças: 2 de 5
 14 = "Só a taxa é comparada. O tempo de cálculo muda a cada pedido e fica de fora."
 18 = "Um erro no código novo vai para o log e nunca chega a quem chama."
 21 = "O que quem chama recebe vem sempre do código antigo."
+```
+
+```csharp name=compara_sombra.cs
+int[] entradas = [100, 250, 1000, 333, 840];
+var sombra = new Sombra();
+var total = 0;
+foreach (var g in entradas) total += sombra.Atender(g).TaxaCentavos;
+Console.WriteLine($"total entregue: {total}");
+Console.WriteLine($"diferenças: {sombra.Difs} de {entradas.Length}");
+
+record Cotacao(int TaxaCentavos, long CalculadaEmMs);
+
+class Sombra
+{
+    public int Difs { get; private set; }
+
+    static Cotacao CotacaoAntiga(int gramas) =>
+        new((gramas * 3 + 50) / 100, 1000);
+
+    static Cotacao CotacaoNova(int gramas) => new(gramas * 3 / 100, 1007);
+
+    // quem chama recebe sempre a resposta antiga; a nova só é comparada
+    public Cotacao Atender(int gramas)
+    {
+        var entregue = CotacaoAntiga(gramas);
+        try
+        {
+            var nova = CotacaoNova(gramas);
+            if (entregue.TaxaCentavos != nova.TaxaCentavos)
+            {
+                Difs++;
+                Console.WriteLine($"DIFF gramas={gramas} "
+                    + $"antiga={entregue.TaxaCentavos} "
+                    + $"nova={nova.TaxaCentavos}");
+            }
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"sombra falhou: {e.Message}");
+        }
+        return entregue;
+    }
+}
+```
+
+```output
+DIFF gramas=250 antiga=8 nova=7
+DIFF gramas=333 antiga=10 nova=9
+total entregue: 76
+diferenças: 2 de 5
+```
+
+```notes
+22 = "O que quem chama recebe sempre vem do código antigo."
+26 = "Só a taxa é comparada. O horário do cálculo difere em toda requisição e fica de fora."
+36 = "Uma falha no código novo é registrada e nunca chega a quem chama."
 ```
 
 ## armadilha-sombra.txt
