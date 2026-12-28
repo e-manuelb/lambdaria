@@ -1,0 +1,37 @@
+# The Duel Arena, inside the plaza's arena building (M6 Task 11), 11 x 9
+# tiles. The boss arenas' walls and floor, a notice board on the back wall,
+# benches to wait on. Top wall above row 0 (wall pieces: wall=n), door on the
+# bottom wall (row 8). No spawn: players arrive through the plaza door, which
+# has no link yet (`plaza.map`), so nobody can get in until the client half.
+# Proposed by the designer for M6.
+#
+# Format: docs/adr/009-text-map-format.md (legend and map) and
+# docs/adr/019-map-object-layer.md (objects).
+legend
+: stone
+map
+:::::::::::
+:::::::::::
+:::::::::::
+:::::::::::
+:::::::::::
+:::::::::::
+:::::::::::
+:::::::::::
+:::::::::::
+objects
+door_interior 5,8 1x1 h=0 walk door=5,8 front=5,7 to=plaza:19,11
+wall_banner 1,0 1x1 h=60 walk wall=n
+wall_banner 9,0 1x1 h=60 walk wall=n
+brazier 1,1 1x1 h=5 solid
+brazier 9,1 1x1 h=5 solid
+floor_mark 3,3 1x1 h=0 walk
+floor_mark 7,3 1x1 h=0 walk
+brazier 1,7 1x1 h=5 solid
+brazier 9,7 1x1 h=5 solid
+# the board lists the duels going on: a tap on it (or the HUD button) opens the list
+notice_board 5,1 1x1 h=30 solid
+bench 1,3 1x1 h=15 seat facing=sw seats=1,3:sw
+bench 1,5 1x1 h=15 seat facing=sw seats=1,5:sw
+bench 9,3 1x1 h=15 seat facing=sw seats=9,3:sw
+bench 9,5 1x1 h=15 seat facing=sw seats=9,5:sw

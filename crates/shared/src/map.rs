@@ -1,8 +1,8 @@
 //! Tile maps written as text: the floor, one character per tile, and an
 //! object layer on top (buildings, trees, benches, furniture) with NPC
-//! spots. The open plaza, the study room, the JVM island with its arena,
-//! and the generic island with its arena (for every other island) are
-//! built in.
+//! spots. The open plaza, the study room, the Duel Arena, the JVM island with
+//! its arena, and the generic island with its arena (for every other island)
+//! are built in.
 //!
 //! A map file has up to three sections: a `legend` that gives each symbol a
 //! floor type, the `map` itself, one line per row, and an optional list of
@@ -819,7 +819,8 @@ impl MapSet {
             }
         }
         for (id, map) in &self.maps {
-            if map.spawn().is_none() && !entered.contains(&id.as_str()) {
+            let shut = NOT_OPEN_YET.contains(&id.as_str());
+            if map.spawn().is_none() && !entered.contains(&id.as_str()) && !shut {
                 return Err(LoadError::NoWayIn { id: id.clone() });
             }
             let sails = map.objects().iter().any(|o| o.sailing_front.is_some());
@@ -868,6 +869,14 @@ impl std::error::Error for LoadError {}
 pub const PLAZA: &str = "plaza";
 /// The id of the study room, the interior behind the Rust Academy's door.
 pub const STUDY_ROOM: &str = "study_room";
+/// The id of the Duel Arena, the interior of the plaza's arena building
+/// (M6).
+pub const DUEL_ARENA: &str = "duel_arena";
+/// Interiors the server has ready but no door leads into yet, so the rule
+/// that every interior needs a way in skips them. The Duel Arena waits for
+/// the client half of M6 Task 11, which links the plaza's arena door to it
+/// and empties this list.
+const NOT_OPEN_YET: [&str; 1] = [DUEL_ARENA];
 /// The id of the Java track's first island, JVM (spec 6.3).
 pub const ISLAND_JVM: &str = "island_jvm";
 /// The id of the JVM island's boss arena, behind its arena door.
@@ -892,6 +901,7 @@ pub fn maps() -> &'static MapSet {
         MapSet::load([
             (PLAZA, include_str!("../maps/plaza.map")),
             (STUDY_ROOM, include_str!("../maps/study_room.map")),
+            (DUEL_ARENA, include_str!("../maps/duel_arena.map")),
             (ISLAND_JVM, include_str!("../maps/island_jvm.map")),
             (ARENA_JVM, include_str!("../maps/arena_jvm.map")),
             (ISLAND_GENERIC, include_str!("../maps/island_generic.map")),

@@ -225,7 +225,7 @@ impl Destination {
     }
 
     /// The place this destination is, if it is one: the plaza, an island
-    /// or an arena (the study room is not a place).
+    /// or an arena (an interior, such as the study room, is not a place).
     pub fn place(&self) -> Option<Place> {
         match (self.kind, &self.island) {
             (RoomKind::Plaza, _) => Some(Place::Plaza),
@@ -237,7 +237,7 @@ impl Destination {
 }
 
 /// Where the door `link` leads from the room `from`, or `None` for a link
-/// to a map no room is made for. In the plaza and the study room, a link
+/// to a map no room is made for. In the plaza and its interiors, a link
 /// names its room by map (`RoomKind::of_map`). On an island or in its
 /// arena, the island's own maps lead to its own rooms: the arena door to
 /// the island's arena, the arena's way out back to the island. Asking
@@ -2203,6 +2203,56 @@ mod tests {
         let later = now + ms(60_000);
         let to = door_way(&room.name, room.map, member, later).expect("an open door");
         assert_eq!(to.kind, RoomKind::StudyRoom);
+    }
+
+    /// M6 Task 11: the arena's door on the plaza is still shut. Whatever a
+    /// tab sends from it, the answer is `Corrected` and the player stays, so
+    /// no screen waits for a room that does not come.
+    #[test]
+    fn the_duel_arena_door_is_still_shut() {
+        let mut room = Room::new(plaza_name(), lambdaria_shared::map::plaza());
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let door = pos(19, 10);
+        room.members.get_mut(&PlayerId(1)).unwrap().view.pos = door;
+
+        let (reply, mut answer) = oneshot::channel();
+        room.handle(Command::UseDoor {
+            id: PlayerId(1),
+            arena: Ok(()),
+            reply,
+        });
+        assert!(matches!(answer.try_recv(), Ok(Err(DoorRefused::Closed))));
+        assert_eq!(drain(&mut rx), [ServerMsg::Corrected { pos: door, seq: 0 }]);
+        assert_eq!(room.len(), 1);
+    }
+
+    /// M6: a link to the Duel Arena's map leads to that room, and its way out
+    /// back to the plaza, in front of the arena.
+    #[test]
+    fn the_duel_arena_door_pair_is_understood() {
+        let into = Link {
+            map: lambdaria_shared::map::DUEL_ARENA.to_string(),
+            at: pos(5, 7),
+        };
+        let to = door_destination(&plaza_name(), &into).expect("a room");
+        assert_eq!(to.kind, RoomKind::DuelArena);
+        assert_eq!(to.place(), None);
+
+        let map = lambdaria_shared::map::maps()
+            .get(lambdaria_shared::map::DUEL_ARENA)
+            .expect("the Duel Arena");
+        let out = map
+            .door_at(pos(5, 8))
+            .and_then(|door| door.link.as_ref())
+            .expect("the way out");
+        let from = RoomName {
+            key: RoomKind::DuelArena,
+            ..plaza_name()
+        };
+        let back = door_destination(&from, out).expect("the plaza");
+        assert_eq!(back.kind, RoomKind::Plaza);
+        assert_eq!(back.at, Some(pos(19, 11)));
     }
 
     fn jvm() -> IslandRef {

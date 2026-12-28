@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::friends::{InviteId, InviteKind};
-use lambdaria_shared::map::{Map, PLAZA, STUDY_ROOM, TilePos};
+use lambdaria_shared::map::{DUEL_ARENA, Map, PLAZA, STUDY_ROOM, TilePos};
 use lambdaria_shared::protocol::{
     DuelPlayer, Lang, Look, MasterId, MessageId, PlayerId, RoomKind, RoomName, ServerMsg,
 };
@@ -347,6 +347,9 @@ impl Rooms {
         // island in front of it.
         let kind = match host_room.key {
             RoomKind::Arena => RoomKind::Island,
+            // An older client cannot read a `Welcome` to the Duel Arena and
+            // would freeze on it, so a guest lands in the host's plaza.
+            RoomKind::DuelArena => RoomKind::Plaza,
             kind @ (RoomKind::Plaza | RoomKind::StudyRoom | RoomKind::Island) => kind,
         };
         let name = RoomName {
@@ -743,13 +746,19 @@ impl Rooms {
             studying,
             to,
         } = exit;
-        // Which map the room is on: the study room's, or the place's.
-        // The room only lets a guest go where one of these has a map, so
-        // neither lookup fails.
+        // Which map the room is on: an interior's, or the place's. The
+        // room only lets a guest go where one of these has a map, so neither
+        // lookup fails.
         let place = to.place();
         let map_id = match &place {
             Some(place) => map_of(place),
-            None => (to.kind == RoomKind::StudyRoom).then_some(STUDY_ROOM),
+            // Book ch. 6 (exhaustive match): every kind is named, so a new
+            // interior does not compile until it says which map it is.
+            None => match to.kind {
+                RoomKind::StudyRoom => Some(STUDY_ROOM),
+                RoomKind::DuelArena => Some(DUEL_ARENA),
+                RoomKind::Plaza | RoomKind::Island | RoomKind::Arena => None,
+            },
         };
         let Some(map) = map_id.and_then(|id| self.settings.maps.get(id)) else {
             return false;
@@ -1401,6 +1410,40 @@ mod tests {
         assert_eq!(rooms.join(Lang::Pt).key, (Lang::Pt, 2));
     }
 
+    /// M6: the Duel Arena is one room per plaza, as the study room is, and
+    /// whoever is in it still counts in the plaza's cap.
+    #[tokio::test]
+    async fn the_duel_arena_is_a_room_of_its_plaza() {
+        let rooms = rooms(2, 60_000);
+        let mut first = rooms.join(Lang::Pt);
+        let mut second = rooms.join(Lang::Pt);
+        go(&rooms, &mut first, RoomKind::DuelArena, None);
+        go(&rooms, &mut second, RoomKind::DuelArena, None);
+        assert_eq!(
+            *first.room(),
+            room_name(RoomKind::DuelArena, Lang::Pt, None)
+        );
+        assert!(first.inbox.same_channel(&second.inbox));
+        assert_eq!(
+            rooms.plazas.lock().unwrap()[&(Lang::Pt, 1)].interiors.len(),
+            1
+        );
+        let third = rooms.join(Lang::Pt);
+        assert_eq!(third.key, (Lang::Pt, 2), "Plaza 1 is full");
+    }
+
+    /// M6: an invite from the Duel Arena leads to its plaza, never inside,
+    /// since a tab from before M6 could not read where it was.
+    #[tokio::test]
+    async fn an_invite_from_the_duel_arena_lands_in_the_plaza() {
+        let rooms = rooms(50, 60_000);
+        let mut host = seated(&rooms, 1);
+        go(&rooms, &mut host, RoomKind::DuelArena, None);
+        // The guest is in that plaza already, so there is nowhere to go.
+        let guest = rooms.join(Lang::Pt);
+        assert!(matches!(rooms.reserve(&guest, 1, |_| Ok(())), Ok(None)));
+    }
+
     /// Moves `member` as a door or a boat does, once the room lets go.
     fn go(rooms: &Arc<Rooms>, member: &mut Membership, kind: RoomKind, island: Option<IslandRef>) {
         let (outbox, _rx) = mpsc::channel(8);
@@ -1452,7 +1495,7 @@ mod tests {
         assert!(moves.try_recv().is_ok());
         assert_eq!(shown(), Some(room_name(RoomKind::Plaza, Lang::Pt, None)));
 
-        let mut places = vec![(RoomKind::StudyRoom, None)];
+        let mut places = vec![(RoomKind::StudyRoom, None), (RoomKind::DuelArena, None)];
         for key in ["java/jvm", "rust/ownership", "python/basics"] {
             places.push((RoomKind::Island, Some(island(key))));
             places.push((RoomKind::Arena, Some(island(key))));

@@ -921,3 +921,31 @@ fn plaza_map_unchanged() {
     let ferryman = plaza.npcs().iter().find(|n| n.role == NpcRole::Ferryman);
     assert_eq!(ferryman.map(|n| n.at), Some(pos(19, 36)));
 }
+
+/// M6 Task 11: the Duel Arena is ready, with its way out to the plaza, and
+/// the plaza's arena door still leads nowhere, until the client half.
+#[test]
+fn the_duel_arena_is_ready_behind_a_door_still_shut() {
+    let set = maps();
+    let arena = set.get(DUEL_ARENA).expect("the Duel Arena");
+    assert_eq!((arena.width(), arena.height()), (11, 9));
+    assert_eq!(arena.spawn(), None);
+    assert_eq!(of_kind(arena, ObjectKind::NoticeBoard).len(), 1);
+
+    let building = of_kind(plaza(), ObjectKind::BuildingArena);
+    let outside = building[0].door.as_ref().expect("the arena has a door");
+    assert_eq!(outside.link, None);
+
+    let inside = of_kind(arena, ObjectKind::DoorInterior)[0]
+        .door
+        .as_ref()
+        .expect("the way out");
+    assert_eq!(
+        inside.link,
+        Some(Link {
+            map: PLAZA.to_string(),
+            at: outside.front
+        })
+    );
+    assert_connected(arena, inside.front);
+}
