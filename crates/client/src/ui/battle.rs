@@ -1672,7 +1672,7 @@ pub fn Battle(
 }
 
 /// Whether the panel starts again at its top left: on a new screen, attack or
-/// question. The result of the one on screen leaves it where it was.
+/// question. The result of the one on screen leaves its code where it was.
 fn starts_over(new_top: bool, new_moment: bool, play: &BattlePlay) -> bool {
     new_top || (new_moment && play.result().is_none())
 }
