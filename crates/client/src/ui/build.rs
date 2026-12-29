@@ -1,5 +1,5 @@
 //! Build mode's panel (M4.5 Task 10), in the look of the approved interface
-//! (M4.6 Tasks 18 and 19): the Project tab, where a player links a GitHub repository
+//! (M4.6 Tasks 18 and 19): the "Your project" tab, where a player links a GitHub repository
 //! made from the track's template and follows its stages, beside the Bench
 //! tab (`ui/workshop.rs`) and the On call tab (`ui/incidents.rs`).
 //!
@@ -94,7 +94,7 @@ fn phase_of(unlinks: &[(Track, UnlinkPhase)], track: Track) -> UnlinkPhase {
         .unwrap_or_default()
 }
 
-/// How the panel opens: on the Project tab with nothing typed, unless a
+/// How the panel opens: on the "Your project" tab with nothing typed, unless a
 /// debug view (`debug.rs`) asks for one of its states.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Start {
@@ -433,7 +433,7 @@ fn body(
     }
 }
 
-/// The controls that are still there after the Project tab is redrawn.
+/// The controls that are still there after the "Your project" tab is redrawn.
 const KEPT: [&str; 3] = [".bm-check button", ".bm-unlink button", ".bm-show input"];
 
 /// Before the open tab is redrawn: if the focus is on something of it, that
@@ -457,7 +457,7 @@ pub(super) fn return_focus(control: Option<&str>) {
     give_focus(control.and_then(find).or_else(open_tab));
 }
 
-/// The Project tab of `track` for this panel's account.
+/// The "Your project" tab of `track` for this panel's account.
 fn tab_of(ctx: Ctx, screen: &BuildScreen, track: Track) -> ProjectTab<'_> {
     ctx.workshop.with(|w| project_tab(screen, track, w))
 }
@@ -510,7 +510,7 @@ fn refusal_text(ctx: Ctx, track_name: &str, refused: &LinkRefused) -> String {
     )
 }
 
-/// The Project tab before a link: create the repository, then paste its
+/// The "Your project" tab before a link: create the repository, then paste its
 /// address. `busy_until`: GitHub is busy for the whole screen.
 fn not_linked_view(ctx: Ctx, track: Track, busy_until: Option<String>) -> AnyView {
     let l = ctx.lang;
@@ -754,7 +754,7 @@ fn unlink_answered(ctx: Ctx, track: Track, answer: Result<(), ApiError>) -> bool
     ctx.question.try_get_untracked().flatten() == Some(track)
 }
 
-/// The Project tab of a linked project, from top to bottom: the repository,
+/// The "Your project" tab of a linked project, from top to bottom: the repository,
 /// what comes next, the stages, "Check my tests" and the options.
 fn linked_view(ctx: Ctx, project: &ProjectView) -> AnyView {
     let l = ctx.lang;
@@ -1126,6 +1126,28 @@ pub(super) mod tests {
     fn github_busy() -> CheckRefused {
         CheckRefused::GitHubBusy {
             retry_at: RETRY_AT.into(),
+        }
+    }
+
+    /// The words the player reads: the button that opens the window and the
+    /// window's title say the same, and the Bench keeps a name of its own.
+    /// Book ch. 11 (tests): the texts come from the Fluent files, so a new
+    /// wording there has to pass here.
+    #[test]
+    fn workshop_names_in_both_languages() {
+        for (lang, workshop, project, bench) in [
+            (Lang::Pt, "Oficina", "Seu projeto", "Bancada"),
+            (Lang::En, "Workshop", "Your project", "Bench"),
+        ] {
+            assert_eq!(crate::i18n::t(lang, "hud-build"), workshop);
+            assert_eq!(t(lang, "build-title"), workshop);
+            assert_eq!(t(lang, "build-tab-project"), project);
+            assert_eq!(t(lang, "build-tab-workshop"), bench);
+            // The two texts that send the player to that tab name it.
+            for key in ["oncall-no-project", "oncall-go-project"] {
+                let text = t(lang, key);
+                assert!(text.contains(project), "{key}: {text}");
+            }
         }
     }
 

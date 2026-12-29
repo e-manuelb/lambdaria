@@ -60,7 +60,7 @@ const PANEL_SHARED: [&str; 31] = [
     "sanction-message",
 ];
 
-/// The same for the project panel (Project, Bench and On call), a program of
+/// The same for the project panel (Your project, Bench and On call), a program of
 /// its own too.
 const PROJECT_SHARED: [&str; 40] = [
     "at-time",

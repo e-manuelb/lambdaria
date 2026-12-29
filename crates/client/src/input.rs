@@ -587,7 +587,7 @@ pub enum KeyIntent {
     /// B: open the backpack (M3 Task 18), as its button's hint says.
     OpenBackpack,
     /// P: open build mode's project screen (M4.5 Task 10), for an account
-    /// that has the Project button.
+    /// that has the Workshop button.
     OpenProject,
     /// Esc in a text field: leave it, back to walking.
     LeaveField,

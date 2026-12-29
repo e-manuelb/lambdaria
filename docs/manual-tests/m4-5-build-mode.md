@@ -101,15 +101,15 @@ imported. Alice's cookie is used for the `curl` calls below
 
 - [ ] **A1.5 The entry point (client).**
   - Steps: with the fixture project file in `content/` (Task 4), open the
-    game as Alice and as Guest. Look for the "Project" button in the HUD
+    game as Alice and as Guest. Look for the "Workshop" button in the HUD
     (key P).
-  - Expected: Guest sees no button; Alice sees it, and it opens "Build
-    mode" with the Project tab. Without a project file for her track and
-    without workshop exercises, the button is hidden.
+  - Expected: Guest sees no button; Alice sees it, and it opens the
+    "Workshop" window with the "Your project" tab. Without a project file for her track and
+    without Bench exercises, the button is hidden.
 
 - [ ] **A1.6 Link refusals and a linked project (needs a GitHub test
   repository).**
-  - Steps: in the Project tab, paste a bad address, a private repository,
+  - Steps: in the "Your project" tab, paste a bad address, a private repository,
     someone else's repository and a repository not made from the template;
     then link a good one; press "Check my tests" twice in a row.
   - Expected: each refusal shows its own text (PT and EN); the good one
@@ -139,7 +139,7 @@ imported. Alice's cookie is used for the `curl` calls below
   - Steps: with 0, 1 and all stages passed, open Alice's profile and her
     player card from Bob's browser.
   - Expected: insignias and project XP appear separately from lesson XP: on
-    the "You" tab of the profile under "Project", as "100 project XP · 1
+    the "You" tab of the profile under "Workshop", as "100 project XP · 1
     badge"; on the card under "Project · 1 badge", "Project · 2 badges" and
     so on;
     nothing for a guest or an account with no insignia; project XP appears
@@ -163,10 +163,10 @@ the header.
 
 - [P] **A2.2 The entry point.**
   - Steps: sign in on staging with GitHub (and once as a guest); look for
-    the "Project" button in the HUD and press P.
+    the "Workshop" button in the HUD and press P.
   - Expected: the guest has no button, and P does nothing. The account has
-    the button because of the Python workshop exercises (Task 17), although
-    there is no project file yet; the Project tab says the track's project
+    the button because of the Python Bench exercises (Task 17), although
+    there is no project file yet; the "Your project" tab says the track's project
     has not opened. On a SHA before Task 17, the account has no button
     either.
   - Note: QA, 2026-12-21, staging at `ab8bc17`.
@@ -199,12 +199,12 @@ done marks are only there.
 ### B1. The list and the download
 
 - [P] **B1.1 A guest has no way in.**
-  - Steps: enter as a guest; look for the "Project" button and press P.
+  - Steps: enter as a guest; look for the "Workshop" button and press P.
   - Expected: no button, no panel, and no request to `/content/workshop/`
     or `/runtimes/`.
 
 - [P] **B1.2 The list.**
-  - Steps: as the account, open Project, then the Bench tab, in English
+  - Steps: as the account, open the Workshop, then the Bench tab, in English
     and in Portuguese.
   - Expected: the five Python exercises with their titles in the account's
     language, "0 of 5 done", and the note that done marks stay in this
@@ -366,10 +366,10 @@ debug views, and the whole path with a real repository in D6.
     `crates/client/src/debug.rs` (its incident titles are not the catalog's),
     and nothing is sent to the server.
   - Expected, by state (EN / PT):
-    - `oncall-no-project`: "Link your project in the Project tab to get
-      tickets." / "Vincule seu projeto na aba Projeto para receber
-      chamados.", and the button "Open the Project tab" / "Abrir a aba
-      Projeto".
+    - `oncall-no-project`: "Link your project in the “Your project” tab to
+      get tickets." / "Vincule seu projeto na aba “Seu projeto” para receber
+      chamados.", and the button "Open the “Your project” tab" / "Abrir a
+      aba “Seu projeto”".
     - `oncall-list`: rows "solved" / "resolvido" and "waiting for you" /
       "esperando você", each with "See issue #{ $n }" / "Ver a issue
       #{ $n }"; "new" / "novo" with "Open the issue on GitHub" / "Abrir a
@@ -399,9 +399,9 @@ debug views, and the whole path with a real repository in D6.
 
 - [P] **C4 On call without a project, real data.** *Who: one local account.*
   - Steps: as Alice, with the content imported and no linked project, open
-    Project (key P), then the "On call" tab.
+    the Workshop (key P), then the "On call" tab.
   - Expected: the `oncall-no-project` text of C3 and the button that goes to
-    the Project tab.
+    the "Your project" tab.
   - Note: QA, 2026-12-22, code of `e6aac0e`.
 
 ## D. Slices (a) and (c) on staging with the published template
@@ -479,7 +479,7 @@ Client `https://staging.lambdaria.dev`, server
 
 - [ ] **D2 Link refusals, then a good link.** *Who: two accounts (A in
   Portuguese, B in English).*
-  - Steps: in Project, paste in turn, pressing "Vincular" / "Link":
+  - Steps: in "Your project", paste in turn, pressing "Vincular" / "Link":
     `not a url`; the address of a private repository (A: R3); someone else's
     repository (`https://github.com/lambdaria/lambdaria-project-rust`); a
     repository of one's own not made from the template (A: R2; B: R5). Then link the good one (A: R1; B: R4).
@@ -514,7 +514,7 @@ Client `https://staging.lambdaria.dev`, server
     ```
 
   - Expected: `409` with `{"kind":"already_linked"}`, without a call to
-    GitHub. After a reload the Project tab still shows R1.
+    GitHub. After a reload the "Your project" tab still shows R1.
   - Note: QA, 2026-12-22, staging at `fcaa3bf`. Account A, in Portuguese: P.
     Account B, in English: NOT RUN, no second account.
 
@@ -524,7 +524,7 @@ Client `https://staging.lambdaria.dev`, server
     (tab Actions; if there is no run, "Run workflow" on `lambdaria`), press
     "Conferir meus testes". Then win the island `rust/fundamentals`: finish the
     chapters of the masters its boss asks for, enter the arena and beat the
-    boss. Then reload the page and open the Project panel, or press
+    boss. Then reload the page and open the Workshop, or press
     "Conferir meus testes" (at most one check every 2 minutes). Since PR #366,
     closing the panel and opening it again is enough too.
   - Expected: first, stage 0 reads "Esperando a ilha" ("Waiting for the
@@ -605,7 +605,7 @@ Client `https://staging.lambdaria.dev`, server
 - [ ] **D7 Export, then unlink.** *Who: account A, and C for the card. Run
   after D6 and D8: it removes the results.*
   - Steps: profile, "Seus dados", "Baixar meus dados"; look at `build_projects` and
-    `build_results` in the file. In Project, "Desvincular" and then
+    `build_results` in the file. In "Seu projeto", "Desvincular" and then
     "Cancelar"; again, and confirm. Download the data again. C opens A's
     player card.
   - Expected: before, `build_projects` lists R1 (track, full name, default
@@ -647,18 +647,18 @@ Client `https://staging.lambdaria.dev`, server
 - [ ] **D10 Tracks without a project (owner's rule).** *Who: one account (B,
   before linking R4).*
   - Steps: with the track Java (chosen at the first sign-in, or set by sailing
-    to the Java island), open the panel on Project and on "On call". Repeat
+    to the Java island), open the panel on "Your project" and on "On call". Repeat
     with the track Kotlin (sail to its first island). Then sail to
     `rust/fundamentals`: it sets the track back to Rust, which D2 needs.
-  - Expected: Project shows "This track’s project has not opened yet."; "On
-    call" shows "Link your project in the Project tab to get tickets." and
-    its button leads to the Project tab. No blank panel, no text key, no Rust
+  - Expected: "Your project" shows "This track’s project has not opened yet."; "On
+    call" shows "Link your project in the “Your project” tab to get tickets."
+    and its button leads to the "Your project" tab. No blank panel, no text key, no Rust
     link form.
   - Note: 2026-12-22, partial.
     - Staging, at `96624416`: one Java-track account, in Portuguese, on a
       desktop. With the Java chip and with the Python chip, both tabs show the
       right text and the button to the Project tab (Python also offers the
-      Workshop).
+      Bench).
     - **Local, not staging**, at `276e927`, with `dev-login` accounts, a
       release build of the client and headless Chrome: Java and Kotlin in
       English at 1000x800; Java and Kotlin in English and in Portuguese on an
@@ -737,8 +737,8 @@ Client `https://staging.lambdaria.dev`, server
   - Steps: during the items above, before D7 removes the states, at the tested
     SHA, desktop 1000x800 and phones 390x844 and 360x800,
     day and night, PT and EN:
-    - the HUD with the "Project" button (account) and without it (guest);
-    - the Project tab: no project, a refused link, linked (waiting, passed,
+    - the HUD with the "Workshop" button (account) and without it (guest);
+    - the "Your project" tab: no project, a refused link, linked (waiting, passed,
       failed, not checked), too soon, the unlink dialog, the switch off and
       on, a track with no project;
     - the Bench tab: the list, the download card and an exercise;
@@ -761,7 +761,7 @@ Client `https://staging.lambdaria.dev`, server
       Portuguese, day, 1000x800).
 
 - [ ] **D16 A tab left open during a deploy.** *Who: one account (A).*
-  - Steps: before a merge deploys, sign in, open the Project panel and leave
+  - Steps: before a merge deploys, sign in, open the Workshop and leave
     the tab open. After the deploy, without reloading, look at the panel and
     the connection status, then press "Conferir meus testes". Record both SHAs
     (D1).
@@ -776,25 +776,25 @@ Client `https://staging.lambdaria.dev`, server
 
 ## E. The panel's own file
 
-The panel (Project, Bench and On call) is downloaded the first time a player
+The panel (Your project, Bench and On call) is downloaded the first time a player
 opens it. Keep the network tab open, filtered by `/project/`.
 
 - [ ] **E1 Who downloads it.** A guest enters and opens every menu: no request.
-  An account that has the Project button does the same without pressing it: no
+  An account that has the Workshop button does the same without pressing it: no
   request. The button, or P, then asks for `project.js` and `project_bg.wasm`,
   once; closed and opened again, it asks for neither.
-- [ ] **E2 On its way.** With the network throttled, press "Project": the window
+- [ ] **E2 On its way.** With the network throttled, press "Workshop": the window
   is there at once with "Loading…", and the keys do not move the player. When
   the panel comes it takes its place and has the focus. Closed before that (the
   close button, Escape, a tap outside), nothing opens later, and the focus is on
-  the Project button.
+  the Workshop button.
 - [ ] **E3 It did not come.** Block `/project/*` and press it: the window says it
   could not load, with "Try again". Allow it again and press the button: both
   files are asked for again, and the panel opens. When nothing comes for 30
   seconds, the same text shows.
 - [ ] **E4 One step at a time.** In an exercise, or with the download card open,
   Escape goes back to the list; the next one closes the panel, with the focus on
-  the Project button. L and B open their windows, and the panel is gone.
+  the Workshop button. L and B open their windows, and the panel is gone.
 - [ ] **E5 It remembers.** Type in an exercise, close the panel and open it
   again: the code is there. Close it during a run: the run stops. Sign out and
   enter with another account: nothing of the first one shows.

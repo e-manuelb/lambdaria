@@ -649,7 +649,7 @@ pub fn App() -> impl IntoView {
     let track = RwSignal::new(None::<ContentTrack>);
     // Build mode (M4.5 Task 10): the answer of `GET /me/build` for an
     // account (`None` before it, for a guest, or when it failed), and the
-    // tracks that have exercises (Task 17). The HUD shows the Project button
+    // tracks that have exercises (Task 17). The HUD shows the Workshop button
     // only when one of them has something to show.
     let build = RwSignal::new(None::<BuildScreen>);
     // A number that changes when `build` was written since the last read,
@@ -1981,7 +1981,7 @@ pub fn App() -> impl IntoView {
         // language is set first so the "moved" notice speaks the account's.
         lang.set(chosen);
         claim(false, Box::new(move || play(chosen)));
-        // The project screen's state, for the HUD's Project button. A
+        // The project screen's state, for the HUD's Workshop button. A
         // debug build's `?build=` view brings its own (`debug.rs`).
         #[cfg(debug_assertions)]
         if crate::debug::has_build_demo(&window().location().search().unwrap_or_default()) {
@@ -2781,7 +2781,7 @@ pub fn App() -> impl IntoView {
         }
         load_techniques();
     };
-    // Build mode's panel (M4.5 Task 10), on the Project tab.
+    // Build mode's panel (M4.5 Task 10), on the "Your project" tab.
     let open_build = move || {
         pop.set(None);
         profile_open.set(false);
@@ -3360,7 +3360,7 @@ pub fn App() -> impl IntoView {
     };
     // Lessons and Backpack, right of the account button (a guest has none),
     // the backpack with the badge of the reviews due (accounts only); then
-    // the Project button (M4.5 Task 10): accounts only, and only when a
+    // the Workshop button (M4.5 Task 10): accounts only, and only when a
     // track has a project or workshop exercises.
     let badge = Memo::new(move |_| {
         let guest = account.with(Option::is_none);

@@ -610,8 +610,8 @@ Checklist, on staging, on desktop, on a real iPhone or Android phone and at 360 
 
 **Files:** modify both `main.ftl`, `src/ui/build.rs` (tests), `docs/manual-tests/*.md` where a step quotes an old name.
 
-- [ ] The button and the screen become **Oficina** and the "Projeto" tab becomes **Seu projeto** (EN: Workshop, Your project). "Desvincular" stays.
-- [ ] Check that no legal text quotes an old name.
+- [x] The button and the screen become **Oficina** and the "Projeto" tab becomes **Seu projeto** (EN: Workshop, Your project). "Desvincular" stays.
+- [x] Check that no legal text quotes an old name.
 
 **Tests (host):** `workshop_names_in_both_languages` (new) reads the button and the tab from the Fluent files. `menu_labels_match_the_privacy_policy` passes unchanged: the policy still quotes "Download my data" and "Delete my account".
 

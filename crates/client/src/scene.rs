@@ -3013,7 +3013,7 @@ fn draw_footprints(ctx: &CanvasRenderingContext2d, map: &Map) {
 /// open. A hidden panel is left out (`takes_room`).
 fn hud_panels() -> (Vec<Rect>, bool) {
     // `.place` is the panel with the place's name, `.hud-row` the account,
-    // Lessons, Backpack and Project buttons under it, `.tsts` the progress
+    // Lessons, Backpack and Workshop buttons under it, `.tsts` the progress
     // notices, `.mini-btn` and `.mini-map` the minimap's button and panel.
     const PANELS: [&str; 11] = [
         ".place",

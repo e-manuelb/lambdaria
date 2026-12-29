@@ -3,7 +3,7 @@
 # `workshop-*` are the Bench tab's. A text here may name one of `main.ftl`; one
 # there cannot name one of these, and no key is in both.
 
-build-tab-project = Project
+build-tab-project = Your project
 build-tab-workshop = Bench
 build-tab-oncall = On call
 build-track = { $track } track
@@ -91,8 +91,8 @@ workshop-run-timeout = Stopped after { $s } s: the code took too long (endless l
 workshop-marked-toast = Exercise marked as done in this browser.
 workshop-mark-not-kept = This browser did not let us keep the mark: it goes away on reload.
 oncall-intro = Practice tickets on your own project. Each one opens an issue in your repository: you fix it and close it with a commit.
-oncall-no-project = Link your project in the Project tab to get tickets.
-oncall-go-project = Open the Project tab
+oncall-no-project = Link your project in the “Your project” tab to get tickets.
+oncall-go-project = Open the “Your project” tab
 # The list of tickets (M4.5 Task 20). A ticket still open says only that it
 # waits for the player: the game does not know why its tests are not green.
 oncall-give-me = Give me a ticket

@@ -658,8 +658,8 @@ crossing-route-aria = Crossing: { $pct } %
 
 # Build mode: the HUD's button, and what the players' other screens show too.
 # The project panel's own texts are in `project.ftl`.
-hud-build = Project
-build-title = Build mode
+hud-build = Workshop
+build-title = Workshop
 build-external = { $label } (opens GitHub in a new tab)
 build-unlink = Unlink
 # Build mode on the profile (M4.5 Task 11): the insignias and the project

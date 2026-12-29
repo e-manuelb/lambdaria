@@ -662,8 +662,8 @@ crossing-route-aria = Travessia: { $pct } %
 
 # Build mode: the HUD's button, and what the players' other screens show too.
 # The project panel's own texts are in `project.ftl`.
-hud-build = Projeto
-build-title = Modo construção
+hud-build = Oficina
+build-title = Oficina
 build-external = { $label } (abre o GitHub numa nova aba)
 build-unlink = Desvincular
 # Build mode on the profile (M4.5 Task 11): the insignias and the project
