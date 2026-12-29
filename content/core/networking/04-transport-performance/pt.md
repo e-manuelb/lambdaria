@@ -327,6 +327,48 @@ bytes   conexão nova      conexão quente
 17 = "Slow start: a janela dobra a cada ida e volta. O modelo não tem perda nem limite do receptor."
 ```
 
+```ruby name=inicio_lento.rb
+MSS = 1460
+JANELA_INICIAL = 10
+JANELA_QUENTE = 64
+RTT_MS = 50
+RTTS_DE_ABERTURA = 2
+
+def rodadas(bytes, janela)
+  enviado = 0
+  (1..).find do
+    enviado += janela * MSS
+    janela *= 2
+    enviado >= bytes
+  end
+end
+
+puts "bytes   conexao nova      conexao quente"
+[8_000, 14_000, 15_000, 60_000, 200_000].each do |bytes|
+  fria = rodadas(bytes, JANELA_INICIAL)
+  quente = rodadas(bytes, JANELA_QUENTE)
+  puts format("%<bytes>-7d %<fria>d RTT, %<fria_ms>3d ms      " \
+              "%<quente>d RTT, %<quente_ms>3d ms",
+              bytes:, fria:, fria_ms: (RTTS_DE_ABERTURA + fria) * RTT_MS,
+              quente:, quente_ms: quente * RTT_MS)
+end
+```
+
+```output
+bytes   conexao nova      conexao quente
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+2 = "A primeira rajada: 10 segmentos de 1.460 bytes, uns 14.600 bytes."
+5 = "Handshake do TCP mais o do TLS 1.3: duas idas e voltas antes do pedido."
+11 = "Slow start: a janela dobra a cada ida e volta. O modelo não tem perda nem limite do receptor."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c1-incident-1}}
@@ -670,6 +712,48 @@ C         79 ms      36 ms
 22 = "Uma fila por stream: espera só os pacotes anteriores deste stream."
 ```
 
+```ruby name=cabeca_de_fila.rb
+IDA_MS = 25
+RTT_MS = 50
+
+Pacote = Data.define(:fluxo, :enviado_em, :perdido) do
+  def chegada = enviado_em + IDA_MS + (perdido ? RTT_MS : 0)
+end
+
+envios = (1..4).to_a.product(%w[A B C])
+fio = envios.map.with_index do |(seq, fluxo), i|
+  Pacote.new(fluxo:, enviado_em: i, perdido: fluxo == "B" && seq == 2)
+end
+
+uma_fila = {}
+por_fluxo = Hash.new(0)
+corrente = 0
+fio.each do |p|
+  corrente = [corrente, p.chegada].max
+  uma_fila[p.fluxo] = corrente
+  por_fluxo[p.fluxo] = [por_fluxo[p.fluxo], p.chegada].max
+end
+
+puts "fluxo   uma fila  fila por fluxo"
+uma_fila.each do |fluxo, ms|
+  puts format("%<fluxo>s       %<uma>4d ms    %<cada>4d ms",
+              fluxo:, uma: ms, cada: por_fluxo[fluxo])
+end
+```
+
+```output
+fluxo   uma fila  fila por fluxo
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+10 = "Só o segundo pacote do stream B se perde. Ele chega um RTT atrasado."
+17 = "Uma fila: nada é entregue antes de tudo o que foi enviado antes ter chegado."
+19 = "Uma fila por stream: espera só os pacotes anteriores deste stream."
+```
+
 ## incidente-celular.log
 
 {{quiz:c2-incident-1}}
@@ -963,6 +1047,32 @@ rtt     janela precisa   vazão
 ```notes
 5 = "Ilustrativo: uma janela fixa de 64 KB."
 11 = "Janela / RTT: o teto de uma conexão, seja qual for o link."
+```
+
+```ruby name=janela.rb
+JANELA_BYTES = 65_536
+ENLACE_MBIT = 1_000
+
+puts "rtt     janela precisa   vazao"
+[1, 20, 80, 150].each do |rtt|
+  precisa = ENLACE_MBIT * 1e6 / 8 * rtt / 1000
+  limite = JANELA_BYTES * 8 / (rtt / 1000.0) / 1e6
+  puts format("%<rtt>3d ms  %<kb>8.0f KB     %<mbit>6.1f Mbit/s",
+              rtt:, kb: precisa / 1024, mbit: [ENLACE_MBIT, limite].min)
+end
+```
+
+```output
+rtt     janela precisa   vazao
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+1 = "Ilustrativo: uma janela fixa de 64 KB."
+7 = "Janela / RTT: o teto de uma conexão, seja qual for o link."
 ```
 
 ## incidente-replicacao.log

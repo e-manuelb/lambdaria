@@ -471,6 +471,60 @@ xqzv: 4 tokens [x, q, z, v]
 35 = "Uma palavra nunca vista cai em pedaços conhecidos, e um texto aleatório em letras soltas."
 ```
 
+```ruby name=tokens.rb
+# cola todo par vizinho (esquerdo, direito) em um pedaco so
+def colar!(pedacos, esquerdo, direito)
+  i = 0
+  while i + 1 < pedacos.size
+    pedacos[i, 2] = esquerdo + direito if pedacos[i, 2] == [esquerdo, direito]
+    i += 1
+  end
+end
+
+# texto de treino: palavra -> quantas vezes aparece
+CORPUS = {
+  "order" => 5, "orders" => 4, "ordered" => 3,
+  "reorder" => 2, "border" => 1
+}.freeze
+
+palavras = CORPUS.keys.to_h { [it, it.chars] }
+regras = (1..6).map do |rodada|
+  # conta cada par vizinho, pesado pela frequencia da palavra
+  pares = Hash.new(0)
+  palavras.each do |palavra, pedacos|
+    pedacos.each_cons(2) { pares[it] += CORPUS[palavra] }
+  end
+  # ordena antes: no empate, vence o primeiro em ordem alfabetica
+  (a, b), vezes = pares.sort.max_by(&:last)
+  palavras.each_value { colar!(it, a, b) }
+  puts "regra #{rodada}: #{a} + #{b} -> #{a}#{b} (#{vezes}x)"
+  [a, b]
+end
+
+# as mesmas regras, na mesma ordem, em palavras novas
+%w[ordering reordered xqzv].each do |palavra|
+  pedacos = palavra.chars
+  regras.each { |a, b| colar!(pedacos, a, b) }
+  puts "#{palavra}: #{pedacos.size} tokens [#{pedacos.join(", ")}]"
+end
+```
+
+```output
+regra 1: d + e -> de (15x)
+regra 2: de + r -> der (15x)
+regra 3: o + r -> or (15x)
+regra 4: or + der -> order (15x)
+regra 5: order + s -> orders (4x)
+regra 6: e + d -> ed (3x)
+ordering: 4 tokens [order, i, n, g]
+reordered: 4 tokens [r, e, order, ed]
+xqzv: 4 tokens [x, q, z, v]
+```
+
+```notes
+31 = "Uma palavra nova cai em pedaços conhecidos, e uma string aleatória em caracteres soltos."
+```
+
 ## trap-budget.java
 
 {{quiz:c1-trap-1}}
@@ -854,6 +908,53 @@ vetor novo: [0.47, 0.39]
 27 = "A máscara causal faz só os tokens anteriores contarem: são n(n+1)/2 pares, não n vezes n."
 ```
 
+```ruby name=atencao.rb
+def produto(esquerdo, direito)
+  esquerdo.zip(direito).sum { |x, y| x * y }
+end
+
+def softmax(notas)
+  exps = notas.map { Math.exp(it) }
+  total = exps.sum
+  exps.map { it / total }
+end
+
+palavras = %w[o reembolso falhou]
+# uma chave e um valor por token (escolhidos a mao, 2 numeros)
+chaves = [[0.1, 0.2], [1.0, 0.5], [0.9, 0.9]]
+valores = [[0.0, 0.1], [1.0, 0.0], [0.2, 0.8]]
+# a consulta do ultimo token: o que ele procura
+consulta = [1.0, 1.0]
+
+# nota = consulta . chave, dividida por raiz(largura)
+pesos = softmax(chaves.map { produto(consulta, it) / Math.sqrt(2) })
+palavras.zip(pesos) do |palavra, peso|
+  puts format("%<palavra>-9s peso %<peso>.2f", palavra:, peso:)
+end
+novo = valores.transpose.map { produto(pesos, it) }
+puts "vetor novo: [#{novo.map { format("%.2f", it) }.join(", ")}]"
+
+# cada token so olha para tras: n(n+1)/2 pares por cabeca
+[1_000, 2_000, 4_000].each do |n|
+  puts "#{n} tokens: #{n * (n + 1) / 2} pares"
+end
+```
+
+```output
+o         peso 0.16
+reembolso peso 0.38
+falhou    peso 0.46
+vetor novo: [0.47, 0.39]
+1000 tokens: 500500 pares
+2000 tokens: 2001000 pares
+4000 tokens: 8002000 pares
+```
+
+```notes
+19 = "Dividir pela raiz da largura mantém as notas pequenas, e o softmax não se concentra num token só."
+28 = "A máscara causal é o motivo de só os tokens anteriores contarem: os pares são n(n+1)/2, não n vezes n."
+```
+
 ## incident-slow-start.log
 
 {{quiz:c2-incident-1}}
@@ -1139,6 +1240,40 @@ incerto  p=0.5: guarda 2 de 6, renormalizado: 0.62 0.38
 18 = "A soma acumulada é o corte: fica o menor grupo cuja probabilidade chega a p."
 ```
 
+```ruby name=amostrador.rb
+# guarda os tokens mais provaveis ate a soma chegar no alvo
+def nucleo(ordenadas, alvo)
+  soma = 0.0
+  corte = ordenadas.find_index { (soma += it) >= alvo }
+  corte ? ordenadas.take(corte + 1) : ordenadas
+end
+
+def mostrar(rotulo, ordenadas, alvo)
+  mantidas = nucleo(ordenadas, alvo)
+  total = mantidas.sum
+  novas = mantidas.map { format(" %.2f", it / total) }.join
+  puts "#{rotulo} p=#{alvo}: guarda #{mantidas.size} " \
+       "de #{ordenadas.size}, renormalizado:#{novas}"
+end
+
+# probabilidades ja ordenadas, da maior para a menor
+certo = [0.90, 0.05, 0.02, 0.01, 0.01, 0.01]
+incerto = [0.40, 0.25, 0.15, 0.10, 0.06, 0.04]
+mostrar("certo   ", certo, 0.85)
+mostrar("incerto ", incerto, 0.85)
+mostrar("incerto ", incerto, 0.5)
+```
+
+```output
+certo    p=0.85: guarda 1 de 6, renormalizado: 1.00
+incerto  p=0.85: guarda 4 de 6, renormalizado: 0.44 0.28 0.17 0.11
+incerto  p=0.5: guarda 2 de 6, renormalizado: 0.62 0.38
+```
+
+```notes
+4 = "A soma corrente é o corte: o conjunto é o menor cujas chances chegam a p."
+```
+
 ## incident-invented-flag.txt
 
 {{quiz:c3-incident-1}}
@@ -1354,6 +1489,37 @@ por token: 128 KiB
 
 ```notes
 11 = "Os pesos ocupam a parte deles da memória da GPU. O cache precisa caber no que sobra."
+```
+
+```ruby name=cache_kv.rb
+# modelo ilustrativo, nao e um produto real
+CAMADAS = 32
+CABECAS_KV = 8
+TAMANHO_CABECA = 128
+BYTES = 2
+LIVRE_GIB = 24 # memoria que sobra depois dos pesos
+
+# uma chave e um valor, por camada, por cabeca, por token
+por_token = 2 * CAMADAS * CABECAS_KV * TAMANHO_CABECA * BYTES
+puts "por token: #{por_token / 1024} KiB"
+
+[1_000, 8_000, 32_000].each do |tokens|
+  seq_gib = por_token * tokens / (1024.0**3)
+  chats = (LIVRE_GIB / seq_gib).floor
+  puts format("%<tokens>d tokens: %<gib>.2f GiB por chat, " \
+              "cabem %<chats>d chats", tokens:, gib: seq_gib, chats:)
+end
+```
+
+```output
+por token: 128 KiB
+1000 tokens: 0.12 GiB por chat, cabem 196 chats
+8000 tokens: 0.98 GiB por chat, cabem 24 chats
+32000 tokens: 3.91 GiB por chat, cabem 6 chats
+```
+
+```notes
+6 = "Os pesos ocupam a sua parte da memória da GPU. O cache precisa caber no que sobra."
 ```
 
 ## incident-oom.log
@@ -1671,6 +1837,55 @@ com cache: 0.0031
 ```notes
 8 = "Ler os pesos é a parte fixa de cada passo. Cada chat a mais acrescenta pouco."
 25 = "O cache de prefixo cobra o começo repetido por um preço menor. A economia só existe se o começo for idêntico."
+```
+
+```ruby name=servindo.rb
+# ilustrativo: um passo de decode le os pesos uma vez
+PASSO_BASE_MS = 20.0
+POR_CHAT_MS = 0.5
+
+[1, 8, 32, 64].each do |lote|
+  passo = PASSO_BASE_MS + (POR_CHAT_MS * lote)
+  puts format("lote %<lote>2d: %<cada>.0f tokens/s por chat, " \
+              "%<total>.0f no total",
+              lote:, cada: 1000 / passo, total: lote * 1000 / passo)
+end
+
+# pesos de um modelo de 8 bilhoes de parametros
+[16, 8, 4].each do |bits|
+  puts "#{bits} bits: #{8_000_000_000 * bits / 8 / 1_000_000_000} GB"
+end
+
+# preco ilustrativo por milhao de tokens
+ENTRADA = 1.00
+EM_CACHE = 0.10
+SAIDA = 4.00
+PREFIXO = 5_000
+NOVO = 1_000
+RESPOSTA = 400
+
+geracao = RESPOSTA * SAIDA / 1e6
+sem = ((PREFIXO + NOVO) * ENTRADA / 1e6) + geracao
+com = (PREFIXO * EM_CACHE / 1e6) + (NOVO * ENTRADA / 1e6) + geracao
+puts format("sem cache: %.4f", sem)
+puts format("com cache: %.4f", com)
+```
+
+```output
+lote  1: 49 tokens/s por chat, 49 no total
+lote  8: 42 tokens/s por chat, 333 no total
+lote 32: 28 tokens/s por chat, 889 no total
+lote 64: 19 tokens/s por chat, 1231 no total
+16 bits: 16 GB
+8 bits: 8 GB
+4 bits: 4 GB
+sem cache: 0.0076
+com cache: 0.0031
+```
+
+```notes
+6 = "Ler os pesos é a parte fixa de todo passo. Cada chat a mais acrescenta só um pouco."
+27 = "O cache de prefixo cobra o começo repetido por uma taxa menor. A economia só vale quando o começo é idêntico."
 ```
 
 ## trap-prompt.java

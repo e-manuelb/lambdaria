@@ -394,6 +394,55 @@ vagando: parou: teto de passos
 26 = "A chave é ferramenta mais argumentos: outros argumentos fazem uma chamada nova."
 ```
 
+```ruby name=orcamento_rodada.rb
+Chamada = Data.define(:tool, :arg, :tokens)
+
+MAX_PASSOS = 5
+MAX_TOKENS = 900
+
+def rodar(roteiro)
+  vistas = Set[]
+  gasto = 0
+  roteiro.each.with_index(1) do |chamada, passo|
+    return "parou: teto de passos" if passo > MAX_PASSOS
+
+    chave = [chamada.tool, chamada.arg]
+    return "parou no passo #{passo}: chamada repetida" unless vistas.add?(chave)
+
+    gasto += chamada.tokens
+    return estouro(passo, gasto) if gasto > MAX_TOKENS
+  end
+  "terminou, gasto #{gasto}"
+end
+
+def estouro(passo, gasto)
+  "parou no passo #{passo}: orcamento de tokens, gasto #{gasto}"
+end
+
+def chamadas(*trios) = trios.map { Chamada.new(*it) }
+
+estavel = chamadas(["buscar", "garantia", 200], ["ler", "doc-7", 300])
+em_laco = chamadas(*[["buscar", "peca", 150]] * 3)
+pesado = chamadas(["buscar", "termos", 300], ["ler", "doc-1", 400],
+                  ["ler", "doc-2", 500])
+vagando = chamadas(*(1..6).map { ["a", it.to_s, 50] })
+puts "estavel: #{rodar(estavel)}"
+puts "em laco: #{rodar(em_laco)}"
+puts "pesado:  #{rodar(pesado)}"
+puts "vagando: #{rodar(vagando)}"
+```
+
+```output
+estavel: terminou, gasto 500
+em laco: parou no passo 2: chamada repetida
+pesado:  parou no passo 3: orcamento de tokens, gasto 1200
+vagando: parou: teto de passos
+```
+
+```notes
+12 = "A chave é tool mais argumentos: outros argumentos são outra chamada."
+```
+
 ## incidente-passos.log
 
 {{quiz:c1-incident-1}}
@@ -687,6 +736,47 @@ ana, correio: []
 16 = "O filtro por dono vale em toda leitura, não só na escrita."
 ```
 
+```ruby name=memoria.rb
+Nota = Data.define(:dono, :texto, :dia)
+
+class Memoria
+  VALIDADE_DIAS = 30
+
+  def initialize
+    @notas = []
+  end
+
+  def lembrar(dono, texto, dia)
+    @notas << Nota.new(dono:, texto:, dia:)
+  end
+
+  def recuperar(dono, palavra, hoje)
+    frescas = @notas.select do |nota|
+      nota.dono == dono && hoje - nota.dia <= VALIDADE_DIAS
+    end
+    frescas.map(&:texto).select { it.include?(palavra) }
+  end
+end
+
+memoria = Memoria.new
+memoria.lembrar("ana", "prefere fatura por email", 10)
+memoria.lembrar("ana", "prefere respostas curtas", 70)
+memoria.lembrar("bia", "prefere fatura por correio", 75)
+puts "ana, prefere: #{memoria.recuperar("ana", "prefere", 80)}"
+puts "bia, fatura: #{memoria.recuperar("bia", "fatura", 80)}"
+puts "ana, correio: #{memoria.recuperar("ana", "correio", 80)}"
+```
+
+```output
+ana, prefere: ["prefere respostas curtas"]
+bia, fatura: ["prefere fatura por correio"]
+ana, correio: []
+```
+
+```notes
+16 = "O filtro de dono roda em toda leitura, não só na escrita."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -955,6 +1045,39 @@ var fundidos = new[] { vetor, palavra }
 
 foreach (var (id, nota) in fundidos)
     Console.WriteLine(string.Create(cultura, $"{id} {nota:F4}"));
+```
+
+```output
+vetor primeiro:   kb-02
+palavra primeiro: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+15 = "O kb-17 vence por estar alto nas duas listas, não por liderar uma."
+```
+
+```ruby name=fusao.rb
+K = 60
+
+def fundir(listas)
+  listas.each_with_object(Hash.new(0.0)) do |lista, nota|
+    lista.each.with_index(1) do |id, posicao|
+      nota[id] += 1.0 / (K + posicao)
+    end
+  end
+end
+
+vetor = %w[kb-02 kb-17 kb-05]
+palavra = %w[kb-17 kb-31 kb-02]
+puts "vetor primeiro:   #{vetor.first}"
+puts "palavra primeiro: #{palavra.first}"
+fundir([vetor, palavra]).sort_by { |_, nota| -nota }.each do |id, nota|
+  puts format("%<id>s %<nota>.4f", id:, nota:)
+end
 ```
 
 ```output
@@ -1360,6 +1483,52 @@ nova versão do prompt: falha
 7 = "Intenção diferente, palavras parecidas: os vetores ficam perto, como os reais podem ficar."
 ```
 
+```ruby name=cache_semantico.rb
+Entrada = Data.define(:tenant, :versao, :vet, :resposta)
+
+CACHE = [
+  Entrada.new("acme", 3, [0.90, 0.40, 0.10], "cancelar um pedido")
+].freeze
+
+def cos(esquerdo, direito)
+  ponto = esquerdo.zip(direito).sum { |x, y| x * y }
+  normas = esquerdo.sum { it * it } * direito.sum { it * it }
+  ponto / Math.sqrt(normas)
+end
+
+def consultar(tenant, versao, consulta, limite)
+  achou = CACHE.any? do |e|
+    e.tenant == tenant && e.versao == versao &&
+      cos(e.vet, consulta) >= limite
+  end
+  achou ? "acerto" : "falha"
+end
+
+igual = [0.88, 0.42, 0.12] # cancelar um pedido
+outra = [0.90, 0.10, 0.40] # cancelar um plano
+puts format("similaridade igual=%<igual>.3f outra=%<outra>.3f",
+            igual: cos(CACHE.first.vet, igual),
+            outra: cos(CACHE.first.vet, outra))
+[0.85, 0.95].each do |limite|
+  puts "limite #{limite}: igual #{consultar("acme", 3, igual, limite)}, " \
+       "outra #{consultar("acme", 3, outra, limite)}"
+end
+puts "outro tenant: #{consultar("zeta", 3, igual, 0.95)}"
+puts "nova versao do prompt: #{consultar("acme", 4, igual, 0.95)}"
+```
+
+```output
+similaridade igual=0.999 outra=0.908
+limite 0.85: igual acerto, outra acerto
+limite 0.95: igual acerto, outra falha
+outro tenant: falha
+nova versao do prompt: falha
+```
+
+```notes
+22 = "Intenção diferente, palavras parecidas: os vetores ficam próximos, como podem ficar os reais."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1659,6 +1828,36 @@ caso de avaliação de t4: mudar endereco de entrega
 
 ```notes
 16 = "Normalizar junta em um caso só a mesma queixa escrita de dois jeitos."
+```
+
+```ruby name=casos_de_feedback.rb
+Trace = Data.define(:id, :pergunta, :polegar_baixo, :repergunta, :escalou) do
+  def ruim? = polegar_baixo || repergunta || escalou
+
+  def chave = pergunta.downcase.gsub(/[^a-z0-9]+/, " ").strip
+end
+
+traces = [
+  ["t1", "Cade minha fatura?", false, false, false],
+  ["t2", "Como exporto o relatorio?", true, false, false],
+  ["t3", "como exporto o relatorio ?", false, true, false],
+  ["t4", "Mudar endereco de entrega", false, false, true],
+  ["t5", "Horario de atendimento?", false, false, false]
+].map { Trace.new(*it) }
+
+casos = traces.select(&:ruim?).uniq(&:chave)
+casos.each { puts "caso de avaliacao de #{it.id}: #{it.chave}" }
+puts "#{casos.size} casos novos de #{traces.size} traces"
+```
+
+```output
+caso de avaliacao de t2: como exporto o relatorio
+caso de avaliacao de t4: mudar endereco de entrega
+2 casos novos de 5 traces
+```
+
+```notes
+4 = "Normalizar junta uma reclamação escrita de dois jeitos num caso só."
 ```
 
 ## incidente-painel.log

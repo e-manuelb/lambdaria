@@ -72,6 +72,11 @@ track = "csharp"
 name = "ConjuntoAvaliacao.cs"
 command = "dotnet run ConjuntoAvaliacao.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "conjunto_avaliacao.rb"
+command = "ruby conjunto_avaliacao.rb"
+
 [[chapters.files]]
 name = "incidente-vazamento.log"
 role = "incident"
@@ -116,6 +121,11 @@ command = "kotlinc juiz_par.kt -include-runtime -d juiz_par.jar && java -jar jui
 track = "csharp"
 name = "JuizPar.cs"
 command = "dotnet run JuizPar.cs"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "juiz_par.rb"
+command = "ruby juiz_par.rb"
 
 [[chapters.files]]
 name = "incidente-juiz.log"
@@ -169,6 +179,11 @@ track = "csharp"
 name = "Cerca.cs"
 command = "dotnet run Cerca.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "cerca.rb"
+command = "ruby cerca.rb"
+
 [[chapters.files]]
 name = "incidente-documento.log"
 role = "incident"
@@ -215,6 +230,11 @@ command = "kotlinc custo_prefixo.kt -include-runtime -d custo_prefixo.jar && jav
 track = "csharp"
 name = "CustoPrefixo.cs"
 command = "dotnet run CustoPrefixo.cs"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "custo_prefixo.rb"
+command = "ruby custo_prefixo.rb"
 
 [[chapters.files]]
 name = "incidente-latencia.log"

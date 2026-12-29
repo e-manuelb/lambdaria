@@ -470,6 +470,60 @@ xqzv: 4 tokens [x, q, z, v]
 35 = "An unseen word falls back to known pieces, and a random string to single characters."
 ```
 
+```ruby name=tokens.rb
+# glue every adjacent pair (left, right) into a single piece
+def merge!(pieces, left, right)
+  i = 0
+  while i + 1 < pieces.size
+    pieces[i, 2] = left + right if pieces[i, 2] == [left, right]
+    i += 1
+  end
+end
+
+# training text: word -> how many times it shows up
+CORPUS = {
+  "order" => 5, "orders" => 4, "ordered" => 3,
+  "reorder" => 2, "border" => 1
+}.freeze
+
+words = CORPUS.keys.to_h { [it, it.chars] }
+rules = (1..6).map do |round|
+  # count every adjacent pair, weighted by the word's frequency
+  pairs = Hash.new(0)
+  words.each do |word, pieces|
+    pieces.each_cons(2) { pairs[it] += CORPUS[word] }
+  end
+  # sort first: on a tie, the first in alphabetical order wins
+  (a, b), times = pairs.sort.max_by(&:last)
+  words.each_value { merge!(it, a, b) }
+  puts "rule #{round}: #{a} + #{b} -> #{a}#{b} (#{times}x)"
+  [a, b]
+end
+
+# the same rules, in the same order, on new words
+%w[ordering reordered xqzv].each do |word|
+  pieces = word.chars
+  rules.each { |a, b| merge!(pieces, a, b) }
+  puts "#{word}: #{pieces.size} tokens [#{pieces.join(", ")}]"
+end
+```
+
+```output
+rule 1: d + e -> de (15x)
+rule 2: de + r -> der (15x)
+rule 3: o + r -> or (15x)
+rule 4: or + der -> order (15x)
+rule 5: order + s -> orders (4x)
+rule 6: e + d -> ed (3x)
+ordering: 4 tokens [order, i, n, g]
+reordered: 4 tokens [r, e, order, ed]
+xqzv: 4 tokens [x, q, z, v]
+```
+
+```notes
+31 = "An unseen word falls back to known pieces, and a random string to single characters."
+```
+
 ## trap-budget.java
 
 {{quiz:c1-trap-1}}
@@ -852,6 +906,53 @@ new vector: [0.47, 0.39]
 27 = "The causal mask is why only earlier tokens count: the pairs are n(n+1)/2, not n times n."
 ```
 
+```ruby name=attention.rb
+def dot(left, right)
+  left.zip(right).sum { |x, y| x * y }
+end
+
+def softmax(scores)
+  exps = scores.map { Math.exp(it) }
+  total = exps.sum
+  exps.map { it / total }
+end
+
+words = %w[the refund failed]
+# one key and one value per token (hand-picked, 2 numbers)
+keys = [[0.1, 0.2], [1.0, 0.5], [0.9, 0.9]]
+values = [[0.0, 0.1], [1.0, 0.0], [0.2, 0.8]]
+# the last token's query: what it is looking for
+query = [1.0, 1.0]
+
+# score = query . key, divided by sqrt(width)
+weights = softmax(keys.map { dot(query, it) / Math.sqrt(2) })
+words.zip(weights) do |word, weight|
+  puts format("%<word>-7s weight %<weight>.2f", word:, weight:)
+end
+mix = values.transpose.map { dot(weights, it) }
+puts "new vector: [#{mix.map { format("%.2f", it) }.join(", ")}]"
+
+# each token only looks back: n(n+1)/2 pairs per head
+[1_000, 2_000, 4_000].each do |n|
+  puts "#{n} tokens: #{n * (n + 1) / 2} pairs"
+end
+```
+
+```output
+the     weight 0.16
+refund  weight 0.38
+failed  weight 0.46
+new vector: [0.47, 0.39]
+1000 tokens: 500500 pairs
+2000 tokens: 2001000 pairs
+4000 tokens: 8002000 pairs
+```
+
+```notes
+19 = "Dividing by the square root of the width keeps the scores small, so softmax does not collapse onto one token."
+28 = "The causal mask is why only earlier tokens count: the pairs are n(n+1)/2, not n times n."
+```
+
 ## incident-slow-start.log
 
 {{quiz:c2-incident-1}}
@@ -1136,6 +1237,40 @@ unsure p=0.5: keeps 2 of 6, renormalized: 0.62 0.38
 18 = "The running sum is the cut: the set is the smallest one whose odds reach p."
 ```
 
+```ruby name=sampler.rb
+# keep the most likely tokens until their sum reaches the target
+def nucleus(sorted, target)
+  sum = 0.0
+  cut = sorted.find_index { (sum += it) >= target }
+  cut ? sorted.take(cut + 1) : sorted
+end
+
+def show(label, sorted, target)
+  kept = nucleus(sorted, target)
+  total = kept.sum
+  scaled = kept.map { format(" %.2f", it / total) }.join
+  puts "#{label} p=#{target}: keeps #{kept.size} " \
+       "of #{sorted.size}, renormalized:#{scaled}"
+end
+
+# probabilities already sorted, largest first
+sure = [0.90, 0.05, 0.02, 0.01, 0.01, 0.01]
+unsure = [0.40, 0.25, 0.15, 0.10, 0.06, 0.04]
+show("sure  ", sure, 0.85)
+show("unsure", unsure, 0.85)
+show("unsure", unsure, 0.5)
+```
+
+```output
+sure   p=0.85: keeps 1 of 6, renormalized: 1.00
+unsure p=0.85: keeps 4 of 6, renormalized: 0.44 0.28 0.17 0.11
+unsure p=0.5: keeps 2 of 6, renormalized: 0.62 0.38
+```
+
+```notes
+4 = "The running sum is the cut: the set is the smallest one whose odds reach p."
+```
+
 ## incident-invented-flag.txt
 
 {{quiz:c3-incident-1}}
@@ -1350,6 +1485,37 @@ per token: 128 KiB
 
 ```notes
 11 = "The weights take their own part of the GPU memory. The cache has to fit in what is left."
+```
+
+```ruby name=kv_cache.rb
+# an illustrative model, not a real product
+LAYERS = 32
+KV_HEADS = 8
+HEAD_SIZE = 128
+BYTES = 2
+FREE_GIB = 24 # memory left after the weights
+
+# one key and one value, per layer, per head, per token
+per_token = 2 * LAYERS * KV_HEADS * HEAD_SIZE * BYTES
+puts "per token: #{per_token / 1024} KiB"
+
+[1_000, 8_000, 32_000].each do |tokens|
+  seq_gib = per_token * tokens / (1024.0**3)
+  chats = (FREE_GIB / seq_gib).floor
+  puts format("%<tokens>d tokens: %<gib>.2f GiB per chat, " \
+              "%<chats>d chats fit", tokens:, gib: seq_gib, chats:)
+end
+```
+
+```output
+per token: 128 KiB
+1000 tokens: 0.12 GiB per chat, 196 chats fit
+8000 tokens: 0.98 GiB per chat, 24 chats fit
+32000 tokens: 3.91 GiB per chat, 6 chats fit
+```
+
+```notes
+6 = "The weights take their own part of the GPU memory. The cache has to fit in what is left."
 ```
 
 ## incident-oom.log
@@ -1667,6 +1833,55 @@ cache:    0.0031
 ```notes
 8 = "Reading the weights is the fixed part of every step. Each extra chat adds only a little."
 25 = "Prefix caching bills the repeated start at a lower rate. The saving is real only when the start is identical."
+```
+
+```ruby name=serving.rb
+# illustrative: one decode step reads the weights once
+STEP_BASE_MS = 20.0
+PER_CHAT_MS = 0.5
+
+[1, 8, 32, 64].each do |batch|
+  step = STEP_BASE_MS + (PER_CHAT_MS * batch)
+  puts format("batch %<batch>2d: %<each>.0f tokens/s per chat, " \
+              "%<total>.0f in total",
+              batch:, each: 1000 / step, total: batch * 1000 / step)
+end
+
+# weights of an 8 billion parameter model
+[16, 8, 4].each do |bits|
+  puts "#{bits} bit: #{8_000_000_000 * bits / 8 / 1_000_000_000} GB"
+end
+
+# illustrative price per million tokens
+INPUT = 1.00
+CACHED = 0.10
+OUTPUT = 4.00
+PREFIX = 5_000
+FRESH = 1_000
+ANSWER = 400
+
+generation = ANSWER * OUTPUT / 1e6
+plain = ((PREFIX + FRESH) * INPUT / 1e6) + generation
+cached = (PREFIX * CACHED / 1e6) + (FRESH * INPUT / 1e6) + generation
+puts format("no cache: %.4f", plain)
+puts format("cache:    %.4f", cached)
+```
+
+```output
+batch  1: 49 tokens/s per chat, 49 in total
+batch  8: 42 tokens/s per chat, 333 in total
+batch 32: 28 tokens/s per chat, 889 in total
+batch 64: 19 tokens/s per chat, 1231 in total
+16 bit: 16 GB
+8 bit: 8 GB
+4 bit: 4 GB
+no cache: 0.0076
+cache:    0.0031
+```
+
+```notes
+6 = "Reading the weights is the fixed part of every step. Each extra chat adds only a little."
+27 = "Prefix caching bills the repeated start at a lower rate. The saving is real only when the start is identical."
 ```
 
 ## trap-prompt.java

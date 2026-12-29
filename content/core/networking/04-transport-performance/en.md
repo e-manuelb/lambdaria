@@ -327,6 +327,48 @@ bytes   new connection    warm connection
 17 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
 ```
 
+```ruby name=slow_start.rb
+MSS = 1460
+INIT_WINDOW = 10
+WARM_WINDOW = 64
+RTT_MS = 50
+SETUP_RTTS = 2
+
+def rounds(bytes, window)
+  sent = 0
+  (1..).find do
+    sent += window * MSS
+    window *= 2
+    sent >= bytes
+  end
+end
+
+puts "bytes   new connection   warm connection"
+[8_000, 14_000, 15_000, 60_000, 200_000].each do |bytes|
+  cold = rounds(bytes, INIT_WINDOW)
+  warm = rounds(bytes, WARM_WINDOW)
+  puts format("%<bytes>-7d %<cold>d RTT, %<cold_ms>3d ms      " \
+              "%<warm>d RTT, %<warm_ms>3d ms",
+              bytes:, cold:, cold_ms: (SETUP_RTTS + cold) * RTT_MS,
+              warm:, warm_ms: warm * RTT_MS)
+end
+```
+
+```output
+bytes   new connection   warm connection
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+2 = "The first flight: 10 segments of 1,460 bytes, about 14,600 bytes."
+5 = "TCP handshake plus the TLS 1.3 handshake: two round trips before the request."
+11 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c1-incident-1}}
@@ -670,6 +712,48 @@ C         79 ms      36 ms
 22 = "One queue per stream: it waits only for this stream's earlier packets."
 ```
 
+```ruby name=head_of_line.rb
+ONE_WAY_MS = 25
+RTT_MS = 50
+
+Packet = Data.define(:stream, :sent_at, :lost) do
+  def arrival = sent_at + ONE_WAY_MS + (lost ? RTT_MS : 0)
+end
+
+sends = (1..4).to_a.product(%w[A B C])
+wire = sends.map.with_index do |(seq, stream), i|
+  Packet.new(stream:, sent_at: i, lost: stream == "B" && seq == 2)
+end
+
+one_queue = {}
+per_stream = Hash.new(0)
+current = 0
+wire.each do |p|
+  current = [current, p.arrival].max
+  one_queue[p.stream] = current
+  per_stream[p.stream] = [per_stream[p.stream], p.arrival].max
+end
+
+puts "stream  one queue  queue per stream"
+one_queue.each do |stream, ms|
+  puts format("%<stream>s       %<one>4d ms    %<each>4d ms",
+              stream:, one: ms, each: per_stream[stream])
+end
+```
+
+```output
+stream  one queue  queue per stream
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+10 = "Only the second packet of stream B is lost. It arrives one RTT late."
+17 = "One queue: nothing is delivered before everything sent earlier has arrived."
+19 = "One queue per stream: wait only for this stream's earlier packets."
+```
+
 ## incidente-celular.log
 
 {{quiz:c2-incident-1}}
@@ -963,6 +1047,32 @@ rtt     window needed    throughput
 ```notes
 5 = "Illustrative: a fixed 64 KB window."
 11 = "Window / RTT: the ceiling of one connection, whatever the link."
+```
+
+```ruby name=window.rb
+WINDOW_BYTES = 65_536
+LINK_MBIT = 1_000
+
+puts "rtt     needed window   throughput"
+[1, 20, 80, 150].each do |rtt|
+  needed = LINK_MBIT * 1e6 / 8 * rtt / 1000
+  limit = WINDOW_BYTES * 8 / (rtt / 1000.0) / 1e6
+  puts format("%<rtt>3d ms  %<kb>8.0f KB     %<mbit>6.1f Mbit/s",
+              rtt:, kb: needed / 1024, mbit: [LINK_MBIT, limit].min)
+end
+```
+
+```output
+rtt     needed window   throughput
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+1 = "Illustrative: a fixed 64 KB window."
+7 = "Window / RTT: the ceiling of one connection, whatever the link."
 ```
 
 ## incidente-replicacao.log
