@@ -2,7 +2,6 @@
 //! of the appearance editor. The game draws them (`scene.rs`), and so does the
 //! profile, a program with no scene (`profile.rs`).
 
-use lambdaria_shared::protocol::Look;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use super::cache::Sprites;

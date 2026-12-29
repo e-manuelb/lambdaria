@@ -430,8 +430,8 @@ canvas.look-body {
     );
     padding: var(--s2) var(--s4);
   }
-  /* Its avatar, name and button become cells of the grid. */
-  .prof-look .ui-head {
+  /* The head: its avatar, name and button become cells of the grid. */
+  .prof-look > div > :first-child {
     display: contents;
   }
   .prof-look .av.big {
@@ -445,7 +445,7 @@ canvas.look-body {
   .prof-look .prof-who h2 {
     font-size: var(--fs-h3);
   }
-  .prof-look .ui-head > :last-child {
+  .prof-look > div > :first-child > :last-child {
     grid-row: 1;
     grid-column: 4;
   }

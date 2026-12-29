@@ -61,7 +61,7 @@ use crate::study::{Finished, Study};
 use crate::theme::{self, theme_for};
 use crate::ui::account_menu::{Account, AccountButton, AccountMenu};
 use crate::ui::appeal::AppealState;
-use crate::ui::backpack::{Backpack, BackpackActions, Tab, island_of};
+use crate::ui::backpack::{Backpack, BackpackActions, Tab};
 use crate::ui::battle::{Battle, BattleActions, BattleInfo};
 use crate::ui::catalog::{Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, has_focus, page_now_ms, unix_now};
