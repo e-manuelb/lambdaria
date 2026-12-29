@@ -8,11 +8,13 @@ use lambdaria_shared::content::Track;
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::progress::Progress;
 use leptos::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use super::reports::reports_entry;
 use super::{ErrorLine, HiddenList, ProfileState, ProfileTab};
 use crate::api::HiddenRow;
-use crate::i18n::{Arg, Lang, t, t_args};
+use crate::i18n::profile::{t, t_args};
+use crate::i18n::{Arg, Lang};
 use crate::ui::build_profile::build_section;
 use crate::ui::catalog::{IslandState, Load, island_states};
 use crate::ui::dock::CURRICULUM;
@@ -20,7 +22,7 @@ use crate::ui::icon::{Glyph, Icon};
 use crate::ui::parts::{Button, ProgressBar};
 
 /// How far a player is on their track.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Path {
     pub track: Track,
     /// Islands with every boss beaten.
@@ -122,7 +124,10 @@ pub fn You(
                 view! { <p class="prof-note">{t(lang_now, "account-hidden-loading")}</p> }
                     .into_any()
             }
-            Load::Failed => view! { <ErrorLine lang=lang key="profile-path-failed" /> }.into_any(),
+            Load::Failed => {
+                let text = Signal::derive(move || t(lang.get(), "profile-path-failed"));
+                view! { <ErrorLine text=text /> }.into_any()
+            }
             Load::Ready(path) => {
                 let line = path.line(lang_now);
                 let label = line.clone();

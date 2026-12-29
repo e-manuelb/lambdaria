@@ -46,6 +46,7 @@ pub mod pixel;
 pub mod place_map;
 pub mod player_card;
 pub mod profile;
+pub mod profile_window;
 pub mod project_window;
 pub mod question;
 pub mod rename;

@@ -7,6 +7,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use lambdaria_shared::content::Track as ContentTrack;
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::moderation::Role;
 use leptos::html;
@@ -258,14 +259,15 @@ impl ModPanel {
     /// The titles of the lessons, once the outline is here.
     fn lessons(self) -> Vec<LessonName> {
         self.page.outline.with_untracked(|outline| match outline {
-            Load::Ready(outline) => lesson_names(outline),
+            Load::Ready(outline) => lesson_names(outline, None),
             _ => Vec::new(),
         })
     }
 }
 
-/// The title of every master's lesson, for the moderation panel.
-fn lesson_names(outline: &Outline) -> Vec<LessonName> {
+/// The title of every master's lesson, as a player on `track` sees it. The
+/// moderation panel shows the one of no track.
+pub(super) fn lesson_names(outline: &Outline, track: Option<ContentTrack>) -> Vec<LessonName> {
     outline
         .tracks
         .iter()
@@ -273,12 +275,12 @@ fn lesson_names(outline: &Outline) -> Vec<LessonName> {
         .flat_map(|island| &island.masters)
         .map(|master| LessonName {
             master: master.id.clone(),
-            title: master.title.clone(),
+            title: master.title_for(track).to_string(),
         })
         .collect()
 }
 
-/// The names the two panels show for the islands.
+/// The names the panels show for the islands.
 pub(super) fn island_names(outline: &Outline) -> Vec<IslandName> {
     // Book ch. 13 (iterators): `flat_map` makes one list of the islands of
     // every track.
@@ -395,7 +397,7 @@ mod tests {
                 ),
             ],
         };
-        let titles: Vec<_> = lesson_names(&outline)
+        let titles: Vec<_> = lesson_names(&outline, None)
             .into_iter()
             .map(|named| (named.master, named.title))
             .collect();

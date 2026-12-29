@@ -69,6 +69,35 @@ The project panel (Project, Bench and On call) is a third program,
 - Both sides of the project panel may bring a newer project screen. Each tells
   the other, and neither answers with what it was just told.
 
+## Note (2026-12-29): the profile is the third
+
+The profile, with its appearance editor, is a fourth program,
+`src/bin/profile.rs`, in `/profile/`. The rules above hold for it too.
+
+- **Why the profile:** the game's file had grown to 1,018,548 B, and four
+  candidates were measured by leaving each out of the build. Each number is
+  what the game's file would lose.
+
+  | Candidate | Game's file without it | Less |
+  |---|---|---|
+  | The profile | 989,109 B | 29,439 B |
+  | The windows of a ban, a mute and an appeal | 997,272 B | 21,276 B |
+  | The entry screens (terms, new name, first sign-in) | 999,076 B | 19,472 B |
+  | The backpack and the review | 1,004,627 B | 13,921 B |
+
+  A player opens it by choice and can wait a moment for it, which is not so for
+  the entry screens or a ban.
+- **What stays in the page:** the account button with its count of news, the
+  first sign-in with the same editor, and the question before deleting that the
+  ban and terms screens ask.
+- **What only the page can do** it does when the profile asks
+  (`profile_link.rs`): the colours, which also draw the canvas, the notices over
+  the game, the moderation and the way to the entry screen.
+- **Two copies of the character:** both programs draw it with the same code
+  (`render/topdown/shot.rs`), each with its own pictures.
+- The game's file went from 1,018,548 B to 997,820 B, and the profile's is
+  229,959 B.
+
 ## Links
 
 - [ADR 037](037-client-wasm-size-ceiling.md), the ceiling and its note about files

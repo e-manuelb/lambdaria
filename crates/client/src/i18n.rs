@@ -1,17 +1,20 @@
 //! Translations. Every text the player sees comes from a Fluent key that
 //! exists in both `locales/pt/main.ftl` and `locales/en/main.ftl`. The ones
 //! only the moderation panel shows are in `panel.ftl` beside them, and only
-//! [`panel`] reads those; the project panel has `project.ftl` and [`project`].
+//! [`panel`] reads those; the project panel has `project.ftl` and [`project`],
+//! and the profile `profile.ftl` and [`profile`].
 //!
-//! The page and the panels are three programs, each with texts of its own
+//! The page and these three are four programs, each with texts of its own
 //! inside. The code they share (a date, the name of a room) asks [`t`] all the
 //! same, and each program says at its start where that looks:
-//! [`use_main_texts`], [`panel::use_texts`] or [`project::use_texts`].
+//! [`use_main_texts`], [`panel::use_texts`], [`profile::use_texts`] or
+//! [`project::use_texts`].
 //!
 //! Nothing here touches browser APIs, so the tests run on the host with
 //! `cargo test -p lambdaria-client`.
 
 pub mod panel;
+pub mod profile;
 pub mod project;
 
 use std::cell::Cell;
@@ -189,7 +192,6 @@ const KEYS: &[&str] = &[
     "question-already-open",
     "question-slow-down",
     "question-failed",
-    "mod-open",
     "mod-title",
     "mod-panel-failed",
     "mod-panel-reload",
@@ -216,20 +218,7 @@ const KEYS: &[&str] = &[
     "appeal-error-refused",
     "appeal-error-offline",
     "appeal-error-broken",
-    "my-reports-open",
-    "my-reports-title",
-    "my-reports-new",
     "my-reports-news",
-    "my-reports-back",
-    "my-reports-intro",
-    "my-reports-item",
-    "my-reports-new-mark",
-    "my-reports-state-open",
-    "my-reports-state-acted",
-    "my-reports-state-not-acted",
-    "my-reports-empty",
-    "my-reports-failed",
-    "my-reports-banned",
     "dialog-cancel",
     "dialog-close",
     "time-minutes-ago",
@@ -242,9 +231,7 @@ const KEYS: &[&str] = &[
     "toast-report-failed",
     "account-open",
     "account-title",
-    "account-via-github",
     "account-export",
-    "account-export-hint",
     "account-export-running",
     "account-export-done",
     "account-export-offline",
@@ -253,11 +240,7 @@ const KEYS: &[&str] = &[
     "account-export-busy",
     "account-export-failed",
     "account-hidden-loading",
-    "account-undo-mute",
-    "account-undo-mute-name",
-    "account-undo-block",
     "account-no-name",
-    "account-sign-out",
     "account-delete",
     "delete-title",
     "delete-lead",
@@ -270,10 +253,6 @@ const KEYS: &[&str] = &[
     "delete-backups",
     "delete-confirm",
     "account-deleting",
-    "account-error-list",
-    "account-error-unmute",
-    "account-error-unblock",
-    "account-error-sign-out",
     "account-error-delete",
     "signed-out-by-you",
     "signed-out-deleted",
@@ -511,26 +490,8 @@ const KEYS: &[&str] = &[
     "profile-build-xp-short",
     "profile-build-repo-hidden",
     // The profile (M4.6 Task 10).
-    "profile-tab-you",
-    "profile-tab-look",
-    "profile-tab-safety",
-    "profile-tab-data",
-    "profile-path",
-    "profile-path-line",
-    "profile-path-failed",
     "profile-workshop-line",
     "profile-insignias",
-    "profile-muted",
-    "profile-muted-empty",
-    "profile-blocked",
-    "profile-blocked-empty",
-    "profile-blocked-note",
-    "theme-title",
-    "theme-auto",
-    "theme-light",
-    "theme-night",
-    "theme-hint",
-    "theme-not-kept",
     // Sanctions (M9 Task 10).
     "toast-reported-not-muted",
     "chat-new-account-soon",
@@ -620,13 +581,6 @@ const KEYS: &[&str] = &[
     "look-cap",
     "look-glasses",
     "look-beard",
-    "look-save",
-    "look-saving",
-    "look-saved",
-    "look-unsaved",
-    "look-error-wait",
-    "look-error-network",
-    "look-error-generic",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's
@@ -984,16 +938,8 @@ mod tests {
             .map(|error| Notice::Login(error).key()),
         );
         needed.extend([Notice::Expired, Notice::SignedOut, Notice::Deleted].map(Notice::key));
-        // The profile's undo buttons and delete list (M2 Task 18).
-        {
-            use crate::api::HiddenKind;
-            use crate::ui::profile::{DELETE_ITEMS, undo_keys};
-            for kind in [HiddenKind::Mute, HiddenKind::Block] {
-                let (short, long) = undo_keys(kind);
-                needed.extend([short, long]);
-            }
-            needed.extend(DELETE_ITEMS);
-        }
+        // What a deleted account loses (M2 Task 18).
+        needed.extend(crate::ui::profile::DELETE_ITEMS);
         // Every text the chat field can show, for every refusal.
         needed.extend(
             [
@@ -1067,6 +1013,7 @@ mod tests {
         assert_eq!(keys(PT_SOURCE), keys(EN_SOURCE));
         assert_eq!(keys(panel::PT_SOURCE), keys(panel::EN_SOURCE));
         assert_eq!(keys(project::PT_SOURCE), keys(project::EN_SOURCE));
+        assert_eq!(keys(profile::PT_SOURCE), keys(profile::EN_SOURCE));
     }
 
     /// A text that says "sign in" either has another one for a banned guest
@@ -1087,9 +1034,14 @@ mod tests {
         // Their session ended: signing in again is how they get back to the
         // ban, and the server lets them.
         const SESSION_ENDED: [&str; 2] = ["account-export-signed-out", "appeal-error-signed-out"];
-        let lines = [EN_SOURCE, panel::EN_SOURCE, project::EN_SOURCE]
-            .into_iter()
-            .flat_map(str::lines);
+        let lines = [
+            EN_SOURCE,
+            panel::EN_SOURCE,
+            project::EN_SOURCE,
+            profile::EN_SOURCE,
+        ]
+        .into_iter()
+        .flat_map(str::lines);
         for line in lines.filter(|line| !line.starts_with('#')) {
             // Book ch. 6 (`let ... else`): only the lines `key = text`.
             let Some((key, text)) = line.split_once(" = ") else {
@@ -1120,10 +1072,15 @@ mod tests {
             for key in project::KEYS {
                 assert_ne!(project::t(lang, key), *key, "{key} missing for {lang:?}");
             }
+            for key in profile::KEYS {
+                assert_ne!(profile::t(lang, key), *key, "{key} missing for {lang:?}");
+            }
         }
         // The list is the whole file.
         let listed: HashSet<String> = project::KEYS.iter().map(|key| key.to_string()).collect();
         assert_eq!(listed, keys(project::EN_SOURCE));
+        let listed: HashSet<String> = profile::KEYS.iter().map(|key| key.to_string()).collect();
+        assert_eq!(listed, keys(profile::EN_SOURCE));
     }
 
     /// The panel finds the texts of both files, and a player's screen only the
@@ -1184,21 +1141,55 @@ mod tests {
         }
     }
 
-    /// The panels' programs hold only the texts of the main file that
+    /// The same for the profile.
+    #[test]
+    fn only_the_profile_reads_its_texts() {
+        use crate::api::HiddenKind;
+        use crate::ui::profile::undo_keys;
+
+        let mine = keys(profile::EN_SOURCE);
+        for (file, source) in [
+            ("main", EN_SOURCE),
+            ("panel", panel::EN_SOURCE),
+            ("project", project::EN_SOURCE),
+        ] {
+            assert!(mine.is_disjoint(&keys(source)), "a key also in {file}.ftl");
+        }
+        for key in &mine {
+            assert_eq!(t(Lang::En, key), *key);
+        }
+        assert_eq!(profile::t(Lang::En, "account-title"), "Your account");
+        assert_eq!(profile::t(Lang::En, "account-open"), "account-open");
+        // The undo buttons of the two lists: some are the player card's too.
+        for lang in [Lang::Pt, Lang::En] {
+            for kind in [HiddenKind::Mute, HiddenKind::Block] {
+                let (short, long) = undo_keys(kind);
+                for key in [short, long] {
+                    assert_ne!(profile::t(lang, key), key);
+                }
+            }
+        }
+    }
+
+    /// The other programs hold only the texts of the main file that
     /// `build.rs` lists, as they are there.
     #[test]
     fn the_shared_texts_are_the_main_ones() {
-        for (shared, main) in [
-            (panel::SHARED_PT, PT_TEXTS),
-            (panel::SHARED_EN, EN_TEXTS),
-            (project::SHARED_PT, PT_TEXTS),
-            (project::SHARED_EN, EN_TEXTS),
+        // The profile's are more: it has the whole appearance editor, which
+        // the first sign-in shows too.
+        for (shared, main, limit) in [
+            (panel::SHARED_PT, PT_TEXTS, 50),
+            (panel::SHARED_EN, EN_TEXTS, 50),
+            (project::SHARED_PT, PT_TEXTS, 50),
+            (project::SHARED_EN, EN_TEXTS, 50),
+            (profile::SHARED_PT, PT_TEXTS, 130),
+            (profile::SHARED_EN, EN_TEXTS, 130),
         ] {
             let main: HashSet<&str> = main.lines().collect();
             for line in shared.lines() {
                 assert!(main.contains(line), "{line}");
             }
-            assert!(shared.lines().count() < 50, "a panel holds too much");
+            assert!(shared.lines().count() < limit, "a panel holds too much");
         }
     }
 
@@ -1241,6 +1232,28 @@ mod tests {
             "src/workshop/panel.rs",
         ];
         has_what_it_names(&files.map(str::to_string), project::message);
+    }
+
+    /// The same for the profile. The parts of the look, whose keys are made of
+    /// a number, are in `shared_code_says_the_same_in_the_profile`.
+    #[test]
+    fn the_profile_has_every_text_it_names() {
+        let files = [
+            "src/profile.rs",
+            "src/build_profile.rs",
+            "src/look_edit.rs",
+            "src/mod_common.rs",
+            "src/ui/build_profile.rs",
+            "src/ui/export.rs",
+            "src/ui/look_editor.rs",
+            "src/ui/profile/appearance.rs",
+            "src/ui/profile/data.rs",
+            "src/ui/profile/mod.rs",
+            "src/ui/profile/reports.rs",
+            "src/ui/profile/security.rs",
+            "src/ui/profile/you.rs",
+        ];
+        has_what_it_names(&files.map(str::to_string), profile::message);
     }
 
     /// Every key of the main file that `files` name is one `find` finds.
@@ -1346,6 +1359,66 @@ mod tests {
         assert!(on_the_page[0].contains("January"), "{on_the_page:?}");
     }
 
+    /// The same for what the profile shares with the page: the parts of the
+    /// look, the errors of the download, the badges, and the places and
+    /// subjects of a report.
+    #[test]
+    fn shared_code_says_the_same_in_the_profile() {
+        use lambdaria_shared::build::Insignia;
+        use lambdaria_shared::content::Track;
+        use lambdaria_shared::moderation::ReportPlace;
+        use lambdaria_shared::protocol::ReportCategory;
+
+        use crate::api::{ApiError, export_error_key};
+        use crate::build_profile::insignia_label;
+        use crate::chat_wait::tests::clock_from;
+        use crate::look_edit::{Extra, FACINGS, Part};
+        use crate::mod_common::{day_text, place_text};
+        use crate::ui::report::category_key;
+
+        let texts = || {
+            let mut said = Vec::new();
+            for lang in [Lang::Pt, Lang::En] {
+                for part in Part::ALL {
+                    said.push(t(lang, part.key()));
+                    said.extend((0..part.count()).map(|n| {
+                        let number = [("n", i64::from(n) + 1)];
+                        t_with(lang, &part.option_key(n), &number)
+                    }));
+                }
+                said.extend(Extra::ALL.map(|extra| t(lang, extra.key())));
+                said.extend(FACINGS.map(|key| t(lang, key)));
+                said.extend(
+                    [
+                        ApiError::Network,
+                        ApiError::BadBody,
+                        ApiError::Status(401),
+                        ApiError::Status(403),
+                        ApiError::Status(429),
+                        ApiError::Status(500),
+                    ]
+                    .map(|error| t(lang, export_error_key(error))),
+                );
+                said.extend(ReportCategory::ALL.map(|category| t(lang, category_key(category))));
+                said.push(day_text(lang, 0, 0, clock_from((2026, 12, 20))));
+                for key in ["plaza:pt:2", "study:en:12", "island:java/jvm:pt:1", "?"] {
+                    said.push(place_text(lang, &ReportPlace::from_key(key), |_| None));
+                }
+                for track in Track::ALL.into_iter().filter(|track| *track != Track::Core) {
+                    let badge = Insignia::Portfolio { track };
+                    said.push(insignia_label(lang, &badge, None, false));
+                }
+            }
+            said
+        };
+        let on_the_page = texts();
+        profile::use_texts();
+        let in_the_profile = texts();
+        // Another test may run on this thread.
+        use_main_texts();
+        assert_eq!(in_the_profile, on_the_page);
+    }
+
     /// Every text of both languages, with every kind of argument, is the
     /// text Fluent itself gives for the same file.
     #[test]
@@ -1354,8 +1427,10 @@ mod tests {
 
         // Book ch. 20 (function pointers): each file has its own function.
         type Ours = fn(Lang, &str, &[(&str, Arg)]) -> String;
-        let (of_main, of_panel, of_project): (Ours, Ours, Ours) =
-            (t_args, panel::t_args, project::t_args);
+        let of_main: Ours = t_args;
+        let of_panel: Ours = panel::t_args;
+        let of_project: Ours = project::t_args;
+        let of_profile: Ours = profile::t_args;
 
         // Every number and word a choice in the files looks for, others
         // around them, and texts that look like what the code looks for.
@@ -1395,6 +1470,20 @@ mod tests {
                 Lang::En,
                 project::EN_SOURCE,
                 project::EN_TEXTS,
+                Some((EN_SOURCE, EN_TEXTS)),
+            ),
+            (
+                of_profile,
+                Lang::Pt,
+                profile::PT_SOURCE,
+                profile::PT_TEXTS,
+                Some((PT_SOURCE, PT_TEXTS)),
+            ),
+            (
+                of_profile,
+                Lang::En,
+                profile::EN_SOURCE,
+                profile::EN_TEXTS,
                 Some((EN_SOURCE, EN_TEXTS)),
             ),
         ] {

@@ -9,7 +9,8 @@ use leptos::task::spawn_local;
 
 use crate::api::{self, api_base};
 use crate::chat_wait::LocalTime;
-use crate::i18n::{Lang, t, t_text, t_with};
+use crate::i18n::Lang;
+use crate::i18n::profile::{t, t_text, t_with};
 use crate::mod_common::{ModError, Named, day_text, place_text};
 use crate::my_reports::{MyReports, Rows};
 use crate::net::SERVER_URL;

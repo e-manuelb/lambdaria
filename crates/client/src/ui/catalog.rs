@@ -20,6 +20,7 @@ use leptos::prelude::*;
 // `Track` above is a language's track; this is the trait with that name,
 // for `.track()` on a signal.
 use leptos::prelude::Track as _;
+use serde::{Deserialize, Serialize};
 use web_sys::{ScrollIntoViewOptions, ScrollLogicalPosition};
 
 use crate::i18n::{Arg, Lang, t, t_args};
@@ -33,7 +34,8 @@ use crate::ui::player_card::DrawPortrait;
 use crate::ui::sanction::{guest_text, is_banned_guest};
 
 /// Something fetched from the server: on its way, failed, or here.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Load<T> {
     Loading,
     Failed,

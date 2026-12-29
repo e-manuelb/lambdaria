@@ -117,9 +117,15 @@ impl MyReports {
         if !done || n != self.asked {
             return false;
         }
+        self.read_now();
+        true
+    }
+
+    /// The answers were read, here or, for the page, in the profile's program:
+    /// the mark goes, and a `/me` asked for before no longer counts.
+    pub fn read_now(&mut self) {
         self.news = 0;
         self.read += 1;
-        true
     }
 }
 
@@ -188,6 +194,20 @@ pub mod tests {
         mine.news_came("lia", before, 2);
         assert_eq!(mine.news(), 0);
         // Report 9 was answered after the list came.
+        let read = mine.ask_news();
+        mine.news_came("lia", read, 1);
+        assert_eq!(mine.news(), 1);
+    }
+
+    /// The page only has the mark: the profile's program read the answers.
+    #[test]
+    fn what_was_read_in_the_profile_is_no_news_here() {
+        let mut mine = with_news();
+        let before = mine.ask_news();
+        mine.read_now();
+        assert_eq!(mine.news(), 0);
+        mine.news_came("lia", before, 2);
+        assert_eq!(mine.news(), 0);
         let read = mine.ask_news();
         mine.news_came("lia", read, 1);
         assert_eq!(mine.news(), 1);

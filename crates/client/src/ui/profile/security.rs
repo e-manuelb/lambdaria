@@ -6,7 +6,8 @@ use leptos::task::spawn_local;
 
 use super::{Busy, HiddenList, ProfileState, ProfileTab, fail, has_rows};
 use crate::api::{self, HiddenRow, api_base};
-use crate::i18n::{Lang, t};
+use crate::i18n::Lang;
+use crate::i18n::profile::t;
 use crate::net::SERVER_URL;
 use crate::ui::entry::Notice;
 use crate::ui::icon::{Glyph, Icon};

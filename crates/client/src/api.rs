@@ -431,7 +431,7 @@ pub fn build_profile_url(base: &str, handle: u32, lang: Lang) -> String {
 pub const DELETE_BODY: &str = r#"{"confirm":true}"#;
 
 /// Whether a muted or a blocked player.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HiddenKind {
     Mute,

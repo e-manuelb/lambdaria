@@ -27,7 +27,8 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::{self, ApiError, HiddenKind, HiddenRow, api_base, remove_block_url};
-use crate::i18n::{Lang, t, t_text};
+use crate::i18n::Lang;
+use crate::i18n::profile::{t, t_text};
 use crate::look_edit::LookEdit;
 use crate::mod_common::Named;
 use crate::my_reports::MyReports;
@@ -130,7 +131,8 @@ pub enum Busy {
     Undo(String),
 }
 
-/// The profile's state. The app keeps it, so the debug view can fill it in.
+/// The profile's state. Its program keeps it (`profile.rs`), for the answers
+/// that come after the window closed.
 // Book ch. 15 (shared state): each field is a signal, a `Copy` handle to
 // one value, so the whole struct is `Copy` and every handler gets its own
 // handle to the same state.
@@ -217,7 +219,7 @@ impl ProfileState {
     }
 
     /// A choice of colours was made, and the browser saved it or not.
-    fn choice_saved(self, saved: bool) {
+    pub fn choice_saved(self, saved: bool) {
         self.lost.update(|lost| {
             *lost = if saved {
                 None
@@ -262,7 +264,7 @@ pub fn load_rows(state: ProfileState, on_leave: Callback<Notice>) {
 // Book ch. 17 (async): the code after an `await` may run when the window is
 // gone, and with it every signal, `Callback` and `NodeRef` made inside the
 // component; using one of those then panics. So this is a plain function,
-// and what it gets belongs to the app, which outlives the window.
+// and what it gets belongs to the program, which outlives the window.
 fn fail(state: ProfileState, on_leave: Callback<Notice>, error: ApiError, key: &'static str) {
     if error == ApiError::Status(401) {
         on_leave.run(Notice::Expired);
@@ -277,9 +279,8 @@ pub fn shown_name(row: &HiddenRow, unnamed: &str) -> String {
 }
 
 /// The notice after an undo went through, as from the player card.
-pub fn undo_toast(row: &HiddenRow, unnamed: &str) -> Toast {
-    let name = shown_name(row, unnamed);
-    match row.kind {
+pub fn undo_toast(kind: HiddenKind, name: String) -> Toast {
+    match kind {
         HiddenKind::Mute => Toast::Unmuted(name),
         HiddenKind::Block => Toast::Unblocked(name),
     }
@@ -304,12 +305,15 @@ pub fn undo_error(kind: HiddenKind) -> &'static str {
 }
 
 /// Something went wrong: the warning mark and the text, said at once.
+// Book ch. 13 (closures): whoever draws it gives the text as a closure. The
+// page draws the question before deleting too, and the texts of the profile
+// are not in its program.
 #[component]
-fn ErrorLine(lang: RwSignal<Lang>, key: &'static str) -> impl IntoView {
+fn ErrorLine(#[prop(into)] text: Signal<String>) -> impl IntoView {
     view! {
         <p class="prof-error" role="alert">
             <Glyph icon=Icon::Warn />
-            <span>{move || t(lang.get(), key)}</span>
+            <span>{move || text.get()}</span>
         </p>
     }
 }
@@ -350,7 +354,10 @@ fn HiddenList(
     };
     move || match state.rows.get() {
         Rows::Loading => note("account-hidden-loading"),
-        Rows::Failed => view! { <ErrorLine lang=lang key="account-error-list" /> }.into_any(),
+        Rows::Failed => {
+            let text = Signal::derive(move || t(lang.get(), "account-error-list"));
+            view! { <ErrorLine text=text /> }.into_any()
+        }
         Rows::Loaded(rows) => {
             let rows = rows_of(&rows, tab);
             if rows.is_empty() {
@@ -363,9 +370,9 @@ fn HiddenList(
 }
 
 /// The profile over a dark veil. "Delete my account" swaps it for its
-/// question, and "My reports" for the list. `on_leave` reloads to the entry
-/// screen with its notice; `on_toast` shows the undo notices. Both belong to
-/// the app: an answer may come after this window is gone.
+/// question, and "My reports" for the list. `on_leave` goes to the entry
+/// screen with its notice; `on_undone` says who is heard again. Both belong
+/// to the program: an answer may come after this window is gone.
 #[component]
 pub fn Profile(
     lang: RwSignal<Lang>,
@@ -373,6 +380,8 @@ pub fn Profile(
     state: ProfileState,
     /// The colours the player chose (`theme.rs`).
     choice: RwSignal<Choice>,
+    /// Other colours were chosen. `choice` changes with the page's answer.
+    on_theme: Callback<Choice>,
     /// Draws the characters of the appearance editor.
     draw: DrawShot,
     /// How far the player's track is, or `None` without a track.
@@ -390,7 +399,7 @@ pub fn Profile(
     on_reports_read: Callback<()>,
     on_close: Callback<()>,
     on_leave: Callback<Notice>,
-    on_toast: Callback<Toast>,
+    on_undone: Callback<(HiddenKind, String)>,
 ) -> impl IntoView {
     let window = NodeRef::<html::Div>::new();
     // `try_`: an undo calls this after its answer, when the window may be
@@ -434,7 +443,7 @@ pub fn Profile(
             match result {
                 Ok(()) => {
                     let unnamed = t(lang.get_untracked(), "account-no-name");
-                    on_toast.run(undo_toast(&row, &unnamed));
+                    on_undone.run((row.kind, shown_name(&row, &unnamed)));
                     // The row and its button go away with the new list.
                     focus();
                     load_rows(state, on_leave);
@@ -465,7 +474,7 @@ pub fn Profile(
         }
         .into_any(),
         ProfileTab::Look => view! {
-            <Appearance lang=lang state=state choice=choice draw=draw />
+            <Appearance lang=lang state=state choice=choice on_theme=on_theme draw=draw />
         }
         .into_any(),
         ProfileTab::Safety => view! {
@@ -486,7 +495,10 @@ pub fn Profile(
                 <IconButton icon=Icon::Close on_press=close
                     label=Signal::derive(move || t(lang.get(), "dialog-close")) />
             </div>
-            {move || state.error.get().map(|key| view! { <ErrorLine lang=lang key=key /> })}
+            {move || state.error.get().map(|key| {
+                let text = Signal::derive(move || t(lang.get(), key));
+                view! { <ErrorLine text=text /> }
+            })}
             <Tabs label=Signal::derive(move || t(lang.get(), "account-title")) tabs=tabs()
                 open=state.tab
                 on_open=Callback::new(move |tab| {
@@ -732,7 +744,12 @@ mod tests {
         let lang = RwSignal::new(Lang::Pt);
         let choice = RwSignal::new(Choice::Night);
         let look = || {
-            view! { <Appearance lang=lang state=state choice=choice draw=no_drawing() /> }.to_html()
+            let on_theme = Callback::new(|_| ());
+            view! {
+                <Appearance lang=lang state=state choice=choice on_theme=on_theme
+                    draw=no_drawing() />
+            }
+            .to_html()
         };
         assert!(!look().contains("role=\"alert\""));
         state.choice_saved(false);
@@ -751,7 +768,12 @@ mod tests {
         let lang = RwSignal::new(Lang::En);
         let choice = RwSignal::new(Choice::Night);
         let page = || {
-            view! { <Appearance lang=lang state=state choice=choice draw=no_drawing() /> }.to_html()
+            let on_theme = Callback::new(|_| ());
+            view! {
+                <Appearance lang=lang state=state choice=choice on_theme=on_theme
+                    draw=no_drawing() />
+            }
+            .to_html()
         };
         let loading = t(Lang::En, "account-hidden-loading");
         let themes = |page: &str| page.matches(r#"name="theme""#).count();
@@ -809,11 +831,12 @@ mod tests {
             state.reset(calm);
             assert_eq!(state.look.get_untracked().walking(), !calm);
         }
+        // The page asks, and the profile is told as it opens.
+        let page = css::code("src/ui/profile_window.rs");
+        assert!(page.contains("calm: scene::reduced_motion(),"));
+        let panel = css::code("src/profile.rs");
+        assert!(panel.contains("state.reset(opening.calm);"));
         let app = css::code("src/app.rs");
-        let openings = app.matches("profile_state.reset(").count();
-        let asked = "profile_state.reset(scene::reduced_motion());";
-        assert!(openings > 0);
-        assert_eq!(app.matches(asked).count(), openings);
         assert!(app.contains("LookEdit::new(roll_look(), scene::reduced_motion())"));
     }
 
@@ -922,11 +945,11 @@ mod tests {
         assert!(!kept.contains("4242") && !kept.contains("77"), "{kept}");
         // The undo notices name the player, or say the account has none.
         assert_eq!(
-            undo_toast(&rows[0], "?"),
+            undo_toast(rows[0].kind, shown_name(&rows[0], "?")),
             Toast::Unmuted("Gabi".to_string())
         );
         assert_eq!(
-            undo_toast(&rows[1], "?"),
+            undo_toast(rows[1].kind, shown_name(&rows[1], "?")),
             Toast::Unblocked("Duda".to_string())
         );
         assert_eq!(shown_name(&rows[2], "Unnamed"), "Unnamed");

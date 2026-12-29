@@ -132,10 +132,15 @@
 //!   `chapter` needs no steps before: the IDE opens on `quiz.sh`. In the
 //!   plaza, also without a server (`?map=plaza`). What is pressed goes to the
 //!   real server, which refuses a question it did not ask.
-//! - `?social&account` (M2 Task 18): the profile opens, its lists
-//!   filled in here (Gabi and Caio muted, Duda blocked) instead of by
-//!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD
-//!   button (login "lia-dev"). `tab=look`, `tab=safety` or `tab=data` opens
+//! - `?profile=load-wait` (ADR 063): the page's own window while the
+//!   profile's file is on its way, without a download; `load-fail`,
+//!   `load-stale` and `load-stale-draft` when it did not come, or came in
+//!   another version, also with a text waiting in the chat. In the plaza, also
+//!   without a server (`?map=plaza`).
+//! - `?social&account` (M2 Task 18): the page downloads the profile, which
+//!   opens, its lists filled in here (Gabi and Caio muted, Duda blocked),
+//!   instead of by `GET /me/blocks`; a guest gets the made-up name "Lia" on
+//!   the HUD button (login "lia-dev"). `tab=look`, `tab=safety` or `tab=data` opens
 //!   it on that tab, `blocks=empty` shows the empty lists,
 //!   `delete=confirm` the delete window with its box not ticked and
 //!   `delete=checked` with it ticked. `reports=` (M9 Task 14) opens "My
@@ -292,7 +297,7 @@ use crate::study::battle::BattlePlay;
 use crate::study::chapter::ChapterPlay;
 use crate::typing::SEND_EVERY_MS;
 use crate::ui::battle::BattleInfo;
-use crate::ui::profile::{DeleteStep, ProfileTab};
+use crate::ui::profile::{DeleteStep, ProfileTab, Rows as HiddenRows};
 use crate::ui::rename::RenameForm;
 use crate::ui::terms::TermsForm;
 use crate::world::World;
@@ -755,6 +760,49 @@ fn loading_demo(word: &str) -> Option<(PanelWindow, bool)> {
 /// `?build=load-…`: the same window for the project panel.
 pub fn project_loading(query: &str) -> Option<(PanelWindow, bool)> {
     loading_demo(param(query, "build")?)
+}
+
+/// `?profile=load-…`: the same window for the profile.
+pub fn profile_loading(query: &str) -> Option<(PanelWindow, bool)> {
+    loading_demo(param(query, "profile")?)
+}
+
+/// What the profile shows instead of the server's answers. The page opens it
+/// for the same queries, and its own program (`profile.rs`) makes this up.
+pub struct ProfileDemo {
+    pub tab: ProfileTab,
+    pub rows: HiddenRows,
+    pub step: DeleteStep,
+    pub reports: Option<MyReports>,
+    pub look: Option<LookEdit>,
+}
+
+/// The profile of `?look=`, `?social&account` or `?moderation=entry`. `calm`:
+/// the system asks for less motion.
+pub fn profile_demo(query: &str, now: u64, calm: bool) -> Option<ProfileDemo> {
+    let mut demo = ProfileDemo {
+        tab: ProfileTab::You,
+        rows: HiddenRows::Loading,
+        step: DeleteStep::Idle,
+        reports: None,
+        look: None,
+    };
+    if let Some((None, edit)) = look_demo(query, calm) {
+        demo.tab = ProfileTab::Look;
+        demo.look = Some(edit);
+    } else if let Some(social) = Social::from_query(query).filter(|social| social.account) {
+        demo.tab = social.tab.unwrap_or_default();
+        demo.rows = HiddenRows::Loaded(social.hidden_rows());
+        if let Some(understood) = social.delete {
+            demo.step = DeleteStep::Confirming { understood };
+        }
+        demo.reports = reports_demo(query, now);
+    } else if param(query, "moderation") == Some("entry") {
+        demo.rows = HiddenRows::Loaded(Vec::new());
+    } else {
+        return None;
+    }
+    Some(demo)
 }
 
 /// `?moderation=`: the panel, taken to the state asked for by the same steps
@@ -4046,6 +4094,41 @@ mod tests {
         let (_, call) = app.split_once("crate::debug::look_demo(").unwrap();
         let (args, _) = call.split_once("{\n").unwrap();
         assert!(args.contains("scene::reduced_motion(),"), "{args}");
+    }
+
+    /// The page opens the profile for these, and the profile fills itself in.
+    #[test]
+    fn profile_demos_show_their_state() {
+        let demo = |query: &str| profile_demo(query, 1_800_000_000, true);
+        for query in ["?map=plaza", "?social", "?look=first", "?moderation=queue"] {
+            assert!(demo(query).is_none(), "{query}");
+        }
+        let look = demo("?look=changed").unwrap();
+        assert_eq!(look.tab, ProfileTab::Look);
+        assert!(
+            look.look
+                .is_some_and(|edit| edit.dirty() && !edit.walking())
+        );
+
+        let social = demo("?social&account&tab=safety&delete=checked").unwrap();
+        assert_eq!(social.tab, ProfileTab::Safety);
+        assert_eq!(social.step, DeleteStep::Confirming { understood: true });
+        assert!(matches!(social.rows, HiddenRows::Loaded(rows) if rows.len() == 3));
+        assert!(social.reports.is_none() && social.look.is_none());
+        let reports = demo("?social&account&reports=list").unwrap().reports;
+        assert!(reports.is_some_and(|mine| mine.is_open()));
+
+        let menu = demo("?moderation=entry").unwrap();
+        assert_eq!(menu.rows, HiddenRows::Loaded(Vec::new()));
+        assert_eq!(menu.tab, ProfileTab::You);
+
+        // The page's own window, with the words of the panels.
+        assert_eq!(
+            profile_loading("?map=plaza&profile=load-stale-draft"),
+            Some((PanelWindow::Failed(Why::OtherVersion), true))
+        );
+        assert_eq!(profile_loading("?profile=other"), None);
+        assert_eq!(profile_loading("?build=load-wait"), None);
     }
 
     /// Each word of `?terms=` shows its state.

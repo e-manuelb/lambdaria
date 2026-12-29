@@ -10,7 +10,7 @@ use leptos::task::spawn_local;
 
 use super::{ErrorLine, ProfileState, fail};
 use crate::api::{self, api_base};
-use crate::i18n::{Lang, t};
+use crate::i18n::{self, Lang, t};
 use crate::net::SERVER_URL;
 use crate::ui::entry::Notice;
 use crate::ui::export::ExportButton;
@@ -107,7 +107,9 @@ pub fn Data(lang: RwSignal<Lang>, state: ProfileState) -> impl IntoView {
     view! {
         <div class="prof-stack">
             <ExportButton lang=lang download=state.download />
-            <p class="prof-note">{move || t(lang.get(), "account-export-hint")}</p>
+            <p class="prof-note">
+                {move || i18n::profile::t(lang.get(), "account-export-hint")}
+            </p>
             <p class="prof-links">
                 <a href="#privacy">{move || t(lang.get(), "link-privacy")}</a>
                 <a href="#terms">{move || t(lang.get(), "link-terms")}</a>
@@ -125,7 +127,9 @@ pub fn Data(lang: RwSignal<Lang>, state: ProfileState) -> impl IntoView {
     }
 }
 
-/// The question before the account goes, in place of the profile.
+/// The question before the account goes, in place of the profile. The page
+/// draws it too, behind a ban and behind the terms, so its texts are in
+/// `main.ftl`.
 #[component]
 pub fn DeleteQuestion(
     lang: RwSignal<Lang>,
@@ -184,7 +188,7 @@ pub fn DeleteQuestion(
                 })>
                 {text("delete-confirm")}
             </CheckBox>
-            {move || state.error.get().map(|key| view! { <ErrorLine lang=lang key=key /> })}
+            {move || state.error.get().map(|key| view! { <ErrorLine text=text(key) /> })}
             <div class="prof-ask-row">
                 <Button label=text("dialog-cancel") disabled=deleting
                     on_press=Callback::new(move |()| state.back_from_delete()) />

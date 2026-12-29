@@ -9,12 +9,13 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_futures::js_sys::{Function, Object, Promise, Reflect};
 
-use crate::{panel, project};
+use crate::{panel, profile, project};
 
 /// A program that the page downloads only when a player opens it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Program {
     Moderation,
+    Profile,
     Project,
 }
 
@@ -27,6 +28,7 @@ impl Program {
                 "/moderation/moderation.js",
                 "/moderation/moderation_bg.wasm",
             ),
+            Program::Profile => ("/profile/profile.js", "/profile/profile_bg.wasm"),
             Program::Project => ("/project/project.js", "/project/project_bg.wasm"),
         }
     }
@@ -35,6 +37,7 @@ impl Program {
     fn place_id(self) -> &'static str {
         match self {
             Program::Moderation => panel::PLACE_ID,
+            Program::Profile => profile::PLACE_ID,
             Program::Project => project::PLACE_ID,
         }
     }
@@ -49,7 +52,8 @@ extern "C" {
 }
 
 // What the loaded file exports: `default` starts the WebAssembly, and `start`
-// and `hear` are the functions of `bin/moderation.rs` and `bin/project.rs`.
+// and `hear` are the functions of `bin/moderation.rs`, `bin/profile.rs` and
+// `bin/project.rs`.
 // `catch` turns a JavaScript exception into an `Err`.
 #[wasm_bindgen]
 extern "C" {
@@ -166,8 +170,9 @@ pub fn forget(program: Program) {
 mod tests {
     use super::*;
 
-    const PROGRAMS: [(Program, &str); 2] = [
+    const PROGRAMS: [(Program, &str); 3] = [
         (Program::Moderation, "moderation"),
+        (Program::Profile, "profile"),
         (Program::Project, "project"),
     ];
 
