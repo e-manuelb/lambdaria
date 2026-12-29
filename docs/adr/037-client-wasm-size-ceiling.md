@@ -70,8 +70,8 @@ chose one fixed limit instead.
   268,065 B.
 - **2026-12-28: the third file on demand** is the windows of a group (M8), in
   `/group/`, with the same limit of 307,200 B. With them inside, the game's
-  file was 1,051,662 B, over the ceiling. It is now ___ B, and the windows'
-  is ___ B.
+  file was 1,051,662 B, over the ceiling. It is now 1,041,030 B, and the windows'
+  is 148,176 B.
 
 ## Links
 

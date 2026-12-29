@@ -12,7 +12,7 @@ Tested SHA:
 Staging URL: https://staging.lambdaria.dev
 Tester:
 Date:
-Release .wasm size (gzip -9, from CI): ___ (ceiling 1,048,576 B, ADR 037)
+Release .wasm size (gzip -9, from CI): main file 1,041,030 B at 9ce43131 (ceiling 1,048,576 B, ADR 037)
 ```
 
 **A debug build only, for now.** Until Task 9 the release build does not offer

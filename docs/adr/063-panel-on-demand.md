@@ -90,7 +90,7 @@ uses the same shared pieces.
   has the code of the sprites already.
 - **The fight** (Task 9) is one more field of the view and more presses, with a
   higher `VERSION` in `group_link.rs`.
-- The game's file went from 1,051,662 B to ___ B, and the windows' is ___ B.
+- The game's file went from 1,051,662 B to 1,041,030 B, and the windows' is 148,176 B.
 
 ## Links
 
