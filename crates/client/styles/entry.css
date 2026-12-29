@@ -3,7 +3,7 @@
    src/ui/terms.rs, and the logo, the language choice and the notice of
    src/ui/mod.rs; M4.6 Task 20): one
    card on the page's plain background, built from the shared parts
-   (styles/parts.css). The end of the file is the old look of other screens. */
+   (styles/parts.css). */
 
 /* While one of them shows, the HUD is hidden; the chat too, behind the
    takeover notice of ADR 039 (the only card shown while playing). */
@@ -284,68 +284,4 @@ main.front .chat-btn {
     margin-top: var(--s1);
     padding-top: var(--s2);
   }
-}
-
-/* ---- The old look ----
-   What is left of it; nothing above uses it. `.fl` is still on the list of
-   exercises beside the code (src/ui/ide/workshop.rs). */
-.fl {
-  display: block;
-  margin: 12px 0 6px;
-  font: 700 13px/1.2 system-ui, sans-serif;
-  color: #f4efe4;
-}
-.tin {
-  display: block;
-  width: 100%;
-  height: 44px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 2px solid #3a3346;
-  background: rgba(0, 0, 0, 0.28);
-  color: #f4efe4;
-  font: 14px/1.4 system-ui, sans-serif;
-}
-.tin:focus {
-  outline: none;
-  border-color: #ffd75e;
-}
-.tin[aria-invalid="true"] {
-  border-color: #c8683f;
-}
-/* 16 px on a phone: iOS does not zoom the page into the field. */
-@media (max-width: 699px) {
-  .tin {
-    font-size: 16px;
-  }
-}
-.banner {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 2px solid;
-  font: 13.5px/1.4 system-ui, sans-serif;
-}
-.banner svg {
-  width: 20px;
-  height: 20px;
-  flex: none;
-}
-.banner.err {
-  background: rgba(232, 118, 72, 0.14);
-  border-color: #c8683f;
-  color: #ffe2d2;
-}
-.banner.err svg {
-  color: #ff9a62;
-}
-.banner.info {
-  background: rgba(127, 200, 255, 0.09);
-  border-color: #4f6f8f;
-  color: #f4efe4;
-}
-.banner.info svg {
-  color: #7fc8ff;
 }

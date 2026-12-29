@@ -1,8 +1,8 @@
 /* The interface's sizes and shapes, then its colours, once for Light and
    once for Night (M4.6 Tasks 3 and 4, ADR 051). src/theme.rs puts `data-theme` on <html>. New styles use these
    names and never a colour of their own; the contrast of each pair is
-   checked by `token_pairs_meet_contrast` in src/theme.rs. The older files
-   keep their colours until their own task. */
+   checked by `token_pairs_meet_contrast` in src/theme.rs. A colour in
+   another file fails `colours_live_in_tokens` in src/css.rs. */
 :root {
   /* Fonts (styles/fonts.css). A letter a font lacks falls to the next. */
   --font-title: "Pixelify Sans", "Space Grotesk", system-ui, sans-serif;

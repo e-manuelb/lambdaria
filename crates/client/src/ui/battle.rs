@@ -1765,6 +1765,17 @@ fn write_parts(
     }
 }
 
+/// The layout of `?bossSheet`, for debug builds only, like the sheet: the
+/// styles of the page (`styles/`) are the players'.
+#[cfg(debug_assertions)]
+const SHEET_CSS: &str = "
+.bsheet { position: fixed; inset: 0; z-index: 50; overflow: auto; padding: 16px;
+  background: #1b1724; color: #f4efe4; font: 12px/1.3 system-ui, sans-serif; }
+.bsheet .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.bsheet figure { margin: 0; display: flex; gap: 4px; align-items: flex-end; }
+.bsheet canvas { display: block; image-rendering: pixelated; }
+";
+
 /// `?bossSheet` (debug builds only): every figure, in every pose and
 /// frame, at 2× and 1×, and the generic figure in several palettes, for the
 /// Designer's review.
@@ -1781,7 +1792,10 @@ pub fn BossSheet() -> impl IntoView {
                 stage_sheet(&el, &search);
             }
         });
-        return view! { <div class="bsheet" node_ref=root></div> };
+        return view! {
+            <style>{SHEET_CSS}</style>
+            <div class="bsheet" node_ref=root></div>
+        };
     }
     let figures: Vec<(&str, &str, &str)> = vec![
         ("harbor-timeout", "core/networking", "Harbor Timeout"),
@@ -1851,7 +1865,10 @@ pub fn BossSheet() -> impl IntoView {
             }
         }
     });
-    view! { <div class="bsheet" node_ref=root></div> }
+    view! {
+        <style>{SHEET_CSS}</style>
+        <div class="bsheet" node_ref=root></div>
+    }
 }
 
 /// `?bossSheet&stage=cases` or `&stage=moments` (debug builds only): the

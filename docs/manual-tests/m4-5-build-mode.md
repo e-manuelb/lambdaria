@@ -544,7 +544,7 @@ Client `https://staging.lambdaria.dev`, server
     `ssh deploy@<vm address>`, `cd /opt/lambdaria`,
     `docker compose logs --since 30m server | grep -E 'build (link|check)'`.
     A deploy replaces the container, so read it before the next one.
-  - Expected: "Você verificou há pouco. Tente de novo às { $time }." (EN "You
+  - Expected: "Você conferiu há pouco. Tente de novo às { $time }." (EN "You
     checked a moment ago. Try again at { $time }."), with the local time (in
     Portuguese "à 01:05" in the hour after one, "às" in the others); the
     button is off until then. **Owner half:** the `build check` lines have the
@@ -557,7 +557,7 @@ Client `https://staging.lambdaria.dev`, server
   - Steps: with stages 1 to 7 failing (the untouched template), look at stage
     8, and at its job on GitHub.
   - Expected: GitHub shows `lambdaria / stage-8` as skipped; the game shows
-    "Não verificada" ("Not checked"), never "Os testes falharam" ("Tests failed"). Needs PR #352
+    "Não conferida" ("Not checked"), never "Os testes falharam" ("Tests failed"). Needs PR #352
     in the tested SHA (D1). A stage saved as failed before the fix keeps that
     until the next check.
   - Note: QA, 2026-12-22, staging at `fcaa3bf`, which holds PR #352.

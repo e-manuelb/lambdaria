@@ -79,8 +79,7 @@ pub fn UiSheet() -> impl IntoView {
     let query = window.location().search().unwrap_or_default();
     let tag = window.navigator().language().unwrap_or_default();
     let lang = lang_from_tag(query_param(&query, "lang").unwrap_or(&tag));
-    // In <main>, as the screens are: it still has the old look, and the
-    // parts must not take it.
+    // In a <main> of its own, as the screens are.
     view! {
         <style>{SHEET_CSS}{forced_css()}</style>
         <main class="uis">

@@ -35,6 +35,9 @@ const EN_SOURCE: &str = include_str!("../locales/en/main.ftl");
 #[cfg(test)]
 #[path = "../build_texts.rs"]
 mod build_texts;
+/// Finds the texts no code shows.
+#[cfg(test)]
+mod used;
 
 /// Every key the client uses, but the panel's own. A test checks each one
 /// exists in both files.

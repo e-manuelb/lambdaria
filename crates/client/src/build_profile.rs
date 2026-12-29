@@ -502,7 +502,7 @@ mod tests {
         // The second came from a server older than the titles.
         assert_eq!(
             labels(Lang::En, &own),
-            ["Ticket insignia", "Ticket insignia: The slow list"]
+            ["Ticket badge", "Ticket badge: The slow list"]
         );
         // Another player's, as the server's profile brings it.
         let card = |titles: &str| -> BuildProfile {

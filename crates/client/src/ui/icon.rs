@@ -15,9 +15,6 @@ use crate::ui::pixel;
 // Book ch. 6 (enums): a name that does not exist here does not compile, and
 // the `match` in `rows` must draw them all. With names as text, a typing
 // mistake would only show as a hole on the screen.
-// Screens take the icons one by one (M4.6, Tasks 5 to 20). `expect`
-// complains when every one is in use, so this line leaves with the last.
-#[cfg_attr(not(any(test, debug_assertions)), expect(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     // HUD.
@@ -39,16 +36,12 @@ pub enum Icon {
     Unlock,
     Bell,
     Hourglass,
-    Bolt,
     Clock,
     Check,
     X,
     /// A full round mark, for "you are here" or "new" (never the character
     /// U+25CF, which each system draws in its own way).
     Dot,
-    Done,
-    Failed,
-    Pending,
     Warn,
     Info,
     Offline,
@@ -58,7 +51,6 @@ pub enum Icon {
     Search,
     Download,
     External,
-    Expand,
     Close,
     Send,
     Next,
@@ -79,7 +71,6 @@ pub enum Icon {
     Files,
     Terminal,
     Repo,
-    Branch,
     // Battle and travel.
     Coffee,
     Sword,
@@ -93,7 +84,6 @@ pub enum Icon {
     Brush,
     Sun,
     Moon,
-    Settings,
     Heart,
     // The appearance editor.
     Dice,
@@ -114,7 +104,7 @@ pub(crate) const CLASSES: &[(char, &str)] = &[
 impl Icon {
     /// Every icon, for `?uiSheet` and the tests.
     #[cfg(any(test, debug_assertions))]
-    pub const ALL: [Icon; 67] = [
+    pub const ALL: [Icon; 60] = [
         Icon::Book,
         Icon::Pack,
         Icon::Hammer,
@@ -131,14 +121,10 @@ impl Icon {
         Icon::Unlock,
         Icon::Bell,
         Icon::Hourglass,
-        Icon::Bolt,
         Icon::Clock,
         Icon::Check,
         Icon::X,
         Icon::Dot,
-        Icon::Done,
-        Icon::Failed,
-        Icon::Pending,
         Icon::Warn,
         Icon::Info,
         Icon::Offline,
@@ -147,7 +133,6 @@ impl Icon {
         Icon::Search,
         Icon::Download,
         Icon::External,
-        Icon::Expand,
         Icon::Close,
         Icon::Send,
         Icon::Next,
@@ -167,7 +152,6 @@ impl Icon {
         Icon::Files,
         Icon::Terminal,
         Icon::Repo,
-        Icon::Branch,
         Icon::Coffee,
         Icon::Sword,
         Icon::Ticket,
@@ -179,7 +163,6 @@ impl Icon {
         Icon::Brush,
         Icon::Sun,
         Icon::Moon,
-        Icon::Settings,
         Icon::Heart,
         Icon::Dice,
     ];
@@ -416,20 +399,6 @@ impl Icon {
                 ".##########.",
                 "............",
             ],
-            Icon::Bolt => &[
-                ".....####...",
-                "....#++#....",
-                "...#++#.....",
-                "..#++####...",
-                "..####++#...",
-                ".....#+#....",
-                "....#+#.....",
-                "...#+#......",
-                "...##.......",
-                "............",
-                "............",
-                "............",
-            ],
             Icon::Clock => &[
                 "....####....",
                 "..##++++##..",
@@ -485,48 +454,6 @@ impl Icon {
                 "....####....",
                 "............",
                 "............",
-            ],
-            Icon::Done => &[
-                "....####....",
-                "..##++++##..",
-                ".#++++++++#.",
-                ".#+++++++##.",
-                "#+++++++#++#",
-                "#++#+++#+++#",
-                "#+++#+#++++#",
-                "#++++#+++++#",
-                ".#++++++++#.",
-                ".#++++++++#.",
-                "..##++++##..",
-                "....####....",
-            ],
-            Icon::Failed => &[
-                "....####....",
-                "..##++++##..",
-                ".#++++++++#.",
-                ".#+#++++#+#.",
-                "#+++#++#+++#",
-                "#++++##++++#",
-                "#++++##++++#",
-                "#+++#++#+++#",
-                ".#+#++++#+#.",
-                ".#++++++++#.",
-                "..##++++##..",
-                "....####....",
-            ],
-            Icon::Pending => &[
-                "....####....",
-                "..##++++##..",
-                ".#++++++++#.",
-                ".#++++++++#.",
-                "#++++++++++#",
-                "#++######++#",
-                "#++######++#",
-                "#++++++++++#",
-                ".#++++++++#.",
-                ".#++++++++#.",
-                "..##++++##..",
-                "....####....",
             ],
             Icon::Warn => &[
                 ".....##.....",
@@ -639,20 +566,6 @@ impl Icon {
                 ".#.......#..",
                 ".#########..",
                 "............",
-            ],
-            Icon::Expand => &[
-                "#####..#####",
-                "#..........#",
-                "#.#......#.#",
-                "#..#....#..#",
-                "#...#..#...#",
-                "............",
-                "............",
-                "#...#..#...#",
-                "#..#....#..#",
-                "#.#......#.#",
-                "#..........#",
-                "#####..#####",
             ],
             Icon::Close => &[
                 "............",
@@ -920,20 +833,6 @@ impl Icon {
                 "....#.#.....",
                 "....###.....",
             ],
-            Icon::Branch => &[
-                "..###.......",
-                "..#+#..###..",
-                "..###..#+#..",
-                "...#...###..",
-                "...#....#...",
-                "...#...#....",
-                "...#..#.....",
-                "...###......",
-                "...#........",
-                "..###.......",
-                "..#+#.......",
-                "..###.......",
-            ],
             Icon::Coffee => &[
                 "....#..#....",
                 ".....#..#...",
@@ -1087,20 +986,6 @@ impl Icon {
                 ".#++++++##+#",
                 "..##++++++#.",
                 "....######..",
-            ],
-            Icon::Settings => &[
-                ".....##.....",
-                "..#.#++#.#..",
-                ".#+##++##+#.",
-                "..#++++++#..",
-                ".##++##++##.",
-                "#+++#..#+++#",
-                "#+++#..#+++#",
-                ".##++##++##.",
-                "..#++++++#..",
-                ".#+##++##+#.",
-                "..#.#++#.#..",
-                ".....##.....",
             ],
             Icon::Heart => &[
                 "............",
