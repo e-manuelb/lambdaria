@@ -25,7 +25,7 @@
 //!   `anchor`: where their names and bubbles hang;
 //! - `cache`: the browser side, the pictures as canvases.
 //!
-//! Every submodule but `cache` is free of browser APIs.
+//! Every submodule but `cache` and `shot` is free of browser APIs.
 
 use super::rect::Rect;
 use crate::chat_log::WIDE_PX;
@@ -49,6 +49,7 @@ mod outdoor;
 pub mod palette;
 pub mod scene;
 pub mod sea;
+pub mod shot;
 pub mod sprite;
 
 /// The side of a tile in world pixels (spec 11: drawn natively at 32 px).

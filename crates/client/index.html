@@ -49,6 +49,14 @@
       data-wasm-opt="z" data-keep-debug
       data-wasm-opt-params="--one-caller-inline-max-function-size=50 --reorder-functions-by-name"
       data-cargo-profile-release="wasm-release" />
+    <!-- What opens behind the account button, a fourth program
+         (src/bin/profile.rs), the same way: a player downloads it with the
+         first press of that button. -->
+    <link data-trunk rel="rust" data-type="worker" data-bin="profile"
+      data-bindgen-target="web" data-target-path="profile"
+      data-wasm-opt="z" data-keep-debug
+      data-wasm-opt-params="--one-caller-inline-max-function-size=50 --reorder-functions-by-name"
+      data-cargo-profile-release="wasm-release" />
     <!-- Copied into dist/ as they are: the favicon (a grass tile, kept
          from the M1.5 art), the Worker's response headers and the list of
          files Wrangler must not upload. -->

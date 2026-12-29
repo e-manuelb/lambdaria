@@ -86,7 +86,7 @@ use crate::render::topdown::sprite::{
     self as top_sprite, Act, Heading, Pose as TopPose, SpriteKey as TopKey,
 };
 use crate::render::topdown::{self, TILE, floors, sea};
-use crate::render::topdown::{anchor, markers as signs};
+use crate::render::topdown::{anchor, markers as signs, shot};
 use crate::ui::dock::{self, BoatTap, DockWatch};
 use crate::ui::look_editor::Shot;
 use crate::ui::npc::portrait_look;
@@ -1014,44 +1014,16 @@ impl Scene {
         let (w, h) = (f64::from(w / zoom), f64::from(h / zoom));
         let x = (w - f64::from(top_sprite::SPRITE_W)) / 2.0;
         let y = h - 2.0 - f64::from(top_sprite::FOOT_ROW);
-        self.draw_character(&ctx, look, Act::default(), (x.round(), y));
+        let key = TopKey::new(look, Act::default(), &self.palette.character);
+        let sprites = &mut self.topdown.borrow_mut().sprites;
+        shot::draw_character(&ctx, key, sprites, (x.round(), y));
     }
 
-    /// Draws a picture of the appearance editor into `canvas`, one canvas
-    /// pixel per character pixel: `styles/look.css` enlarges it by a whole
-    /// number, without smoothing.
+    /// Draws a picture of the appearance editor, with the pictures the room
+    /// uses.
     pub fn draw_shot(&self, canvas: &HtmlCanvasElement, shot: &Shot) {
-        // A new size also clears what was drawn before.
-        canvas.set_width(top_sprite::SPRITE_W.unsigned_abs());
-        canvas.set_height(shot.height.unsigned_abs());
-        let Some(ctx) = context(canvas) else {
-            return;
-        };
-        let feet = top_sprite::FOOT_ROW - shot.top;
-        if feet < shot.height {
-            top_sprite::draw_shadow(&mut FramePaint::new(&ctx), (top_sprite::CENTER_X, feet));
-        }
-        let act = Act {
-            heading: shot.heading,
-            pose: shot.step.map_or(TopPose::Stand, TopPose::Walk),
-            blink: false,
-        };
-        self.draw_character(&ctx, &shot.look, act, (0.0, -f64::from(shot.top)));
-    }
-
-    /// The character's picture, from the cache the room uses, at `x`, `y`.
-    fn draw_character(
-        &self,
-        ctx: &CanvasRenderingContext2d,
-        look: &Look,
-        act: Act,
-        (x, y): (f64, f64),
-    ) {
-        let key = TopKey::new(look, act, &self.palette.character);
-        let mut td = self.topdown.borrow_mut();
-        if let Some(sprite) = td.sprites.get(key) {
-            let _ = ctx.draw_image_with_html_canvas_element(sprite, x, y);
-        }
+        let sprites = &mut self.topdown.borrow_mut().sprites;
+        shot::draw_shot(canvas, shot, sprites, &self.palette.character);
     }
 
     /// Sends a walk along `path` and walks it at once (local prediction),

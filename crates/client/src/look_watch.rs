@@ -1,30 +1,29 @@
 //! Who hears how a player looks (M5 Task 2): the room says it in `Welcome` and
-//! in `LookChanged`, the scene draws the character, and here the editor of the
-//! profile and the open player card follow.
+//! in `LookChanged`, the scene draws the character, and here the saved look,
+//! which the page tells the profile, and the open player card follow.
 
 use lambdaria_shared::protocol::{Look, PlayerId, ServerMsg};
 use leptos::prelude::*;
 
-use crate::look_edit::LookEdit;
-
-/// The editor and the card, as the room's messages reach them.
+/// The saved look and the card, as the room's messages reach them.
 // Book ch. 4 (ownership): each field is a `Copy` handle to a value kept
 // elsewhere, so every closure of the app can have its own `LookWatch`.
 #[derive(Debug, Clone, Copy)]
 pub struct LookWatch {
     /// Who the server says this player is.
     me: StoredValue<Option<PlayerId>>,
-    editor: RwSignal<LookEdit>,
+    /// How this player looks, once the room said it.
+    saved: RwSignal<Option<Look>>,
     /// Whose card was opened last, and the look it shows.
     card: StoredValue<Option<(PlayerId, RwSignal<Look>)>>,
 }
 
 impl LookWatch {
-    /// For the editor of the profile.
-    pub fn new(editor: RwSignal<LookEdit>) -> LookWatch {
+    /// `saved` is for the editor of the profile.
+    pub fn new(saved: RwSignal<Option<Look>>) -> LookWatch {
         LookWatch {
             me: StoredValue::new(None),
-            editor,
+            saved,
             card: StoredValue::new(None),
         }
     }
@@ -43,12 +42,12 @@ impl LookWatch {
             ServerMsg::Welcome { you, players, .. } => {
                 self.me.set_value(Some(*you));
                 if let Some(me) = players.iter().find(|player| player.id == *you) {
-                    self.editor.update(|edit| edit.follow(me.look));
+                    self.saved.set(Some(me.look));
                 }
             }
             ServerMsg::LookChanged { id, look } => {
                 if self.me.get_value() == Some(*id) {
-                    self.editor.update(|edit| edit.follow(*look));
+                    self.saved.set(Some(*look));
                 }
                 if let Some((_, shown)) = self.card.get_value().filter(|(who, _)| who == id) {
                     // `try_`: the card may be closed, and its signal gone.
@@ -112,38 +111,32 @@ mod tests {
         }
     }
 
-    fn watch() -> (LookWatch, RwSignal<LookEdit>) {
-        let editor = RwSignal::new(LookEdit::new(look(0), false));
-        (LookWatch::new(editor), editor)
+    fn watch() -> (LookWatch, RwSignal<Option<Look>>) {
+        let saved = RwSignal::new(None);
+        (LookWatch::new(saved), saved)
     }
 
     #[test]
-    fn the_editor_follows_the_look_of_the_account() {
+    fn the_saved_look_is_the_one_of_the_account() {
         let owner = Owner::new();
         owner.set();
-        let (looks, editor) = watch();
-        let draft = || editor.with_untracked(LookEdit::draft);
+        let (looks, saved) = watch();
         // Nobody knows who this player is yet.
         looks.on_room(&changed(ANA, 3));
-        assert_eq!(draft(), look(0));
+        assert_eq!(saved.get_untracked(), None);
         looks.on_room(&welcome(4));
-        assert_eq!(draft(), look(4));
-        // It is the saved one: a choice after it can be saved or taken back.
-        editor.update(|edit| edit.choose(|look| look.cap = true));
-        assert!(editor.with_untracked(LookEdit::dirty));
-        editor.update(LookEdit::cancel);
-        assert_eq!(draft(), look(4));
+        assert_eq!(saved.get_untracked(), Some(look(4)));
         looks.on_room(&changed(ANA, 5));
-        assert_eq!(draft(), look(5));
+        assert_eq!(saved.get_untracked(), Some(look(5)));
         looks.on_room(&changed(BIA, 6));
-        assert_eq!(draft(), look(5), "that is somebody else");
+        assert_eq!(saved.get_untracked(), Some(look(5)), "somebody else");
     }
 
     #[test]
     fn the_open_card_follows_its_player() {
         let owner = Owner::new();
         owner.set();
-        let (looks, editor) = watch();
+        let (looks, saved) = watch();
         looks.on_room(&welcome(4));
         // Book ch. 15 (`Drop`): what a card made goes away with its owner.
         let window = Owner::new();
@@ -153,7 +146,7 @@ mod tests {
         assert_eq!(shown.get_untracked(), look(7), "that is somebody else");
         looks.on_room(&changed(BIA, 2));
         assert_eq!(shown.get_untracked(), look(2));
-        assert_eq!(editor.with_untracked(LookEdit::draft), look(5));
+        assert_eq!(saved.get_untracked(), Some(look(5)));
         // The card closed: nothing to change, and nothing goes wrong.
         window.cleanup();
         looks.on_room(&changed(BIA, 3));
@@ -165,7 +158,7 @@ mod tests {
     fn the_app_and_the_card_use_it() {
         let app = css::code("src/app.rs");
         for line in [
-            "let look_watch = LookWatch::new(profile_state.look);",
+            "let look_watch = LookWatch::new(saved_look);",
             "let on_room = move |msg: ServerMsg| {\n        look_watch.on_room(&msg);\n",
             "let look = look_watch.open_card(id, picked.look);",
             "portrait=portrait look=look ",

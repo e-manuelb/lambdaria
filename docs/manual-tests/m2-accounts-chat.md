@@ -759,3 +759,38 @@ without the Tech Lead saying the owner agreed.
    repeat 3 and 4.
 
 - [ ] D1 (when the owner agrees)
+
+---
+
+## E. The profile's own file
+
+The profile and its appearance editor are downloaded the first time a player
+opens them (ADR 063). Keep the network tab open, filtered by `/profile/`.
+
+- [ ] **E1 Who downloads it.** A guest enters and opens every menu: no request.
+  An account enters and does not press its button: no request. The first press
+  of the account button asks for `profile.js` and `profile_bg.wasm`, once;
+  closed and opened again, it asks for neither. A new account puts its first
+  look together without it.
+- [ ] **E2 On its way.** With the network throttled, press the account button:
+  the window is there at once with "Loading…", and the keys do not move the
+  player. When the profile comes it takes its place and has the focus. Closed
+  before that (the close button, Escape, a tap outside), nothing opens later,
+  and the focus is on the account button.
+- [ ] **E3 It did not come.** Block `/profile/*` and press the button: the window
+  says it could not load, with "Try again". Allow it again and press that: both
+  files are asked for again, and the profile opens. When nothing comes for 30
+  seconds, the same text shows.
+- [ ] **E4 One step at a time.** In the question before deleting, Escape goes
+  back to the profile; in "My reports" too; the next one closes it, with the
+  focus on the account button. Opened again, it starts on the first tab, with
+  the saved look.
+- [ ] **E5 The two agree.** Change the colours: the profile, the page and the map
+  change at once, and stay after a reload. Save another look: the character in
+  the room changes. Unmute somebody: the notice shows over the game and the chat
+  hears them. Read "My reports": the mark leaves the account button. Enter again
+  in the other language: the profile's texts follow.
+- [ ] **E6 The way out.** Sign out, and separately delete a test account: each
+  goes to the entry screen with its own notice. Sign out and enter with another
+  account: nothing of the first one shows. Press "Moderation" with a moderator's
+  account: the profile gives its place to that panel.

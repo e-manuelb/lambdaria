@@ -415,6 +415,68 @@ canvas.look-body {
   }
 }
 
+/* A phone on its side has little height and much width: the name, the tabs
+   and the close button share one row, and so do the note and the buttons.
+   What they leave goes to the options. */
+@media (min-width: 640px) and (max-height: 480px) {
+  .prof.prof-look > div {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    column-gap: var(--s3);
+    max-height: calc(100vh - 12px);
+    max-height: calc(
+      100dvh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+    );
+    padding: var(--s2) var(--s4);
+  }
+  /* Its avatar, name and button become cells of the grid. */
+  .prof-look .ui-head {
+    display: contents;
+  }
+  .prof-look .av.big {
+    width: var(--touch);
+    height: var(--touch);
+  }
+  .prof-look .prof-who {
+    align-self: center;
+    padding-left: 0;
+  }
+  .prof-look .prof-who h2 {
+    font-size: var(--fs-h3);
+  }
+  .prof-look .ui-head > :last-child {
+    grid-row: 1;
+    grid-column: 4;
+  }
+  .prof-look [role="tablist"] {
+    grid-row: 1;
+    grid-column: 3;
+    align-self: end;
+    margin-top: 0;
+  }
+  .prof.prof-look p.prof-error {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .prof-look [role="tabpanel"] {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+  }
+  .prof-look .look-note {
+    grid-row: 4;
+    grid-column: 1 / span 2;
+    align-self: center;
+    margin-top: var(--s1);
+  }
+  .prof-look .look-foot {
+    grid-row: 4;
+    grid-column: 3 / -1;
+    margin-top: var(--s1);
+  }
+}
+
 /* What the editor covers keeps what was typed (it is hidden, not gone). */
 .entry-first > [hidden] {
   display: none;

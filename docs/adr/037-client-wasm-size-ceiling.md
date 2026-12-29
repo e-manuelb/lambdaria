@@ -68,6 +68,9 @@ chose one fixed limit instead.
   Bench and On call), in `/project/`, with the same limit of 307,200 B. The
   game's file went from 1,039,626 B to 980,310 B, and the project panel's is
   268,065 B.
+- **2026-12-29: the third** is the profile with the appearance editor, in
+  `/profile/`, with the same limit. The game's file went from 1,018,548 B to
+  @GAME@ B, and the profile's is @PROF@ B.
 
 ## Links
 

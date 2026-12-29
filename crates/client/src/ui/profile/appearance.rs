@@ -1,18 +1,18 @@
 //! The "Look" tab: the appearance editor, whose choices nobody else sees
 //! before "Save look", and under it the colours of the interface: Light,
 //! Night, or the one of the sky (`theme.rs`). That choice shows at once and is
-//! kept in this browser.
+//! kept in this browser: the page does both, as it draws the canvas too.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use super::{ErrorLine, ProfileState};
 use crate::api::{self, LookRefusal, api_base};
-use crate::i18n::{Lang, t};
+use crate::i18n::Lang;
+use crate::i18n::profile::t;
 use crate::look_edit::{LookEdit, Note};
 use crate::net::SERVER_URL;
-use crate::storage::Browser;
-use crate::theme::{self, Choice};
+use crate::theme::Choice;
 use crate::ui::entry::Notice;
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::look_editor::{DrawShot, LookEditor};
@@ -34,6 +34,7 @@ pub fn Appearance(
     lang: RwSignal<Lang>,
     state: ProfileState,
     choice: RwSignal<Choice>,
+    on_theme: Callback<Choice>,
     draw: DrawShot,
 ) -> impl IntoView {
     // Whether the last choice could not be kept for the next visit. The
@@ -47,10 +48,7 @@ pub fn Appearance(
         view! {
             <label class="prof-choice">
                 <input type="radio" name="theme" prop:checked=chosen
-                    on:change=move |_| {
-                        let kept = theme::choose(choice, this, &mut Browser::open());
-                        state.choice_saved(kept.is_ok());
-                    } />
+                    on:change=move |_| on_theme.run(this) />
                 <span class="ui-btn" class:ui-main=chosen>
                     {move || {
                         let icon = if chosen() { Some(Icon::Check) } else { icon };
@@ -75,7 +73,8 @@ pub fn Appearance(
             // One line at most, keyed by the failure: the same text again is a
             // new element, or a screen reader would stay silent.
             <For each=move || lost.get() key=|n| *n children=move |_| {
-                view! { <ErrorLine lang=lang key="theme-not-kept" /> }
+                let text = Signal::derive(move || t(lang.get(), "theme-not-kept"));
+                view! { <ErrorLine text=text /> }
             } />
         </LookEditor>
     }

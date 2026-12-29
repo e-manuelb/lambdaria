@@ -40,11 +40,11 @@ use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::look_edit::LookEdit;
 use crate::look_watch::LookWatch;
-use crate::mod_common::Named;
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::over::{Esc, Over};
 use crate::panel;
 use crate::policy;
+use crate::profile;
 use crate::project;
 use crate::question_report::{QuestionNotes, Seen, target};
 use crate::receipts::{self, Claimed};
@@ -84,7 +84,8 @@ use crate::ui::panel_window::{ModPanel, Page as ModPage, PanelWindow};
 use crate::ui::parts::{Badge, Button, TipSide};
 use crate::ui::place_map::PlaceMap;
 use crate::ui::player_card::{Action, CardModel, DrawPortrait, PlayerCard, card_model};
-use crate::ui::profile::{DeleteStep, Profile, ProfileState, ReportsState, load_rows, path_state};
+use crate::ui::profile::{ProfileState, ReportsState, path_state};
+use crate::ui::profile_window::{Orders, Page as ProfilePage, ProfilePanel, ProfileWindow};
 use crate::ui::project_window::{Page as ProjectPage, ProjectPanel, ProjectWindow};
 use crate::ui::question::{QuestionDesk, QuestionDialog};
 use crate::ui::rename::{Rename, RenameForm};
@@ -292,22 +293,6 @@ fn take_report(
         report.set(None);
     }
     msgs
-}
-
-/// The title of the lesson of `master`, for "My reports", as a player on
-/// `track` sees it.
-fn lesson_title(
-    outline: &Outline,
-    master: &MasterId,
-    track: Option<ContentTrack>,
-) -> Option<String> {
-    outline
-        .tracks
-        .iter()
-        .flat_map(|track| &track.islands)
-        .flat_map(|island| &island.masters)
-        .find(|found| found.id == *master)
-        .map(|found| found.title_for(track).to_string())
 }
 
 /// The window's width and height in CSS pixels right now.
@@ -599,12 +584,10 @@ pub fn App() -> impl IntoView {
         }
     };
 
-    // The profile (M2 Task 18, M4.6 Task 10): the signed-in account (`None`
-    // for a guest), whether its profile is open, the profile's state, and
-    // the button that opens it.
+    // The signed-in account (`None` for a guest), its look as the room says
+    // it, and the button that opens its profile (M2 Task 18, M4.6 Task 10).
     let account = RwSignal::new(None::<Account>);
-    let profile_state = ProfileState::new();
-    let profile_open = profile_state.open;
+    let saved_look = RwSignal::new(None);
     // The look a new player is putting together, and whether the card shows
     // the editor. Here, so the scene can draw it and the debug view fill it.
     let first_look = RwSignal::new(LookEdit::new(roll_look(), scene::reduced_motion()));
@@ -618,8 +601,8 @@ pub fn App() -> impl IntoView {
         });
     });
     let draw_shot: DrawShot = StoredValue::new_local(draw_shot);
-    // The editor and the open card follow what the room says of a look.
-    let look_watch = LookWatch::new(profile_state.look);
+    // The profile and the open card follow what the room says of a look.
+    let look_watch = LookWatch::new(saved_look);
     let account_button = NodeRef::<leptos::html::Button>::new();
     // The theme on the page. The world map paints its names with it.
     let look = Memo::new(move |_| {
@@ -646,6 +629,8 @@ pub fn App() -> impl IntoView {
     // content this visit has fetched. `new_local`: the outline and the
     // lesson are shared through `Rc`, which stays on the page's thread.
     let study = RwSignal::new(Study::default());
+    // Whether the server told the progress already.
+    let progress_seen = RwSignal::new(false);
     let track = RwSignal::new(None::<ContentTrack>);
     // Build mode (M4.5 Task 10): the answer of `GET /me/build` for an
     // account (`None` before it, for a guest, or when it failed), and the
@@ -828,10 +813,39 @@ pub fn App() -> impl IntoView {
             _ => {}
         }
     });
+    // How far the account's track is, once both the outline and the
+    // progress are here.
+    let path = Memo::new(move |_| {
+        let track = track.get()?;
+        // Book ch. 13 (closures): `then` runs its closure only on `true`, so
+        // the progress is `None` before the server's first word.
+        Some(outline.with(|outline| {
+            study.with(|study| {
+                let progress = progress_seen.get().then(|| study.progress());
+                path_state(outline, progress, track)
+            })
+        }))
+    });
+    // The profile, a third program that comes when it is first opened.
+    let profile_panel = ProfilePanel::new(ProfilePage {
+        lang,
+        account,
+        choice,
+        track,
+        path,
+        project: own_build,
+        moderates,
+        reports: my_reports,
+        look: saved_look,
+        outline,
+        toast,
+        account_button,
+    });
     // A ban has a screen of its own.
     Effect::new(move |_| {
         if ban.with(Ban::is_banned) {
             project_panel.leave();
+            profile_panel.leave();
         }
     });
     // Whether a text waits in the chat's field (`ui/chat.rs`).
@@ -858,7 +872,6 @@ pub fn App() -> impl IntoView {
     // came: that late answer opens nothing.
     let left_waiting = StoredValue::new(None::<BossId>);
     let welcomes = StoredValue::new(0_u32);
-    let progress_seen = RwSignal::new(false);
     let guest_told = StoredValue::new(false);
     // The dock (M4 Task 10): whether its panel is open, the island you are
     // on (for the panel's title), the islands this browser visited (a flag
@@ -1697,26 +1710,14 @@ pub fn App() -> impl IntoView {
                 if let Some(shown) = shown {
                     toast.update(|t| t.show(shown));
                 }
-                // `account` (M2 Task 18): the profile, filled in here
-                // instead of by the server; a guest gets a made-up name.
+                // `account` (M2 Task 18): the profile, which makes up its
+                // lists (`profile.rs`); a guest gets a made-up name.
                 if social.account {
                     if account.with_untracked(Option::is_none) {
                         account.set(Some(Account {
                             name: crate::debug::ACCOUNT_NAME.to_string(),
                             login: crate::debug::ACCOUNT_LOGIN.to_string(),
                         }));
-                    }
-                    profile_state.reset(scene::reduced_motion());
-                    profile_state
-                        .rows
-                        .set(crate::ui::profile::Rows::Loaded(social.hidden_rows()));
-                    if let Some(tab) = social.tab {
-                        profile_state.tab.set(tab);
-                    }
-                    if let Some(understood) = social.delete {
-                        profile_state
-                            .step
-                            .set(DeleteStep::Confirming { understood });
                     }
                     let query = window().location().search().unwrap_or_default();
                     if let Some(mine) = crate::debug::reports_demo(&query, unix_now()) {
@@ -1725,7 +1726,7 @@ pub fn App() -> impl IntoView {
                     load_outline();
                     // A made-up account gets no `Progress` from the server.
                     progress_seen.set(true);
-                    profile_open.set(true);
+                    profile_panel.press();
                 }
             };
             set_timeout(open, std::time::Duration::from_millis(700));
@@ -1760,16 +1761,21 @@ pub fn App() -> impl IntoView {
                     mod_panel.show(window);
                 }
                 ModerationShown::Menu => {
-                    profile_state.reset(scene::reduced_motion());
-                    profile_state
-                        .rows
-                        .set(crate::ui::profile::Rows::Loaded(Vec::new()));
                     progress_seen.set(true);
-                    profile_open.set(true);
+                    profile_panel.press();
                 }
             }
         };
         set_timeout(show, std::time::Duration::from_millis(400));
+    };
+    // `?profile=load-…` (debug.rs): the window that waits for the profile.
+    #[cfg(debug_assertions)]
+    let profile_demo = move || {
+        let query = window().location().search().unwrap_or_default();
+        if let Some((window, waits)) = crate::debug::profile_loading(&query) {
+            unsent.set(waits);
+            profile_panel.show(window);
+        }
     };
     // `?question=` (debug.rs): a made-up question already answered, and its
     // report.
@@ -1825,6 +1831,7 @@ pub fn App() -> impl IntoView {
         if let Some((at, RoomKind::Plaza, you)) = welcome {
             social_demo(at, you);
             moderation_demo();
+            profile_demo();
             question_demo();
             // `?sanction=` (debug.rs): a made-up mute, or the account button
             // of a banned guest, after the server's own `ChatAccess`.
@@ -1965,6 +1972,7 @@ pub fn App() -> impl IntoView {
         mute.set(me.mute.clone());
         mod_panel.signed_in(me);
         project_panel.signed_in(&me.login);
+        profile_panel.signed_in(&me.login);
         // Book ch. 6 (`Option::unwrap_or_else`): the display name, or the
         // GitHub login if the profile somehow has none.
         account.set(Some(Account {
@@ -2006,7 +2014,7 @@ pub fn App() -> impl IntoView {
         my_reports
             .reports
             .update(|mine| mine.news_came(&me.login, read, me.reports_news));
-        profile_state
+        delete_banned
             .download
             .update(|download| download.signed_in(&me.login));
         // A sanction that ended before its time, by the player's own appeal.
@@ -2306,6 +2314,7 @@ pub fn App() -> impl IntoView {
                     load_outline();
                 }
                 moderation_demo();
+                profile_demo();
                 question_demo();
                 return;
             }
@@ -2353,9 +2362,8 @@ pub fn App() -> impl IntoView {
                     name: crate::debug::ACCOUNT_NAME.to_string(),
                     login: crate::debug::ACCOUNT_LOGIN.to_string(),
                 }));
-                profile_state.look.set(edit);
-                profile_state.tab.set(crate::ui::profile::ProfileTab::Look);
-                profile_open.set(true);
+                // It makes up the same editor (`profile.rs`).
+                profile_panel.press();
                 return;
             }
             // `?terms=form`: the screen of the new terms, no server.
@@ -2704,9 +2712,7 @@ pub fn App() -> impl IntoView {
     });
     let open_profile = Callback::new(move |()| {
         pop.set(None);
-        profile_state.reset(scene::reduced_motion());
-        profile_open.set(true);
-        load_rows(profile_state, on_leave);
+        profile_panel.press();
         // Whether a report was answered since the page opened.
         look_me();
         // This menu is the way back to the moderation panel.
@@ -2716,23 +2722,20 @@ pub fn App() -> impl IntoView {
             load_outline();
         }
     });
-    // Closed by the player: the focus goes back to the button it came from.
-    let close_profile = Callback::new(move |()| {
-        profile_open.set(false);
-        if let Some(button) = account_button.get_untracked() {
-            let _ = button.focus();
-        }
-    });
     let open_moderation = Callback::new(move |()| {
         pop.set(None);
-        profile_open.set(false);
+        profile_panel.leave();
         // For the names of the islands.
         if !matches!(outline.get_untracked(), Load::Ready(_)) {
             load_outline();
         }
         mod_panel.press();
     });
-    let on_undone = Callback::new(move |done: Toast| toast.update(|t| t.show(done)));
+    profile_panel.listen(Orders {
+        leave: on_leave,
+        open_moderation,
+        reports_read: Callback::new(move |()| look_me()),
+    });
 
     // Where the focus goes when the lessons or the backpack closes, as for a
     // report: the button that opened it from the keyboard. It stays while one
@@ -2765,7 +2768,7 @@ pub fn App() -> impl IntoView {
     let open_catalog = move || {
         keep_opener();
         pop.set(None);
-        profile_open.set(false);
+        profile_panel.leave();
         lessons.set(Some(Lessons::Catalog));
         load_outline();
     };
@@ -2774,7 +2777,7 @@ pub fn App() -> impl IntoView {
     let open_backpack = move |tab: Tab| {
         keep_opener();
         pop.set(None);
-        profile_open.set(false);
+        profile_panel.leave();
         lessons.set(Some(Lessons::Backpack(tab)));
         if !matches!(outline.get_untracked(), Load::Ready(_)) {
             load_outline();
@@ -2784,7 +2787,7 @@ pub fn App() -> impl IntoView {
     // Build mode's panel (M4.5 Task 10), on the Project tab.
     let open_build = move || {
         pop.set(None);
-        profile_open.set(false);
+        profile_panel.leave();
         lessons.set(Some(Lessons::Build));
         project_panel.press();
         load_build();
@@ -3047,6 +3050,7 @@ pub fn App() -> impl IntoView {
         request_animation_frame(focus_expand);
     });
     let moderating = Memo::new(move |_| mod_panel.is_open());
+    let profile_open = Memo::new(move |_| profile_panel.is_open());
     let question_open = Memo::new(move |_| question_notes.with(QuestionNotes::is_open));
     // What is over the game now; the rules are in `over.rs`.
     let at_sea = Memo::new(move |_| hud.with(|h| h.crossing.is_some()));
@@ -3137,18 +3141,9 @@ pub fn App() -> impl IntoView {
         }
         pop.set(None);
         report.set(None);
-        if !profile_open.get_untracked() {
-            return;
-        }
-        match profile_state.step.get_untracked() {
-            DeleteStep::Idle => {
-                // "My reports" goes back to the profile first.
-                if !my_reports.close() {
-                    close_profile.run(());
-                }
-            }
-            DeleteStep::Confirming { .. } => profile_state.back_from_delete(),
-            DeleteStep::Deleting => {}
+        // Its question and its reports go back to the profile first.
+        if profile_panel.is_open_now() {
+            profile_panel.escape();
         }
     });
     on_cleanup(move || on_esc.remove());
@@ -3307,56 +3302,12 @@ pub fn App() -> impl IntoView {
             }
             .into_any();
         }
-        let open = Signal::derive(move || profile_open.get());
+        let open = Signal::from(profile_open);
         view! {
             <AccountMenu lang=lang account=account open=open on_open=open_profile
                 button=account_button news=Signal::derive(move || my_reports.news()) />
         }
         .into_any()
-    };
-    // How far the account's track is, once both the outline and the
-    // progress are here.
-    let path = Signal::derive(move || {
-        let track = track.get()?;
-        // Book ch. 13 (closures): `then` runs its closure only on `true`, so
-        // the progress is `None` before the server's first word.
-        Some(outline.with(|outline| {
-            study.with(|study| {
-                let progress = progress_seen.get().then(|| study.progress());
-                path_state(outline, progress, track)
-            })
-        }))
-    });
-    let content_name = Callback::new(move |named: Named| {
-        outline.with(|outline| match (outline, named) {
-            (Load::Ready(outline), Named::Island(island)) => {
-                island_of(outline, &island).map(|(i, _)| i.name.clone())
-            }
-            (Load::Ready(outline), Named::Lesson(master)) => {
-                lesson_title(outline, &master, track.get())
-            }
-            _ => None,
-        })
-    });
-    // Out here, not in the view: it runs when an answer comes, and the
-    // profile may be closed by then.
-    let on_reports_read = Callback::new(move |()| look_me());
-    let profile_view = move || {
-        // Rebuilt only when the profile opens or closes.
-        profile_open.get().then(|| {
-            let account = account.get_untracked().unwrap_or(Account {
-                name: String::new(),
-                login: String::new(),
-            });
-            view! {
-                <Profile lang=lang account=account state=profile_state choice=choice path=path
-                    draw=draw_shot
-                    project=Signal::from(own_build) moderates=Signal::from(moderates)
-                    on_moderation=open_moderation reports=my_reports content_name=content_name
-                    on_reports_read=on_reports_read
-                    on_close=close_profile on_leave=on_leave on_toast=on_undone />
-            }
-        })
     };
     // Lessons and Backpack, right of the account button (a guest has none),
     // the backpack with the badge of the reviews due (accounts only); then
@@ -3664,7 +3615,7 @@ pub fn App() -> impl IntoView {
             pop.set(None);
             report.set(None);
             question_notes.update(QuestionNotes::clear);
-            profile_open.set(false);
+            profile_panel.leave();
             lessons.set(None);
             sanction_window.set(None);
             mod_panel.taken_over();
@@ -3751,13 +3702,13 @@ pub fn App() -> impl IntoView {
         Screen::Ban => view! {
             <BanScreen lang=lang ban=ban waiting=wants_guest silent=silent on_guest=on_guest
                 delete=delete_banned on_leave=on_leave
-                download=profile_state.download appeals=appeals on_appeal=on_appeal />
+                download=delete_banned.download appeals=appeals on_appeal=on_appeal />
         }
         .into_any(),
         Screen::Terms => view! {
             <Terms lang=lang form=terms on_accepted=on_accepted on_guest=on_guest
                 on_signed_out=on_signed_out on_banned=on_banned delete=delete_banned
-                on_leave=on_leave download=profile_state.download />
+                on_leave=on_leave download=delete_banned.download />
         }
         .into_any(),
         Screen::Rename(me) => view! {
@@ -3884,7 +3835,9 @@ pub fn App() -> impl IntoView {
             {pop_view}
             {report_view}
             {question_view}
-            {profile_view}
+            <ProfileWindow lang=lang panel=profile_panel unsent=unsent />
+            // And so does the profile.
+            <div id=profile::PLACE_ID></div>
             {place_map_view}
             {sanction_view}
             <PanelWindow lang=lang panel=mod_panel unsent=unsent />
@@ -3928,43 +3881,6 @@ mod tests {
         // Wherever the focus is: the profile closed over the dock leaves it
         // outside, and the character must not walk behind the panel.
         assert!(takes_keys(None, false, true));
-    }
-
-    #[test]
-    fn a_lesson_is_named_by_its_master() {
-        use lambdaria_shared::lesson::{IslandOutline, TrackOutline};
-
-        let master = |id: &str| MasterId::new(id).unwrap();
-        let outline = Outline {
-            version: 1,
-            tracks: vec![TrackOutline {
-                track: ContentTrack::Python,
-                name: String::new(),
-                islands: vec![IslandOutline {
-                    island: IslandRef::new(ContentTrack::Python, "one").unwrap(),
-                    order: 1,
-                    name: String::new(),
-                    intro: String::new(),
-                    masters: vec![MasterOutline {
-                        id: master("paper-boats"),
-                        title: "Paper boats".to_string(),
-                        track_titles: [(ContentTrack::Python, "Folded boats".to_string())].into(),
-                        npc: String::new(),
-                        npc_look: None,
-                        required_chapters: 1,
-                        has_extra: false,
-                        techniques: Vec::new(),
-                    }],
-                    bosses: Vec::new(),
-                }],
-            }],
-        };
-        let title = |name, track| lesson_title(&outline, &master(name), track);
-        let python = title("paper-boats", Some(ContentTrack::Python));
-        assert_eq!(python.as_deref(), Some("Folded boats"));
-        let guest = title("paper-boats", None);
-        assert_eq!(guest.as_deref(), Some("Paper boats"));
-        assert_eq!(title("tin-kites", None), None);
     }
 
     #[test]

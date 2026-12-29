@@ -7,6 +7,7 @@
 //! has the colours of each.
 
 use leptos::prelude::{RwSignal, Set};
+use serde::{Deserialize, Serialize};
 
 use crate::storage::{Browser, StorageError, Store};
 
@@ -16,7 +17,8 @@ const KEY: &str = "lambdaria.theme.v1";
 /// What the player chose.
 // Book ch. 6 (enums): three choices but only two looks, so each has a type
 // of its own and a `match` has to say what "automatic" means.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Choice {
     /// Light by day and Night by night, with the sky of the world.
     #[default]

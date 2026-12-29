@@ -221,11 +221,7 @@ card-report = Denunciar
 # deleting the account. The texts never say the player's gender.
 account-open = Abrir sua conta
 account-title = Sua conta
-account-via-github = via GitHub · @{ $login }
 account-export = Baixar meus dados
-# The groups of `Export` in crates/server/src/privacy.rs: a new one there comes
-# here too.
-account-export-hint = Um arquivo com sua conta, acessos, mensagens, progresso, projetos, amizades, quem você silenciou e bloqueou, suas denúncias, punições e recursos e o que você fez na moderação.
 account-export-running = Preparando o arquivo…
 account-export-done = Seu arquivo está pronto. Procure nos seus downloads.
 account-export-offline = O arquivo não veio. Confira sua conexão e tente de novo.
@@ -234,35 +230,13 @@ account-export-refused = O servidor recusou este pedido. Recarregue a página e 
 account-export-busy = O servidor está ocupado com outros arquivos. Tente de novo em um minuto.
 account-export-failed = Não deu para preparar seu arquivo. Tente mais tarde.
 account-hidden-loading = Carregando…
-account-undo-mute = Voltar a ouvir
-account-undo-mute-name = Voltar a ouvir { $name }
-account-undo-block = Desbloquear
 account-no-name = Conta sem nome
-account-sign-out = Sair
 account-delete = Excluir minha conta
-profile-tab-you = Você
-profile-tab-look = Aparência
-profile-tab-safety = Segurança
-profile-tab-data = Seus dados
-profile-path = Caminho
-profile-path-line = Trilha { $track } · { $a } de { $b } ilhas
-profile-path-failed = Não deu para carregar seu caminho. Tente mais tarde.
 profile-workshop-line = { $xp } XP de projeto · { $n ->
     [one] 1 insígnia
    *[other] { $n } insígnias
 }
 profile-insignias = Insígnias
-profile-muted = Quem você silenciou
-profile-muted-empty = Você não silenciou ninguém.
-profile-blocked = Quem você bloqueou
-profile-blocked-empty = Você não bloqueou ninguém.
-profile-blocked-note = Você não vê as mensagens nem os balões dessas pessoas.
-theme-title = Cores da interface
-theme-auto = Automático
-theme-light = Claro
-theme-night = Noite
-theme-hint = Automático acompanha o céu do jogo: noite das 19h às 6h.
-theme-not-kept = Este navegador não guardou a escolha. Ela vale até você fechar a página.
 delete-title = Excluir sua conta?
 delete-lead = Isto apaga do Lambdaria:
 delete-item-account = sua conta e o vínculo com o GitHub
@@ -274,10 +248,6 @@ delete-cannot-undo = Não dá para desfazer.
 delete-backups = Os backups podem guardar uma cópia por até 30 dias.
 delete-confirm = Entendo que isso não pode ser desfeito
 account-deleting = Excluindo…
-account-error-list = Não deu para carregar a lista. Tente mais tarde.
-account-error-unmute = Não deu para voltar a ouvir essa pessoa. Tente de novo.
-account-error-unblock = Não deu para desbloquear essa pessoa. Tente de novo.
-account-error-sign-out = Não deu para sair. Tente de novo.
 account-error-delete = Não deu para excluir a conta. Nada foi apagado. Tente de novo.
 # The entry screen's notice after leaving the account from the profile.
 signed-out-by-you = Você saiu da sua conta.
@@ -715,9 +685,7 @@ question-slow-down = { $count ->
 question-failed = O servidor falhou. O aviso pode não ter sido guardado. Tente de novo.
 
 # The panel's own texts are in `panel.ftl`. These are the ones the players'
-# screens show too: the entry of the account menu, and the places that have no
-# better name, also in "My reports".
-mod-open = Moderação
+# screens show too: the places that have no better name, also in "My reports".
 # The window that waits for the panel, which is downloaded when it is opened,
 # and says why it did not come.
 mod-title = Moderação
@@ -754,24 +722,10 @@ appeal-error-busy = O servidor está ocupado e o recurso não foi enviado. Tente
 appeal-error-refused = O servidor não aceitou o recurso. Copie o texto e recarregue a página.
 appeal-error-offline = Sem conexão. Não sabemos se o recurso chegou. Seu texto continua aqui: tente de novo.
 appeal-error-broken = O servidor falhou. Não sabemos se o recurso chegou. Seu texto continua aqui: tente de novo.
-# The reports a player made, in the account menu.
-my-reports-open = Minhas denúncias
-my-reports-title = Minhas denúncias
-my-reports-new = { $n } com resposta nova
 # Read aloud on the account button, which shows a mark.
 my-reports-news = Há resposta nova para uma denúncia sua.
-my-reports-back = Voltar ao perfil
-my-reports-intro = Denúncias que você fez nos últimos { $days } dias.
 # Uma denúncia: do que se tratava, ou onde foi feita, e o dia.
-my-reports-item = { $category } · { $date }
 # A resposta dela ainda não tinha sido vista.
-my-reports-new-mark = novo
-my-reports-state-open = em análise
-my-reports-state-acted = agimos
-my-reports-state-not-acted = sem regra quebrada
-my-reports-empty = Você não fez denúncias nos últimos { $days } dias.
-my-reports-failed = Não deu para carregar suas denúncias.
-my-reports-banned = Sua conta está banida, então esta lista está fechada.
 
 # Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
 # player sees, and the mute of a report that failed (board row 997).
@@ -881,10 +835,3 @@ look-extras = Acessórios
 look-cap = Boné
 look-glasses = Óculos
 look-beard = Barba
-look-save = Salvar aparência
-look-saving = Salvando…
-look-saved = Aparência salva. Todos na sala já veem.
-look-unsaved = Só você vê estas mudanças até salvar.
-look-error-wait = Espere uns segundos antes de trocar de novo. Suas escolhas continuam aqui.
-look-error-network = Sem conexão. Suas escolhas continuam aqui.
-look-error-generic = Não deu para salvar. Tente de novo.

@@ -214,11 +214,7 @@ card-report = Report
 # deleting the account. The texts never say the player's gender.
 account-open = Open your account
 account-title = Your account
-account-via-github = via GitHub · @{ $login }
 account-export = Download my data
-# The groups of `Export` in crates/server/src/privacy.rs: a new one there comes
-# here too.
-account-export-hint = One file with your account, sign-ins, messages, progress, projects, friends, mutes, blocks, your reports, sanctions and appeals, and what you did as a moderator.
 account-export-running = Preparing the file…
 account-export-done = Your file is ready. Look in your downloads.
 account-export-offline = The file did not come. Check your connection and try again.
@@ -227,35 +223,13 @@ account-export-refused = The server refused this request. Reload the page and tr
 account-export-busy = The server is busy with other files. Try again in a minute.
 account-export-failed = Couldn't make your file. Try again later.
 account-hidden-loading = Loading…
-account-undo-mute = Unmute
-account-undo-mute-name = Unmute { $name }
-account-undo-block = Unblock
 account-no-name = Unnamed account
-account-sign-out = Sign out
 account-delete = Delete my account
-profile-tab-you = You
-profile-tab-look = Look
-profile-tab-safety = Safety
-profile-tab-data = Your data
-profile-path = Path
-profile-path-line = { $track } track · { $a } of { $b } islands
-profile-path-failed = Couldn't load your path. Try again later.
 profile-workshop-line = { $xp } project XP · { $n ->
     [one] 1 badge
    *[other] { $n } badges
 }
 profile-insignias = Badges
-profile-muted = People you muted
-profile-muted-empty = You haven't muted anyone.
-profile-blocked = People you blocked
-profile-blocked-empty = You haven't blocked anyone.
-profile-blocked-note = You don't see their messages or speech bubbles.
-theme-title = Interface colors
-theme-auto = Automatic
-theme-light = Light
-theme-night = Night
-theme-hint = Automatic follows the game sky: night from 7 pm to 6 am.
-theme-not-kept = This browser did not save the choice. It lasts until you close the page.
 delete-title = Delete your account?
 delete-lead = This deletes from Lambdaria:
 delete-item-account = your account and its GitHub link
@@ -267,10 +241,6 @@ delete-cannot-undo = This cannot be undone.
 delete-backups = Backups may keep a copy for up to 30 days.
 delete-confirm = I understand this cannot be undone
 account-deleting = Deleting…
-account-error-list = Couldn't load the list. Try again later.
-account-error-unmute = Couldn't unmute this player. Try again.
-account-error-unblock = Couldn't unblock this player. Try again.
-account-error-sign-out = Couldn't sign out. Try again.
 account-error-delete = Couldn't delete the account. Nothing was deleted. Try again.
 # The entry screen's notice after leaving the account from the profile.
 signed-out-by-you = You signed out.
@@ -711,9 +681,7 @@ question-slow-down = { $count ->
 question-failed = The server failed. The note may not have been kept. Try again.
 
 # The panel's own texts are in `panel.ftl`. These are the ones the players'
-# screens show too: the entry of the account menu, and the places that have no
-# better name, also in "My reports".
-mod-open = Moderation
+# screens show too: the places that have no better name, also in "My reports".
 # The window that waits for the panel, which is downloaded when it is opened,
 # and says why it did not come.
 mod-title = Moderation
@@ -750,24 +718,8 @@ appeal-error-busy = The server is busy and the appeal was not sent. Try again in
 appeal-error-refused = The server did not accept the appeal. Copy the text and reload the page.
 appeal-error-offline = No connection. We don’t know if the appeal arrived. Your text is still here: try again.
 appeal-error-broken = The server failed. We don’t know if the appeal arrived. Your text is still here: try again.
-# The reports a player made, in the account menu.
-my-reports-open = My reports
-my-reports-title = My reports
-my-reports-new = { $n } with a new answer
 # Read aloud on the account button, which shows a mark.
 my-reports-news = There is a new answer to a report of yours.
-my-reports-back = Back to the profile
-my-reports-intro = Reports you made in the last { $days } days.
-# One report: what it was about, or where it was made, and the day.
-my-reports-item = { $category } · { $date }
-# Its answer was not seen before.
-my-reports-new-mark = new
-my-reports-state-open = being reviewed
-my-reports-state-acted = we took action
-my-reports-state-not-acted = no broken rule
-my-reports-empty = You made no reports in the last { $days } days.
-my-reports-failed = Could not load your reports.
-my-reports-banned = Your account is banned, so this list is closed.
 
 # Sanctions (M9 Task 10, reference m9-moderation): what a muted or a banned
 # player sees, and the mute of a report that failed (board row 997).
@@ -892,10 +844,3 @@ look-extras = Extras
 look-cap = Cap
 look-glasses = Glasses
 look-beard = Beard
-look-save = Save look
-look-saving = Saving…
-look-saved = Look saved. Everyone in the room sees it.
-look-unsaved = Only you see these changes until you save.
-look-error-wait = Wait a few seconds before changing again. Your choices are still here.
-look-error-network = No connection. Your choices are still here.
-look-error-generic = Couldn’t save. Try again.
