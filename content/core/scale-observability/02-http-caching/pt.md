@@ -1250,6 +1250,7 @@ int main() {
 - O stale? e o fresh_when montam o ETag do que você passa e respondem 304 antes de renderizar.
 - O Rack::ETag, ligado por padrão no Rails, faz o hash do corpo pronto: poupa banda, não banco nem CPU.
 - O ETag precisa sair igual em todo processo e instância, e mudar quando a resposta muda.
+- O `hash` do próprio Ruby muda de um processo para outro: não serve de ETag.
 - O padrão do Rails é `max-age=0, private, must-revalidate`: a rota pública declara a sua política.
 
 ## ideia.md

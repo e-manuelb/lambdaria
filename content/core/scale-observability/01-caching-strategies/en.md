@@ -797,7 +797,11 @@ class Storefront
     return query unless @single_flight
 
     flight = @lock.synchronize do
-      @in_flight[key] ||= Thread.new { query }
+      @in_flight[key] ||= Thread.new do
+        query
+      ensure
+        @lock.synchronize { @in_flight.delete(key) }
+      end
     end
     flight.value
   end
@@ -818,8 +822,9 @@ single-flight: database trips = 1
 ```
 
 ```notes
-21 = "Under the same Mutex only the first one creates the Thread; the others get it and wait on value."
-13 = "sleep releases the GVL (Global VM Lock): the other threads go on and miss while the database answers."
+21 = "Only the first creates the Thread. Concurrent::Map#compute_if_absent does likewise."
+24 = "ensure removes it: no permanent cache."
+13 = "sleep releases the GVL (Global VM Lock): others miss meanwhile."
 ```
 
 ## incidente-jitter.log

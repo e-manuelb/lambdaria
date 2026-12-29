@@ -797,7 +797,11 @@ class Vitrine
     return consultar unless @single_flight
 
     voo = @trava.synchronize do
-      @em_voo[chave] ||= Thread.new { consultar }
+      @em_voo[chave] ||= Thread.new do
+        consultar
+      ensure
+        @trava.synchronize { @em_voo.delete(chave) }
+      end
     end
     voo.value
   end
@@ -818,8 +822,9 @@ single-flight: idas ao banco = 1
 ```
 
 ```notes
-21 = "Sob o mesmo Mutex, só o primeiro cria a Thread; os outros pegam a mesma e esperam no value."
-13 = "sleep solta o GVL (Global VM Lock): as outras threads seguem e dão miss enquanto o banco responde."
+21 = "Só o primeiro cria a Thread. O Concurrent::Map#compute_if_absent faz igual."
+24 = "O ensure tira a entrada: sem cache eterno."
+13 = "sleep solta o GVL (Global VM Lock): as outras dão miss enquanto isso."
 ```
 
 ## incidente-jitter.log
