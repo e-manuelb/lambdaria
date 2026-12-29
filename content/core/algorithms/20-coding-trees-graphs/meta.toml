@@ -56,6 +56,11 @@ track = "ruby"
 name = "arvore.rb"
 command = "ruby arvore.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Arvore.cs"
+command = "dotnet run Arvore.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -112,6 +117,11 @@ track = "ruby"
 name = "grade.rb"
 command = "ruby grade.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Grade.cs"
+command = "dotnet run Grade.cs"
+
 [[chapters.files]]
 name = "Rede.java"
 role = "example"
@@ -147,6 +157,11 @@ command = "kotlinc rede.kt -include-runtime -d rede.jar && java -jar rede.jar"
 track = "ruby"
 name = "rede.rb"
 command = "ruby rede.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Rede.cs"
+command = "dotnet run Rede.cs"
 
 [[chapters]]
 index = 3
@@ -191,6 +206,11 @@ command = "kotlinc katas.kt -include-runtime -d katas.jar && java -jar katas.jar
 track = "ruby"
 name = "katas.rb"
 command = "ruby katas.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Katas.cs"
+command = "dotnet run Katas.cs"
 
 [[chapters.files]]
 name = "incidente-ciclo.log"
@@ -242,6 +262,11 @@ track = "ruby"
 name = "cadastros.rb"
 command = "ruby cadastros.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Cadastros.cs"
+command = "dotnet run Cadastros.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -287,6 +312,11 @@ command = "kotlinc voos.kt -include-runtime -d voos.jar && java -jar voos.jar"
 track = "ruby"
 name = "voos.rb"
 command = "ruby voos.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Voos.cs"
+command = "dotnet run Voos.cs"
 
 [[chapters.files]]
 name = "incidente-ilhas.txt"

@@ -440,6 +440,46 @@ lentas.each { puts "#{it.rota} #{it.ms}" }
 66 = "Só o pop sai em ordem. O array interno é ordenado só em parte."
 ```
 
+```csharp name=TopLentos.cs
+Chamada[] fluxo =
+[
+    new("/extrato", 120),
+    new("/login", 45),
+    new("/pix", 310),
+    new("/saldo", 30),
+    new("/boleto", 210),
+    new("/perfil", 60),
+    new("/pix", 95),
+    new("/extrato", 180),
+];
+var k = 3;
+var top = new PriorityQueue<Chamada, int>();
+foreach (var c in fluxo)
+{
+    top.Enqueue(c, c.Ms);
+    if (top.Count > k) top.Dequeue();
+}
+var lentas = new List<Chamada>();
+while (top.Count > 0) lentas.Add(top.Dequeue());
+lentas.Reverse();
+foreach (var c in lentas)
+    Console.WriteLine($"{c.Rota} {c.Ms}");
+
+record Chamada(string Rota, int Ms);
+```
+
+```output
+/pix 310
+/boleto 210
+/extrato 180
+```
+
+```notes
+13 = "A prioridade vai separada do item: com ms é um min-heap. Para max-heap, passe um comparador invertido."
+17 = "Sai o mais rápido dos lentos: o topo do min-heap."
+20 = "Só o Dequeue sai em ordem. UnorderedItems não garante ordem nenhuma."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -459,6 +499,17 @@ items = [
   "Na JVM, o `ScheduledThreadPoolExecutor` guarda as tarefas num heap pelo instante de execução: o próximo job é o topo.",
   "Top 10 endpoints mais lentos por janela de tempo: este mesmo código, com k = 10.",
   "A `java.util.PriorityQueue`, usada no Kotlin, não é thread-safe: use `PriorityBlockingQueue`.",
+]
+```
+
+```panel
+kind = "list"
+track = "csharp"
+title = "Na vida real"
+items = [
+  "No .NET, a `PriorityQueue<TElement, TPriority>` é um min-heap pela prioridade, guardado num array com 4 filhos por nó.",
+  "Top 10 endpoints mais lentos por janela de tempo: este mesmo código, com k = 10.",
+  "A `PriorityQueue` do .NET não é thread-safe: proteja com `lock`, ou use `Channel.CreateUnboundedPrioritized`.",
 ]
 ```
 
@@ -866,6 +917,56 @@ medianas: 5.0 10.0 5.0 4.0
 68 = "fdiv divide como Float; / entre dois Integer jogaria as casas fora."
 ```
 
+```csharp name=MedianFinder.cs
+using System.Globalization;
+
+var mf = new MedianFinder();
+var saida = "medianas:";
+foreach (var x in new[] { 5, 15, 1, 3 })
+{
+    mf.AddNum(x);
+    var m = mf.FindMedian();
+    saida += " "
+        + m.ToString("F1", CultureInfo.InvariantCulture);
+}
+Console.WriteLine(saida);
+
+class MedianFinder
+{
+    private readonly PriorityQueue<int, int> baixo =
+        new(Comparer<int>.Create((a, b) => b.CompareTo(a)));
+    private readonly PriorityQueue<int, int> alto = new();
+
+    public void AddNum(int x)
+    {
+        baixo.Enqueue(x, x);
+        var maior = baixo.Dequeue();
+        alto.Enqueue(maior, maior);
+        if (alto.Count > baixo.Count)
+        {
+            var menor = alto.Dequeue();
+            baixo.Enqueue(menor, menor);
+        }
+    }
+
+    public double FindMedian()
+    {
+        if (baixo.Count > alto.Count)
+            return baixo.Peek();
+        return (baixo.Peek() + (long)alto.Peek()) / 2.0;
+    }
+}
+```
+
+```output
+medianas: 5.0 10.0 5.0 4.0
+```
+
+```notes
+24 = "Garante que tudo em baixo é menor ou igual a tudo em alto."
+36 = "Dois int.MaxValue somados em int dão a volta e ficam negativos."
+```
+
 ```panel
 kind = "flow"
 title = "Entram 5, 15, 1, 3"
@@ -1199,6 +1300,46 @@ bsearch: 4
 1 = "Teto só com inteiros; Integer não estoura."
 10 = "mid pode ser a resposta: fica."
 17 = "bsearch com um bloco acha a mesma fronteira."
+```
+
+```csharp name=Bananas.cs
+int[] pilhas = [3, 6, 7, 11];
+Console.WriteLine($"menor v = {MenorV(pilhas, 8)}");
+
+static long Horas(int[] pilhas, int v)
+{
+    long t = 0;
+    foreach (var p in pilhas) t += (p - 1) / v + 1;
+    return t;
+}
+
+static int MenorV(int[] pilhas, int h)
+{
+    var lo = 1;
+    var hi = pilhas.Max();
+    while (lo < hi)
+    {
+        var mid = lo + (hi - lo) / 2;
+        var t = Horas(pilhas, mid);
+        Console.WriteLine($"[{lo}, {hi}] v={mid}: {t} h");
+        if (t <= h) hi = mid;   // serve: tenta menor
+        else lo = mid + 1;      // não serve: sobe
+    }
+    return lo;
+}
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+menor v = 4
+```
+
+```notes
+7 = "Teto sem double. É long porque 1e5 pilhas de 1e9 com v = 1 estouram o int."
+20 = "mid serve e pode ser a resposta: não o descarte."
 ```
 
 ## armadilha.java
@@ -1622,6 +1763,60 @@ dp: 0 1 2 1 1 2 2
 16 = "Cada moeda é testada como a última: é o que o guloso não faz."
 ```
 
+```csharp name=Troco.cs
+int[] moedas = [1, 3, 4];
+var valor = 6;
+var inf = valor + 1;
+var dp = new int[valor + 1];
+Array.Fill(dp, inf);
+dp[0] = 0;
+for (var v = 1; v <= valor; v++)
+    foreach (var c in moedas)
+        if (c <= v && dp[v - c] + 1 < dp[v])
+            dp[v] = dp[v - c] + 1;
+
+Console.WriteLine($"guloso: {Guloso(moedas, valor)}");
+Console.WriteLine($"dp: {string.Join(" ", dp)}");
+var usadas = new List<int>();
+for (var v = valor; v > 0;)
+{
+    foreach (var c in moedas)
+        if (c <= v && dp[v - c] + 1 == dp[v])
+        {
+            usadas.Add(c);
+            v -= c;
+            break;
+        }
+}
+Console.WriteLine($"ótimo: {dp[valor]} {Juntar(usadas)}");
+
+static string Guloso(int[] moedas, int valor)
+{
+    var usadas = new List<int>();
+    for (var i = moedas.Length - 1; i >= 0; i--)
+        while (moedas[i] <= valor)
+        {
+            valor -= moedas[i];
+            usadas.Add(moedas[i]);
+        }
+    return $"{usadas.Count} {Juntar(usadas)}";
+}
+
+static string Juntar(List<int> l) =>
+    $"({string.Join(" + ", l)})";
+```
+
+```output
+guloso: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+ótimo: 2 (3 + 3)
+```
+
+```notes
+3 = "valor + 1 nunca é resposta de verdade, e somar 1 não dá a volta, ao contrário de int.MaxValue."
+9 = "Cada moeda é testada como a última: é isso que o guloso não faz."
+```
+
 ```panel
 kind = "text"
 title = "E o guloso?"
@@ -1923,4 +2118,41 @@ B: 4
 ```notes
 4 = "A troca apaga o passado: as variáveis guardam o total, não as escolhas. Para saber as casas, guarde o total de cada uma num Array e volte: O(n) de memória."
 12 = "No máximo uma das pontas entra: reduza ao problema que você já sabe."
+```
+
+```csharp name=Circulo.cs
+int[] a = [2, 3, 2];     // A
+int[] b = [1, 2, 3, 1];  // B
+Console.WriteLine($"linear: {Rob(a)}");
+Console.WriteLine($"A: {RobCirculo(a)}");
+Console.WriteLine($"B: {RobCirculo(b)}");
+
+static int Rob(int[] casas)
+{
+    int sem = 0, com = 0;
+    foreach (var c in casas)
+    {
+        var novo = Math.Max(com, sem + c);
+        sem = com;
+        com = novo;
+    }
+    return com;
+}
+
+static int RobCirculo(int[] c)
+{
+    if (c.Length == 1) return c[0];
+    return Math.Max(Rob(c[..^1]), Rob(c[1..]));
+}
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+14 = "A troca apaga o passado: as variáveis guardam o total, não as escolhas. Para dizer quais casas, guarde o dp[] e volte: memória O(n)."
+22 = "No máximo uma das pontas entra: reduza ao problema que você já conhece."
 ```

@@ -55,6 +55,11 @@ track = "ruby"
 name = "anagramas.rb"
 command = "ruby anagramas.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Anagramas.cs"
+command = "dotnet run Anagramas.cs"
+
 [[chapters.files]]
 name = "incidente-contagem.log"
 role = "incident"
@@ -104,6 +109,11 @@ command = "kotlinc soma_k.kt -include-runtime -d soma_k.jar && java -jar soma_k.
 track = "ruby"
 name = "soma_k.rb"
 command = "ruby soma_k.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "SomaK.cs"
+command = "dotnet run SomaK.cs"
 
 [[chapters.files]]
 name = "incidente-conciliacao.log"
@@ -161,6 +171,11 @@ track = "ruby"
 name = "sem_repetir.rb"
 command = "ruby sem_repetir.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "SemRepetir.cs"
+command = "dotnet run SemRepetir.cs"
+
 [[chapters]]
 index = 4
 
@@ -204,6 +219,11 @@ command = "kotlinc tres_soma.kt -include-runtime -d tres_soma.jar && java -jar t
 track = "ruby"
 name = "tres_soma.rb"
 command = "ruby tres_soma.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "TresSoma.cs"
+command = "dotnet run TresSoma.cs"
 
 [[chapters]]
 index = 5
@@ -249,3 +269,9 @@ command = "kotlinc variacoes.kt -include-runtime -d variacoes.jar && java -jar v
 track = "ruby"
 name = "variacoes.rb"
 command = "ruby variacoes.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Variacoes.cs"
+command = "dotnet run Variacoes.cs"
+

@@ -320,6 +320,44 @@ operações de pilha: 14 (n = 8, máx. 2n = 16)
 12 = "No máximo 2n operações."
 ```
 
+```csharp name=Temperaturas.cs
+int[] t = [73, 74, 75, 71, 69, 72, 76, 73];
+var (resp, ops) = Esperar(t);
+Console.WriteLine($"[{string.Join(", ", resp)}]");
+Console.WriteLine($"operações de pilha: {ops} "
+    + $"(n = {t.Length}, máx. 2n = {2 * t.Length})");
+
+// dias até esquentar: a pilha guarda quem espera
+static (int[], int) Esperar(int[] t)
+{
+    var resp = new int[t.Length];
+    var pilha = new Stack<int>();
+    var ops = 0; // pushes + pops
+    for (var i = 0; i < t.Length; i++)
+    {
+        while (pilha.TryPeek(out var j) && t[j] < t[i])
+        {
+            pilha.Pop();
+            resp[j] = i - j;
+            ops++;
+        }
+        pilha.Push(i);
+        ops++;
+    }
+    return (resp, ops);
+}
+```
+
+```output
+[1, 1, 4, 2, 1, 1, 0, 0]
+operações de pilha: 14 (n = 8, máx. 2n = 16)
+```
+
+```notes
+11 = "Stack<T> é uma pilha sobre um array, sem trava: é a escolha normal para uma thread."
+21 = "Por isso a pilha guarda o índice: a resposta é uma distância."
+```
+
 ```panel
 kind = "list"
 title = "A conta"
@@ -623,6 +661,45 @@ p maior_retangulo([3, 3, 3])
 ```notes
 1 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
 6 = "Um 0 no fim entra numa cópia das alturas: derruba todos os que sobraram."
+```
+
+```csharp name=Histograma.cs
+Console.WriteLine(LargestRectangleArea([2, 1, 5, 6, 2, 3]));
+Console.WriteLine(LargestRectangleArea([2, 4]));
+Console.WriteLine(LargestRectangleArea([3, 3, 3]));
+
+static int LargestRectangleArea(int[] h)
+{
+    var pilha = new Stack<int>();
+    var melhor = 0;
+    for (var i = 0; i <= h.Length; i++)
+    {
+        // i == n vale altura 0: esvazia a pilha
+        var atual = i == h.Length ? 0 : h[i];
+        while (pilha.Count > 0
+            && h[pilha.Peek()] >= atual)
+        {
+            var altura = h[pilha.Pop()];
+            var esquerda =
+                pilha.Count == 0 ? -1 : pilha.Peek();
+            melhor = Math.Max(melhor,
+                altura * (i - esquerda - 1));
+        }
+        pilha.Push(i);
+    }
+    return melhor;
+}
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+12 = "i == n vale altura 0: derruba todos os que sobraram."
+18 = "O novo topo é a primeira barra menor à esquerda: o retângulo começa logo depois dela."
 ```
 
 ## armadilha.java
@@ -941,6 +1018,50 @@ entrada: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
 4 = "sort_by devolve um array novo: o array de quem chamou fica como estava."
 6 = "<= junta os que se encostam; com < eles ficam separados: é decisão de negócio, pergunte."
 9 = "Um par novo: mudar o bloco depois não muda a entrada."
+```
+
+```csharp name=Manutencao.cs
+int[][] entrada = [[8, 10], [1, 3], [2, 6], [15, 18],
+    [17, 20]];
+Console.WriteLine(Texto(Merge(entrada)));
+Console.WriteLine("encostados "
+    + Texto(Merge([[1, 4], [4, 5]])));
+Console.WriteLine("contido "
+    + Texto(Merge([[1, 10], [2, 3]])));
+Console.WriteLine("entrada: " + Texto(entrada));
+
+static string Texto(int[][] m) => "["
+    + string.Join(", ", m.Select(x => $"[{x[0]}, {x[1]}]"))
+    + "]";
+
+// faixas [inicio, fim]
+static int[][] Merge(int[][] intervals)
+{
+    int[][] a = [.. intervals];
+    Array.Sort(a, (x, y) => x[0].CompareTo(y[0]));
+    var saida = new List<int[]>();
+    foreach (var iv in a)
+    {
+        if (saida.Count > 0 && iv[0] <= saida[^1][1])
+            saida[^1][1] = Math.Max(saida[^1][1], iv[1]);
+        else
+            saida.Add([iv[0], iv[1]]);
+    }
+    return [.. saida];
+}
+```
+
+```output
+[[1, 6], [8, 10], [15, 20]]
+encostados [[1, 5]]
+contido [[1, 10]]
+entrada: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
+```
+
+```notes
+17 = "Array.Sort reordena o array que recebe, que é o de quem chamou. Ordene uma cópia."
+18 = "CompareTo compara sem subtrair. O atalho x[0] - y[0] estoura a faixa do int com valores grandes de sinais opostos."
+22 = "<= junta os que encostam; com < ficam separados: é decisão de negócio, pergunte."
 ```
 
 ```panel
@@ -1432,6 +1553,57 @@ dois arrays: 2
 68 = "Não importa qual aula terminou em fins[j], só que uma terminou."
 ```
 
+```csharp name=Tatames.cs
+int[][] aulas = [[0, 30], [5, 10], [15, 20],
+    [10, 15]];
+Console.WriteLine($"tatames: {Tatames(aulas)}");
+int[][] encostadas = [[1, 5], [5, 9]];
+Console.WriteLine($"encostadas: {Tatames(encostadas)}");
+Console.WriteLine($"dois arrays: {MinRoomsDoisArrays(aulas)}");
+
+// heap com o fim de cada aula em curso
+static int Tatames(int[][] aulas)
+{
+    int[][] a = [.. aulas];
+    Array.Sort(a, (x, y) => x[0].CompareTo(y[0]));
+    var fins = new PriorityQueue<int, int>();
+    foreach (var x in a)
+    {
+        if (fins.Count > 0 && fins.Peek() <= x[0])
+            fins.Dequeue();
+        fins.Enqueue(x[1], x[1]);
+    }
+    return fins.Count;
+}
+
+// sem heap: inícios e fins em arrays ordenados
+static int MinRoomsDoisArrays(int[][] iv)
+{
+    int[] ini = [.. iv.Select(x => x[0])];
+    int[] fim = [.. iv.Select(x => x[1])];
+    Array.Sort(ini);
+    Array.Sort(fim);
+    int salas = 0, j = 0;
+    foreach (var s in ini)
+    {
+        if (s >= fim[j]) j++;
+        else salas++;
+    }
+    return salas;
+}
+```
+
+```output
+tatames: 2
+encostadas: 1
+dois arrays: 2
+```
+
+```notes
+17 = "A sala que vaga primeiro já vagou: reaproveite."
+33 = "Não importa qual aula acabou em fim[j], só que uma acabou."
+```
+
 ## incidente-reserva.log
 
 {{quiz:c4-incident-1}}
@@ -1801,6 +1973,57 @@ circular: [2, -1, 2]
 20 = "<= de propósito: o span conta dias menores OU IGUAIS. Os dias que a entrada retirada cobria também são cobertos pela nova."
 ```
 
+```csharp name=Span.cs
+var s = new StockSpanner();
+int[] precos = [100, 80, 60, 70, 60, 75, 85];
+var spans = precos.Select(s.Next).ToArray();
+Console.WriteLine("spans: " + string.Join(" ", spans));
+Console.WriteLine("circular: ["
+    + string.Join(", ", NextGreaterCircular([1, 2, 1])) + "]");
+
+static int[] NextGreaterCircular(int[] nums)
+{
+    var n = nums.Length;
+    var resp = new int[n];
+    Array.Fill(resp, -1);
+    var pilha = new Stack<int>();
+    for (var i = 0; i < 2 * n; i++)
+    {
+        var v = nums[i % n];
+        while (pilha.TryPeek(out var j) && nums[j] < v)
+            resp[pilha.Pop()] = v;
+        if (i < n) pilha.Push(i);
+    }
+    return resp;
+}
+
+class StockSpanner
+{
+    private readonly Stack<(int Price, int Span)> pilha = new();
+
+    public int Next(int preco)
+    {
+        var span = 1;
+        while (pilha.TryPeek(out var topo)
+            && topo.Price <= preco)
+            span += pilha.Pop().Span;
+        pilha.Push((preco, span));
+        return span;
+    }
+}
+```
+
+```output
+spans: 1 1 1 2 1 4 6
+circular: [2, -1, 2]
+```
+
+```notes
+19 = "Só a 1ª passada empilha: cada índice continua entrando uma vez."
+32 = "Aqui o <= é de propósito: o span conta dias menores OU IGUAIS."
+33 = "Os dias que ele cobria também são cobertos pelo novo."
+```
+
 ## ideia.md
 
 ```md
@@ -2112,6 +2335,45 @@ reservou 11-12
 ```notes
 3 = "Busca binária pela primeira reserva que começa em inicio ou depois; só ela e a anterior podem conflitar."
 7 = "Inserir no meio de um Array desloca o que vem depois: a busca é O(log n), a inserção O(n)."
+```
+
+```csharp name=Agenda.cs
+var sala = new List<(int Ini, int Fim)>();
+int[][] pedidos = [[600, 660], [630, 690], [660, 720]];
+foreach (var p in pedidos)
+{
+    var ok = Reservar(sala, p[0], p[1]);
+    Console.WriteLine((ok ? "reservou " : "conflito ")
+        + $"{Hm(p[0])}-{Hm(p[1])}");
+}
+
+static string Hm(int m) =>
+    m % 60 == 0 ? $"{m / 60}" : $"{m / 60}:{m % 60}";
+
+// uma sala: (início, fim) em minutos, ordenados
+static bool Reservar(
+    List<(int Ini, int Fim)> sala, int s, int e)
+{
+    var i = sala.BinarySearch((s, e));
+    if (i < 0) i = ~i;
+    if (i > 0 && sala[i - 1].Fim > s) return false;
+    if (i < sala.Count && sala[i].Ini < e)
+        return false;
+    sala.Insert(i, (s, e));
+    return true;
+}
+```
+
+```output
+reservou 10-11
+conflito 10:30-11:30
+reservou 11-12
+```
+
+```notes
+17 = "Busca binária na lista ordenada. Se não achar, devolve o complemento (~) da posição de inserção."
+19 = "Só os dois vizinhos podem colidir."
+22 = "Achar é O(log n), mas List.Insert desloca os itens seguintes: O(n)."
 ```
 
 ```panel

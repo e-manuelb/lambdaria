@@ -514,6 +514,70 @@ BST válida: false
 30 = "À esquerda, o nó vira teto: abaixo, tudo é menor."
 ```
 
+```csharp name=Arvore.cs
+var t = new No(3,
+    new No(5, F(6), new No(2, F(7), F(4))),
+    new No(1, F(0), F(8)));
+var niveis = LevelOrder(t)
+    .Select(n => $"[{string.Join(", ", n)}]");
+Console.WriteLine($"[{string.Join(", ", niveis)}]");
+Console.WriteLine($"altura: {MaxDepth(t)}");
+var bst = new No(5, new No(3, null, F(6)), null);
+var ok = Valida(bst, long.MinValue, long.MaxValue);
+Console.WriteLine($"BST valida: {ok}");
+
+static No F(int v) => new(v, null, null);
+
+static int MaxDepth(No? r)
+{
+    if (r is null) return 0;
+    return 1 + Math.Max(MaxDepth(r.Esq),
+        MaxDepth(r.Dir));
+}
+
+static List<List<int>> LevelOrder(No? raiz)
+{
+    var saida = new List<List<int>>();
+    var fila = new Queue<No>();
+    if (raiz is not null) fila.Enqueue(raiz);
+    while (fila.Count > 0)
+    {
+        var nivel = new List<int>();
+        for (var n = fila.Count; n > 0; n--)
+        {
+            var x = fila.Dequeue();
+            nivel.Add(x.Val);
+            if (x.Esq is not null) fila.Enqueue(x.Esq);
+            if (x.Dir is not null) fila.Enqueue(x.Dir);
+        }
+        saida.Add(nivel);
+    }
+    return saida;
+}
+
+static bool Valida(No? r, long min, long max)
+{
+    if (r is null) return true;
+    if (r.Val <= min || r.Val >= max) return false;
+    return Valida(r.Esq, min, r.Val)
+        && Valida(r.Dir, r.Val, max);
+}
+
+record No(int Val, No? Esq, No? Dir);
+```
+
+```output
+[[3], [5, 1], [6, 2, 0, 8], [7, 4]]
+altura: 4
+BST valida: False
+```
+
+```notes
+17 = "Árvore em corrente estoura a pilha e derruba o processo, sem catch. Use Stack<T>."
+29 = "Lido uma vez: é o tamanho do nível."
+45 = "À esquerda, o nó vira o teto."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -996,6 +1060,69 @@ ao desenfileirar: dist 58, add 1741
 20 = "A fila só cresce: o each visita também o que o concat acrescenta. No fim, o tamanho é o número de entradas."
 ```
 
+```csharp name=Grade.cs
+string[] m = ["..#.", ".##.", "....", "#.#."];
+char[][] p = [.. m.Select(l => l.ToCharArray())];
+Console.WriteLine($"4x4: {Passos(p, true).Dist}");
+foreach (var cedo in new[] { true, false })
+{
+    var (d, adds) = Passos(Aberta(30), cedo);
+    var quando = cedo
+        ? "ao enfileirar"
+        : "ao tirar";
+    Console.WriteLine($"{quando}: dist {d}, add {adds}");
+}
+
+static char[][] Aberta(int n) =>
+    [.. Enumerable.Range(0, n)
+        .Select(_ => new string('.', n).ToCharArray())];
+
+static (int Dist, int Adds) Passos(char[][] g, bool cedo)
+{
+    int L = g.Length, C = g[0].Length;
+    var dist = new int[L, C];
+    for (var i = 0; i < L; i++)
+        for (var j = 0; j < C; j++)
+            dist[i, j] = -1;
+    var fila = new Queue<(int L, int C, int D)>();
+    fila.Enqueue((0, 0, 0));
+    var adds = 1;
+    if (cedo) dist[0, 0] = 0;
+    (int, int)[] dirs = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    while (fila.Count > 0)
+    {
+        var (r, c, d) = fila.Dequeue();
+        if (!cedo)
+        {
+            if (dist[r, c] >= 0) continue;
+            dist[r, c] = d;
+        }
+        if (r == L - 1 && c == C - 1) return (d, adds);
+        foreach (var (dr, dc) in dirs)
+        {
+            int l = r + dr, k = c + dc;
+            if (l < 0 || l >= L || k < 0 || k >= C
+                || g[l][k] == '#' || dist[l, k] >= 0)
+                continue;
+            if (cedo) dist[l, k] = d + 1;
+            fila.Enqueue((l, k, d + 1));
+            adds++;
+        }
+    }
+    return (-1, adds);
+}
+```
+
+```output
+4x4: 6
+ao enfileirar: dist 58, add 900
+ao tirar: dist 58, add 1741
+```
+
+```notes
+44 = "Marque aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica com quase metade do tamanho."
+```
+
 ## Rede.java
 
 ```java
@@ -1443,6 +1570,61 @@ tempo para chegar a todos: 3
 85 = "A entrada vencida fica na fila: pular na saída custa uma comparação."
 ```
 
+```csharp name=Rede.cs
+int[][] rede = [[1, 2, 7], [1, 3, 2], [3, 2, 1]];
+Console.WriteLine("tempo ate todos: "
+    + Tempo(rede, 3, 1));
+
+// t[i] = {de, para, peso}
+static int Tempo(int[][] t, int n, int k)
+{
+    var adj = new List<(int V, int W)>[n + 1];
+    for (var i = 0; i <= n; i++)
+        adj[i] = [];
+    foreach (var e in t)
+        adj[e[0]].Add((e[1], e[2]));
+    var dist = new int[n + 1];
+    Array.Fill(dist, int.MaxValue);
+    dist[k] = 0;
+    var pq = new PriorityQueue<int, int>();
+    pq.Enqueue(k, 0);
+    while (pq.TryDequeue(out var u, out var d))
+    {
+        if (d > dist[u])
+        {
+            Console.WriteLine($"pulou ({u}, {d}): "
+                + $"dist[{u}] ja e {dist[u]}");
+            continue;
+        }
+        foreach (var (v, w) in adj[u])
+        {
+            var nd = dist[u] + w;
+            if (nd < dist[v])
+            {
+                dist[v] = nd;
+                pq.Enqueue(v, nd);
+            }
+        }
+    }
+    var max = 0;
+    for (var i = 1; i <= n; i++)
+    {
+        if (dist[i] == int.MaxValue) return -1;
+        max = Math.Max(max, dist[i]);
+    }
+    return max;
+}
+```
+
+```output
+pulou (2, 7): dist[2] ja e 3
+tempo ate todos: 3
+```
+
+```notes
+20 = "Tirar a entrada velha com Remove é uma busca O(n): não faça. Pular é O(1)."
+```
+
 # Dependências: grau zero e ciclo
 
 - Kahn põe na fila quem tem grau de entrada 0; cada saída baixa o grau dos vizinhos, e quem chega a 0 entra. O(V + E).
@@ -1762,6 +1944,51 @@ com ciclo: [0, 3], 2 de 4
 ```notes
 6 = "Aresta antes → kata: o que é preciso vem primeiro. Trocar os dois inverte a ordem toda."
 21 = "Menos elementos que o total: sobrou um ciclo."
+```
+
+```csharp name=Katas.cs
+int[][] katas = [[1, 0], [2, 0], [3, 1], [3, 2]];
+Console.WriteLine($"ordem: [{string.Join(", ",
+    Ordem(4, katas))}]");
+int[][] ciclo = [[1, 0], [2, 1], [1, 2], [3, 0]];
+var o = Ordem(4, ciclo);
+Console.WriteLine($"com ciclo: [{string.Join(", ", o)}], "
+    + $"{o.Count} de 4");
+
+// pre[i] = {a, b}: para treinar a, precisa de b
+static List<int> Ordem(int n, int[][] pre)
+{
+    var adj = new List<int>[n];
+    for (var i = 0; i < n; i++)
+        adj[i] = [];
+    var grau = new int[n];
+    foreach (var p in pre)
+    {
+        adj[p[1]].Add(p[0]);
+        grau[p[0]]++;
+    }
+    var fila = new Queue<int>();
+    for (var i = 0; i < n; i++)
+        if (grau[i] == 0) fila.Enqueue(i);
+    var saida = new List<int>();
+    while (fila.TryDequeue(out var u))
+    {
+        saida.Add(u);
+        foreach (var v in adj[u])
+            if (--grau[v] == 0) fila.Enqueue(v);
+    }
+    return saida; // menos que n: existe ciclo
+}
+```
+
+```output
+ordem: [0, 1, 2, 3]
+com ciclo: [0, 3], 2 de 4
+```
+
+```notes
+18 = "Aresta b → a: b vem antes. Trocar p[0] e p[1] inverte a ordem toda."
+31 = "Menos de n elementos: sobrou um ciclo."
 ```
 
 ## incidente-ciclo.log
@@ -2280,6 +2507,82 @@ par (5, 3): já era o mesmo
 25 = "O menor é pendurado no maior: a árvore cresce devagar e o find fica curto."
 ```
 
+```csharp name=Cadastros.cs
+var uf = new UnionFind(6);
+Par[] pares =
+[
+    new(0, 1, "CPF"),
+    new(1, 2, "e-mail"),
+    new(3, 4, "telefone"),
+    new(4, 5, "CPF"),
+    new(5, 3, "e-mail"),
+];
+foreach (var (a, b, por) in pares)
+{
+    if (uf.Union(a, b))
+        Console.WriteLine($"{a} e {b} ({por}): "
+            + $"{uf.Grupos} grupos");
+    else
+        Console.WriteLine($"par ({a}, {b}): ja eram iguais");
+}
+var g = Enumerable.Range(0, 6)
+    .GroupBy(uf.Find)
+    .Select(x => $"[{string.Join(", ", x)}]");
+Console.WriteLine($"[{string.Join(", ", g)}]");
+
+record Par(int A, int B, string Por);
+
+class UnionFind
+{
+    private readonly int[] pai, tam;
+    public int Grupos { get; private set; }
+
+    public UnionFind(int n)
+    {
+        pai = [.. Enumerable.Range(0, n)];
+        tam = new int[n];
+        Array.Fill(tam, 1);
+        Grupos = n;
+    }
+
+    public int Find(int x)
+    {
+        while (pai[x] != x)
+        {
+            pai[x] = pai[pai[x]];
+            x = pai[x];
+        }
+        return x;
+    }
+
+    public bool Union(int a, int b)
+    {
+        int ra = Find(a), rb = Find(b);
+        if (ra == rb) return false;
+        if (tam[ra] < tam[rb])
+            (ra, rb) = (rb, ra);
+        pai[rb] = ra;
+        tam[ra] += tam[rb];
+        Grupos--;
+        return true;
+    }
+}
+```
+
+```output
+0 e 1 (CPF): 5 grupos
+1 e 2 (e-mail): 4 grupos
+3 e 4 (telefone): 3 grupos
+4 e 5 (CPF): 2 grupos
+par (5, 3): ja eram iguais
+[[0, 1, 2], [3, 4, 5]]
+```
+
+```notes
+42 = "Compressão: cada passo pula um nível, e o caminho fica mais curto para a próxima."
+53 = "O menor pendura no maior: a árvore cresce devagar e o find fica curto."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -2550,6 +2853,43 @@ sem limite (Dijkstra): 3
 
 ```notes
 4 = "Sem a cópia, a mesma rodada usa duas arestas: o voo com 1 parada vira um caminho de 3 voos."
+```
+
+```csharp name=Voos.cs
+int[][] v = [[0, 1, 1], [1, 2, 1], [2, 3, 1], [0, 3, 10]];
+Console.WriteLine("com copia, 1 parada: "
+    + Preco(4, v, 0, 3, 1, true));
+Console.WriteLine("sem copia, 1 parada: "
+    + Preco(4, v, 0, 3, 1, false));
+Console.WriteLine("sem limite (Dijkstra): "
+    + Preco(4, v, 0, 3, 4, true));
+
+static int Preco(int n, int[][] voos, int src,
+    int dst, int k, bool copiar)
+{
+    var dist = new int[n];
+    Array.Fill(dist, int.MaxValue);
+    dist[src] = 0;
+    for (var r = 0; r <= k; r++)
+    {
+        var ant = copiar ? [.. dist] : dist;
+        foreach (var f in voos)
+            if (ant[f[0]] != int.MaxValue
+                && ant[f[0]] + f[2] < dist[f[1]])
+                dist[f[1]] = ant[f[0]] + f[2];
+    }
+    return dist[dst] == int.MaxValue ? -1 : dist[dst];
+}
+```
+
+```output
+com copia, 1 parada: 10
+sem copia, 1 parada: 3
+sem limite (Dijkstra): 3
+```
+
+```notes
+17 = "Sem a cópia, a mesma rodada usa duas arestas: o voo com 1 parada vira um caminho com 3 voos."
 ```
 
 ```panel

@@ -440,6 +440,46 @@ slowest.each { puts "#{it.route} #{it.ms}" }
 66 = "Only pop comes out in order. The internal array is only partly ordered."
 ```
 
+```csharp name=TopSlowest.cs
+Call[] stream =
+[
+    new("/statement", 120),
+    new("/login", 45),
+    new("/pix", 310),
+    new("/balance", 30),
+    new("/boleto", 210),
+    new("/profile", 60),
+    new("/pix", 95),
+    new("/statement", 180),
+];
+var k = 3;
+var top = new PriorityQueue<Call, int>();
+foreach (var c in stream)
+{
+    top.Enqueue(c, c.Ms);
+    if (top.Count > k) top.Dequeue();
+}
+var slow = new List<Call>();
+while (top.Count > 0) slow.Add(top.Dequeue());
+slow.Reverse();
+foreach (var c in slow)
+    Console.WriteLine($"{c.Route} {c.Ms}");
+
+record Call(string Route, int Ms);
+```
+
+```output
+/pix 310
+/boleto 210
+/statement 180
+```
+
+```notes
+13 = "The priority goes apart from the item: with ms it is a min-heap. For a max-heap, pass a reversed comparer."
+17 = "The fastest of the slow ones leaves: the top of the min-heap. (/pix is Brazil's instant payment; /boleto, a payment slip.)"
+20 = "Only Dequeue comes out in order. UnorderedItems guarantees no order at all."
+```
+
 ```panel
 kind = "list"
 track = "java"
@@ -459,6 +499,17 @@ items = [
   "On the JVM, `ScheduledThreadPoolExecutor` keeps its tasks in a heap by execution time: the next job is the top.",
   "Top 10 slowest endpoints per time window: this same code, with k = 10.",
   "`java.util.PriorityQueue`, used from Kotlin, isn't thread-safe: use `PriorityBlockingQueue`.",
+]
+```
+
+```panel
+kind = "list"
+track = "csharp"
+title = "In real life"
+items = [
+  "In .NET, `PriorityQueue<TElement, TPriority>` is a min-heap by priority, stored in an array with 4 children per node.",
+  "Top 10 slowest endpoints per time window: this same code, with k = 10.",
+  "The .NET `PriorityQueue` isn't thread-safe: guard it with a `lock`, or use `Channel.CreateUnboundedPrioritized`.",
 ]
 ```
 
@@ -866,6 +917,56 @@ medians: 5.0 10.0 5.0 4.0
 68 = "fdiv divides as a Float; / between two Integers would drop the decimals."
 ```
 
+```csharp name=MedianFinder.cs
+using System.Globalization;
+
+var mf = new MedianFinder();
+var line = "medians:";
+foreach (var x in new[] { 5, 15, 1, 3 })
+{
+    mf.AddNum(x);
+    var m = mf.FindMedian();
+    line += " "
+        + m.ToString("F1", CultureInfo.InvariantCulture);
+}
+Console.WriteLine(line);
+
+class MedianFinder
+{
+    private readonly PriorityQueue<int, int> low =
+        new(Comparer<int>.Create((a, b) => b.CompareTo(a)));
+    private readonly PriorityQueue<int, int> high = new();
+
+    public void AddNum(int x)
+    {
+        low.Enqueue(x, x);
+        var largest = low.Dequeue();
+        high.Enqueue(largest, largest);
+        if (high.Count > low.Count)
+        {
+            var smallest = high.Dequeue();
+            low.Enqueue(smallest, smallest);
+        }
+    }
+
+    public double FindMedian()
+    {
+        if (low.Count > high.Count)
+            return low.Peek();
+        return (low.Peek() + (long)high.Peek()) / 2.0;
+    }
+}
+```
+
+```output
+medians: 5.0 10.0 5.0 4.0
+```
+
+```notes
+24 = "Ensures everything in low is less than or equal to everything in high."
+36 = "Two int.MaxValue added as int wrap around and become negative."
+```
+
 ```panel
 kind = "flow"
 title = "5, 15, 1, 3 come in"
@@ -1199,6 +1300,46 @@ bsearch: 4
 1 = "Ceiling with integers only; Integer does not overflow."
 10 = "mid may be the answer: keep it."
 17 = "bsearch with a block finds the same boundary."
+```
+
+```csharp name=Bananas.cs
+int[] piles = [3, 6, 7, 11];
+Console.WriteLine($"min v = {MinV(piles, 8)}");
+
+static long Hours(int[] piles, int v)
+{
+    long t = 0;
+    foreach (var p in piles) t += (p - 1) / v + 1;
+    return t;
+}
+
+static int MinV(int[] piles, int h)
+{
+    var lo = 1;
+    var hi = piles.Max();
+    while (lo < hi)
+    {
+        var mid = lo + (hi - lo) / 2;
+        var t = Hours(piles, mid);
+        Console.WriteLine($"[{lo}, {hi}] v={mid}: {t} h");
+        if (t <= h) hi = mid;   // fits: try smaller
+        else lo = mid + 1;      // no fit: go up
+    }
+    return lo;
+}
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+min v = 4
+```
+
+```notes
+7 = "Ceiling without double. It's long because 1e5 piles of 1e9 with v = 1 overflow int."
+20 = "mid works and may be the answer: don't discard it."
 ```
 
 ## armadilha.java
@@ -1622,6 +1763,60 @@ optimal: 2 (3 + 3)
 16 = "Each coin is tested as the last one: that's what greedy doesn't do."
 ```
 
+```csharp name=Change.cs
+int[] coins = [1, 3, 4];
+var amount = 6;
+var inf = amount + 1;
+var dp = new int[amount + 1];
+Array.Fill(dp, inf);
+dp[0] = 0;
+for (var v = 1; v <= amount; v++)
+    foreach (var c in coins)
+        if (c <= v && dp[v - c] + 1 < dp[v])
+            dp[v] = dp[v - c] + 1;
+
+Console.WriteLine($"greedy: {Greedy(coins, amount)}");
+Console.WriteLine($"dp: {string.Join(" ", dp)}");
+var used = new List<int>();
+for (var v = amount; v > 0;)
+{
+    foreach (var c in coins)
+        if (c <= v && dp[v - c] + 1 == dp[v])
+        {
+            used.Add(c);
+            v -= c;
+            break;
+        }
+}
+Console.WriteLine($"optimal: {dp[amount]} {Join(used)}");
+
+static string Greedy(int[] coins, int amount)
+{
+    var used = new List<int>();
+    for (var i = coins.Length - 1; i >= 0; i--)
+        while (coins[i] <= amount)
+        {
+            amount -= coins[i];
+            used.Add(coins[i]);
+        }
+    return $"{used.Count} {Join(used)}";
+}
+
+static string Join(List<int> l) =>
+    $"({string.Join(" + ", l)})";
+```
+
+```output
+greedy: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+optimal: 2 (3 + 3)
+```
+
+```notes
+3 = "amount + 1 is never a real answer and adding 1 doesn't wrap around, unlike int.MaxValue."
+9 = "Each coin is tested as the last one: that's what greedy doesn't do."
+```
+
 ```panel
 kind = "text"
 title = "And greedy?"
@@ -1923,4 +2118,41 @@ B: 4
 ```notes
 4 = "The swap erases the past: variables hold the total, not the choices. To find the houses, keep each one's total in an Array and walk back: O(n) memory."
 12 = "At most one of the ends goes in: reduce it to the problem you already know."
+```
+
+```csharp name=Circle.cs
+int[] a = [2, 3, 2];     // A
+int[] b = [1, 2, 3, 1];  // B
+Console.WriteLine($"linear: {Rob(a)}");
+Console.WriteLine($"A: {RobCircle(a)}");
+Console.WriteLine($"B: {RobCircle(b)}");
+
+static int Rob(int[] houses)
+{
+    int skip = 0, take = 0;
+    foreach (var c in houses)
+    {
+        var next = Math.Max(take, skip + c);
+        skip = take;
+        take = next;
+    }
+    return take;
+}
+
+static int RobCircle(int[] c)
+{
+    if (c.Length == 1) return c[0];
+    return Math.Max(Rob(c[..^1]), Rob(c[1..]));
+}
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+14 = "The swap erases the past: the variables hold the total, not the choices. To say which houses went in, keep the whole dp[] and walk backwards: O(n) memory."
+22 = "At most one of the ends goes in: reduce it to the problem you already know."
 ```

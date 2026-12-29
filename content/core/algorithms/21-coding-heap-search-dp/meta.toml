@@ -56,6 +56,11 @@ track = "ruby"
 name = "top_lentos.rb"
 command = "ruby top_lentos.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "TopLentos.cs"
+command = "dotnet run TopLentos.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -100,6 +105,11 @@ command = "kotlinc medianfinder.kt -include-runtime -d medianfinder.jar && java 
 track = "ruby"
 name = "median_finder.rb"
 command = "ruby median_finder.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "MedianFinder.cs"
+command = "dotnet run MedianFinder.cs"
 
 [[chapters.files]]
 name = "incidente-percentil.log"
@@ -151,6 +161,11 @@ track = "ruby"
 name = "bananas.rb"
 command = "ruby bananas.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Bananas.cs"
+command = "dotnet run Bananas.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -200,6 +215,11 @@ command = "kotlinc troco.kt -include-runtime -d troco.jar && java -jar troco.jar
 track = "ruby"
 name = "troco.rb"
 command = "ruby troco.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Troco.cs"
+command = "dotnet run Troco.cs"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -257,3 +277,9 @@ command = "kotlinc circulo.kt -include-runtime -d circulo.jar && java -jar circu
 track = "ruby"
 name = "circulo.rb"
 command = "ruby circulo.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Circulo.cs"
+command = "dotnet run Circulo.cs"
+
