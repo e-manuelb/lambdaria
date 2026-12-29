@@ -857,7 +857,7 @@ group-refused-cannot-help = Agora não dá para ajudar.
 group-refused-invalid-pick = Essa opção não vale. Escolha outra.
 group-refused-no-group = Esse grupo já não existe.
 group-removed-by-leader = Quem lidera tirou você deste grupo.
-group-out-for-missed-turns = Você saiu do grupo: ficou duas vezes seguidas sem responder.
+group-out-for-missed-turns = Você saiu do grupo: perdeu dois turnos seguidos.
 
 # The appearance editor (M5 Task 2).
 look-section = Sua aparência
