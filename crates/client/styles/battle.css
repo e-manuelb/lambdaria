@@ -670,6 +670,17 @@
   font: 400 var(--fs-label) / 1.4 var(--font-mono);
   text-align: right;
 }
+/* Under the rules: a fight in a group. */
+.battle .bt-group {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin: 10px 0 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--teal);
+  background: var(--teal-bg);
+  font-size: 14px;
+}
 .bt-end {
   display: flex;
   flex-direction: column;

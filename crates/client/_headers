@@ -34,6 +34,11 @@
 /project/*
   Cache-Control: no-cache
 
+# The windows of a group, a fourth program that a player downloads with the
+# first of them that opens: the same names with no hash, so the same rule.
+/group/*
+  Cache-Control: no-cache
+
 # The page names the current hashed files, so it must always be checked.
 /
   Cache-Control: no-cache

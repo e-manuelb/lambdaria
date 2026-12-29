@@ -5,17 +5,19 @@
 use std::cell::RefCell;
 
 use leptos::prelude::document;
+use leptos::task::spawn_local;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_futures::js_sys::{Function, Object, Promise, Reflect};
 
-use crate::{panel, project};
+use crate::{group, panel, project};
 
 /// A program that the page downloads only when a player opens it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Program {
     Moderation,
     Project,
+    Group,
 }
 
 impl Program {
@@ -28,6 +30,7 @@ impl Program {
                 "/moderation/moderation_bg.wasm",
             ),
             Program::Project => ("/project/project.js", "/project/project_bg.wasm"),
+            Program::Group => ("/group/group.js", "/group/group_bg.wasm"),
         }
     }
 
@@ -36,6 +39,7 @@ impl Program {
         match self {
             Program::Moderation => panel::PLACE_ID,
             Program::Project => project::PLACE_ID,
+            Program::Group => group::PLACE_ID,
         }
     }
 }
@@ -49,7 +53,8 @@ extern "C" {
 }
 
 // What the loaded file exports: `default` starts the WebAssembly, and `start`
-// and `hear` are the functions of `bin/moderation.rs` and `bin/project.rs`.
+// and `hear` are the functions of `bin/moderation.rs`, `bin/project.rs` and
+// `bin/group.rs`.
 // `catch` turns a JavaScript exception into an `Err`.
 #[wasm_bindgen]
 extern "C" {
@@ -96,15 +101,32 @@ fn addresses(program: Program, load: u32) -> (String, String) {
 }
 
 /// Try number `load`: downloads `program` and starts it. `said` gets what it
-/// says, from then on. When `wanted` says that another try took its place,
-/// this one stops, so no program ever runs twice.
-// Book ch. 17 (async): each `await` leaves the page free while the browser
-// downloads, and much may have changed when it goes on.
-pub async fn download(
+/// says, from then on, and `broke` runs if it does not come. When `wanted`
+/// says that another try took its place, this one stops, so no program ever
+/// runs twice.
+// Book ch. 18 (trait objects): the closures come in boxes, so the panels share
+// one compiled download instead of having a copy each.
+pub fn download(
     program: Program,
     load: u32,
-    wanted: impl Fn() -> bool,
-    said: impl Fn(String) + 'static,
+    wanted: Box<dyn Fn() -> bool>,
+    said: Box<dyn Fn(String)>,
+    broke: Box<dyn Fn()>,
+) {
+    spawn_local(async move {
+        if bring(program, load, wanted, said).await.is_err() {
+            broke();
+        }
+    });
+}
+
+// Book ch. 17 (async): each `await` leaves the page free while the browser
+// downloads, and much may have changed when it goes on.
+async fn bring(
+    program: Program,
+    load: u32,
+    wanted: Box<dyn Fn() -> bool>,
+    said: Box<dyn Fn(String)>,
 ) -> Result<(), JsValue> {
     let (script, wasm) = addresses(program, load);
     let module = JsFuture::from(self::load(&script)?).await?;
@@ -164,11 +186,14 @@ pub fn forget(program: Program) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
-    const PROGRAMS: [(Program, &str); 2] = [
+    const PROGRAMS: [(Program, &str); 3] = [
         (Program::Moderation, "moderation"),
         (Program::Project, "project"),
+        (Program::Group, "group"),
     ];
 
     #[test]
@@ -216,6 +241,10 @@ mod tests {
     /// Two programs on one page never draw in the same place.
     #[test]
     fn each_program_has_its_own_place() {
-        assert_ne!(Program::Moderation.place_id(), Program::Project.place_id());
+        let places: HashSet<&str> = PROGRAMS
+            .iter()
+            .map(|(program, _)| program.place_id())
+            .collect();
+        assert_eq!(places.len(), PROGRAMS.len());
     }
 }

@@ -38,7 +38,7 @@ use lambdaria_shared::content::{BossId, IslandRef, MasterId};
 use lambdaria_shared::lesson::NpcLookView;
 use lambdaria_shared::map::{self, Map, NpcFacing, NpcRole, Object, TilePos, maps, spawn_of};
 use lambdaria_shared::protocol::{
-    ClientMsg, Gesture, Look, PlayerId, RoomKind, RoomName, ServerMsg,
+    ClientMsg, Gesture, GroupId, Look, PlayerId, RoomKind, RoomName, ServerMsg,
 };
 use lambdaria_shared::world::{self, Place};
 use leptos::prelude::{Callable, Callback, Set, WriteSignal};
@@ -68,6 +68,7 @@ use crate::render::cache::{FramePaint, context, offscreen};
 use crate::render::camera::{Camera, pick_scale};
 use crate::render::color::Rgba;
 use crate::render::dais;
+use crate::render::group_signs::{self, GroupSign};
 use crate::render::life::night;
 use crate::render::life::top::{self, Fade};
 use crate::render::marker;
@@ -87,6 +88,7 @@ use crate::render::topdown::sprite::{
 };
 use crate::render::topdown::{self, TILE, floors, sea};
 use crate::render::topdown::{anchor, markers as signs};
+use crate::theme::Theme;
 use crate::ui::dock::{self, BoatTap, DockWatch};
 use crate::ui::look_editor::Shot;
 use crate::ui::npc::portrait_look;
@@ -108,6 +110,16 @@ struct NameStyle {
     /// The scene's zoom (device pixels per art pixel), for the masters'
     /// signs.
     zoom: i32,
+}
+
+/// One group's sign in this frame (`Scene::place_signs`).
+struct Signed {
+    /// Which sign, and which tag its leader is.
+    sign: usize,
+    tag: usize,
+    head: Rect,
+    /// Its place, or `None` with no room for it: only the list says it.
+    rect: Option<Rect>,
 }
 
 /// A master's gold tag in the box `r` (CSS pixels): the frame with its
@@ -228,6 +240,12 @@ pub struct Scene {
     /// Where each player on screen was drawn in the last frame (body and
     /// name pill), so a tap on one opens their card (M2 Task 17).
     hits: RefCell<Vec<PlayerHit>>,
+    /// The signs of the arena's groups and the look they are painted in
+    /// (`set_signs`), and where each was drawn in the last frame, so a tap
+    /// on one opens its group's card (M8 Task 8).
+    group_signs: RefCell<(Theme, Vec<GroupSign>)>,
+    sign_hits: RefCell<Vec<(GroupId, Rect)>>,
+    on_sign: Callback<GroupId>,
     /// Opens a player's card (`Some`) or closes it (`None`).
     on_pick: Callback<Option<Picked>>,
     /// Opens the dock panel (M4 Task 10).
@@ -428,6 +446,7 @@ impl Scene {
             on_landed,
             on_master,
             on_mark,
+            on_sign,
         } = hud;
         let palette = Palette::plaza();
         let query = web_sys::window()
@@ -475,6 +494,9 @@ impl Scene {
             keys: RefCell::new(Keys::default()),
             taps: RefCell::new(Taps::default()),
             hits: RefCell::new(Vec::new()),
+            group_signs: RefCell::new((Theme::Light, Vec::new())),
+            sign_hits: RefCell::new(Vec::new()),
+            on_sign,
             on_pick,
             on_dock,
             dock_watch: Cell::new(DockWatch::default()),
@@ -624,6 +646,12 @@ impl Scene {
     /// The frame loop always runs, so the next frame shows it.
     pub fn set_talking(&self, talking: bool) {
         self.talking.set(talking);
+    }
+
+    /// The signs over the leaders of the arena's groups (M8 Task 8), in the
+    /// look of the interface. The next frame shows them.
+    pub fn set_signs(&self, theme: Theme, signs: Vec<GroupSign>) {
+        *self.group_signs.borrow_mut() = (theme, signs);
     }
 
     /// The dais of `island`'s arena (M4 Task 14), or `None` off the
@@ -815,6 +843,14 @@ impl Scene {
         let now = now_ms();
         // Nothing moves while the server takes you through a door.
         if self.door_busy() {
+            return;
+        }
+        // A group's sign first, as it is drawn over everyone: it opens the
+        // group's card, and nobody walks.
+        let sign = group_signs::hit(x.floor() as i32, y.floor() as i32, &self.sign_hits.borrow());
+        if let Some(group) = sign {
+            self.on_pick.run(None);
+            self.on_sign.run(group);
             return;
         }
         // A tap on another player opens their card instead of walking
@@ -2288,7 +2324,34 @@ impl Scene {
             ctx.set_font(if masters[i] { MASTER_FONT } else { NAME_FONT });
             ctx.measure_text(&text).map_or(0.0, |m| m.width()).ceil() as i32
         };
-        let pills = names::layout_with(&list, view_w, style.head, text_w);
+        // The HUD panels on screen. A pill that would sit under one is not
+        // drawn (the reference's world labels do the same), so no panel
+        // ever hides part of a name; the bubbles keep off them too, and the
+        // groups' signs go round them.
+        let (hud, chat_open) = hud_panels();
+        // A leader's sign takes the place of the name (M8 Task 8), so it is
+        // placed first and the names keep off it.
+        let kept = self.group_signs.borrow();
+        let (theme, signs) = &*kept;
+        let signed = self.place_signs(ctx, (tags, signs), &hud, style.head);
+        // Book ch. 13 (iterators): the tags with no sign, by index. `pills`
+        // is laid out for these alone, then points at `tags` again.
+        let named: Vec<usize> = (0..tags.len())
+            .filter(|&i| !signed.iter().any(|s| s.tag == i))
+            .collect();
+        let bare: Vec<NameTag<'_>> = named.iter().map(|&i| list[i]).collect();
+        // The signs, and the heads that have no pill of their own.
+        let taken: Vec<Rect> = signed
+            .iter()
+            .filter_map(|s| s.rect)
+            .chain(signed.iter().map(|s| s.head))
+            .collect();
+        let mut pills = names::layout_around(&bare, view_w, style.head, &taken, |i, merged| {
+            text_w(named[i], merged)
+        });
+        for pill in &mut pills {
+            pill.owner = named[pill.owner];
+        }
         let body = style.body_half;
         // Where each player is, for taps: the body (hair to feet, 14 px to
         // each side of the middle, as in the reference) and the pill.
@@ -2344,10 +2407,6 @@ impl Scene {
             tags.get(pill.owner)
                 .map_or(1.0, |t| pill_alpha(t.1.alpha, t.1.hidden))
         };
-        // The HUD panels on screen. A pill that would sit under one is not
-        // drawn (the reference's world labels do the same), so no panel
-        // ever hides part of a name; the bubbles keep off them too.
-        let (hud, chat_open) = hud_panels();
         let shown: Vec<&Pill> = pills
             .iter()
             .filter(|pill| !hud.iter().any(|h| h.intersects(&pill.rect)))
@@ -2370,7 +2429,11 @@ impl Scene {
         }
         // So does the arena door's plate (M4 Task 14).
         if let Some((x, y)) = self.door_plate.get() {
-            let rects: Vec<Rect> = shown.iter().map(|pill| pill.rect).collect();
+            let rects: Vec<Rect> = shown
+                .iter()
+                .map(|pill| pill.rect)
+                .chain(signed.iter().filter_map(|s| s.rect))
+                .collect();
             let tip = names::hint_clear_of((x, y), names::DOOR_PLATE_H, view_w, &rects);
             self.door_plate.set(Some((x, tip)));
         }
@@ -2458,6 +2521,24 @@ impl Scene {
             ctx.set_fill_style_str(if npc { NPC_TEXT } else { text.as_str() });
             let _ = ctx.fill_text(&label(tag, pill.merged), cx, cy);
         }
+        // The signs, over the names. To the bubbles each is its leader's pill,
+        // so what the leader says points at it.
+        for s in &signed {
+            let Some(rect) = s.rect else {
+                continue;
+            };
+            ctx.set_global_alpha(tags[s.tag].1.alpha);
+            group_signs::draw(ctx, &signs[s.sign], rect, *theme, dpr);
+            pills.push(Pill {
+                owner: s.tag,
+                merged: 0,
+                rect,
+                lift: 0,
+                side: 0,
+                leader: Vec::new(),
+            });
+        }
+        ctx.set_text_align("center");
         self.draw_bubbles(
             ctx,
             world,
@@ -2470,6 +2551,83 @@ impl Scene {
         if self.debug.borrow().pop_sheet {
             bubbles::draw_pop_sheet(ctx, view_w);
         }
+    }
+
+    /// Where the signs of the leaders in `tags` go, off the heads and the
+    /// panels, kept for the taps too (`sign_hits`).
+    fn place_signs(
+        &self,
+        ctx: &CanvasRenderingContext2d,
+        (tags, signs): (&[(NameTag<'_>, &Drawn)], &[GroupSign]),
+        hud: &[Rect],
+        (head_w, head_h): (i32, i32),
+    ) -> Vec<Signed> {
+        let mut hits = self.sign_hits.borrow_mut();
+        hits.clear();
+        if signs.is_empty() {
+            return Vec::new();
+        }
+        let view = (self.canvas.client_width(), self.canvas.client_height());
+        let head = |tag: &NameTag<'_>| Rect {
+            x: tag.x - head_w / 2,
+            y: tag.head_top,
+            w: head_w,
+            h: head_h,
+        };
+        let line_w = |font: &str, text: &str| {
+            ctx.set_font(font);
+            ctx.measure_text(text).map_or(0.0, |m| m.width()).ceil() as i32
+        };
+        // Book ch. 13 (iterators): a sign whose leader is off the screen
+        // finds no tag, and `filter_map` drops it.
+        let mut signed: Vec<Signed> = signs
+            .iter()
+            .enumerate()
+            .filter_map(|(sign, s)| {
+                let tag = tags.iter().position(|(_, p)| p.id == s.leader)?;
+                Some(Signed {
+                    sign,
+                    tag,
+                    head: head(&tags[tag].0),
+                    rect: None,
+                })
+            })
+            .collect();
+        let spots: Vec<group_signs::Spot> = signed
+            .iter()
+            .map(|s| {
+                let (tag, sign) = (&tags[s.tag].0, &signs[s.sign]);
+                let whose = line_w(group_signs::WHOSE_FONT, &sign.whose);
+                let how = line_w(group_signs::HOW_FONT, &sign.how);
+                group_signs::Spot {
+                    x: tag.x,
+                    head_top: tag.head_top,
+                    ground: tag.ground,
+                    w: group_signs::width(whose.max(how), view.0),
+                }
+            })
+            .collect();
+        ctx.set_font(NAME_FONT);
+        let heads: Vec<Rect> = tags.iter().map(|(tag, _)| head(tag)).collect();
+        let placed = group_signs::place(&spots, view, &heads, hud);
+        for (s, rect) in signed.iter_mut().zip(placed) {
+            s.rect = rect;
+            if let Some(rect) = rect {
+                hits.push((signs[s.sign].group, rect));
+            }
+        }
+        // As `data-hits`, for a local test script.
+        #[cfg(debug_assertions)]
+        {
+            let text: String = hits
+                .iter()
+                .map(|(group, r)| format!("{}:{},{},{},{};", group.0, r.x, r.y, r.w, r.h))
+                .collect();
+            if self.canvas.get_attribute("data-signs").as_deref() != Some(text.as_str()) {
+                let _ = self.canvas.set_attribute("data-signs", &text);
+            }
+        }
+        signed
     }
 
     /// The speech bubbles of the players on screen who are saying
@@ -3121,6 +3279,8 @@ pub struct SceneHud {
     /// while standing there, starts the fight against the boss on the dais
     /// (M4 Task 14).
     pub on_mark: Callback<BossId>,
+    /// A tap on a group's sign opens the group's card (M8 Task 8).
+    pub on_sign: Callback<GroupId>,
 }
 
 /// The wake's foam, white near the boat to pale blue far behind, by day

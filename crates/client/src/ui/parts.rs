@@ -1262,6 +1262,7 @@ mod tests {
         let look = without_comments(include_str!("../../styles/look.css"));
         let dock = without_comments(include_str!("../../styles/dock.css"));
         let crossing = without_comments(include_str!("../../styles/crossing.css"));
+        let group = without_comments(include_str!("../../styles/group.css"));
         let tokens = include_str!("../../styles/tokens.css");
         for (file, css) in [
             ("parts.css", css()),
@@ -1270,6 +1271,7 @@ mod tests {
             ("look.css", look),
             ("dock.css", dock),
             ("crossing.css", crossing),
+            ("group.css", group),
         ] {
             for bad in [
                 "#",

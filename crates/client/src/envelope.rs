@@ -1,6 +1,6 @@
 //! How the page and a program it downloads write to each other: JSON text
-//! with a version around it. Which messages there are is in `panel_link.rs`
-//! and `project_link.rs`, each with a version of its own.
+//! with a version around it. Which messages there are is in `panel_link.rs`,
+//! `project_link.rs` and `group_link.rs`, each with a version of its own.
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,8 @@ pub enum Unread {
     Unknown,
 }
 
-/// A message as it travels: `{"v":1,"message":{"kind":"escape"}}`.
+/// A message as it travels: `{"v":1,"message":{"kind":"escape"}}`. How the
+/// message inside looks is up to its own type.
 // Book ch. 10 (generics): the same wrapping for every message.
 #[derive(Serialize, Deserialize)]
 struct Envelope<T> {

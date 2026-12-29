@@ -845,6 +845,32 @@ terms-guest = Until then, you play as a guest.
 policy-changed-notice = The privacy policy changed.
 policy-read = Read
 
+# Group battle (M8 Task 8, reference m8-group-battle): the signs in the arena,
+# the ways into a group and what the server refuses. The texts of its windows
+# are in `group.ftl`.
+group-open = Fight with others
+group-open-hint = 2 to 4 people, one shared health, taking turns.
+group-sign = { $name }’s group · { $n } of 4
+group-sign-full = { $name }’s group · full, 4 of 4
+group-sign-fighting = { $name }’s group · fighting
+group-sign-own = Your group · { $n } of 4
+group-signs-button = Groups here · { $count }
+group-signs-title = Groups in this arena
+group-own-title = Group
+group-lost-lobby = The connection dropped and you left the group.
+group-refused-sign-in = Sign in with GitHub to fight this boss.
+group-refused-not-in-arena = Enter this island’s arena to form a group.
+group-refused-not-available = This group is no longer available.
+group-refused-too-many = There are too many open groups in this arena. Join one or try again soon.
+group-refused-need-two = At least one more person is needed to start.
+group-refused-not-leader = Only the group leader can do that.
+group-refused-not-your-turn = It is not your turn.
+group-refused-cannot-help = You cannot help right now.
+group-refused-invalid-pick = That option is not available. Pick another.
+group-refused-no-group = That group no longer exists.
+group-removed-by-leader = The group leader removed you from this group.
+group-out-for-missed-turns = You are out of the group: you missed two turns in a row.
+
 # The appearance editor (M5 Task 2).
 look-section = Your look
 look-customize = Customize

@@ -1,6 +1,7 @@
 //! The page's own window while a program that it downloads is on its way, or
-//! when it did not come: the moderation panel (`ui/panel_window.rs`) and the
-//! project panel (`ui/project_window.rs`).
+//! when it did not come: the moderation panel (`ui/panel_window.rs`), the
+//! project panel (`ui/project_window.rs`) and the windows of a group
+//! (`ui/group_window.rs`).
 //!
 //! The window looks like the panel's own, so nothing jumps when it arrives:
 //! approved reference `briefs/m9-moderation/carga`. It uses the styles of
@@ -48,11 +49,18 @@ impl Look {
 pub fn LoadWindow(
     lang: RwSignal<Lang>,
     look: Look,
+    /// The key of the title, where it changes with what is on its way; else
+    /// it is the look's.
+    #[prop(optional)]
+    title: Option<Signal<&'static str>>,
     #[prop(into)] state: Signal<Window>,
     #[prop(into)] unsent: Signal<bool>,
     on_close: Callback<()>,
     on_retry: Callback<()>,
 ) -> impl IntoView {
+    // Book ch. 13 (closures): `unwrap_or_else` runs its closure only when there
+    // is no title of its own.
+    let title = title.unwrap_or_else(|| Signal::derive(move || look.title));
     // Rebuilt only when it opens or closes: what it says changes inside it,
     // so the focus stays where it is.
     let drawn = Memo::new(move |_| state.get().is_the_pages());
@@ -82,8 +90,8 @@ pub fn LoadWindow(
                         aria-describedby=look.state_id tabindex="-1"
                         node_ref=dialog on:keydown=move |e| window_keys(dialog, &e)>
                         <Panel>
-                            <Inside lang=lang look=look why=why unsent=unsent on_close=on_close
-                                on_retry=on_retry on_reload=on_reload />
+                            <Inside lang=lang look=look title=title why=why unsent=unsent
+                                on_close=on_close on_retry=on_retry on_reload=on_reload />
                         </Panel>
                     </div>
                 </div>
@@ -97,6 +105,7 @@ pub fn LoadWindow(
 fn Inside(
     lang: RwSignal<Lang>,
     look: Look,
+    title: Signal<&'static str>,
     #[prop(into)] why: Signal<Option<Why>>,
     unsent: Signal<bool>,
     on_close: Callback<()>,
@@ -136,7 +145,7 @@ fn Inside(
         })
     };
     view! {
-        <TitleBar title=label(look.title) icon=look.icon id=look.title_id
+        <TitleBar title=Signal::derive(move || t(lang.get(), title.get())) icon=look.icon id=look.title_id
             close_label=label("dialog-close") on_close=on_close />
         <div class="ui-scroll report-body">
             // Always on the page: a screen reader reads a change inside a
@@ -149,17 +158,20 @@ fn Inside(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::ui::{panel_window, project_window};
+    use std::collections::HashSet;
 
-    const LOOKS: [Look; 2] = [panel_window::LOOK, project_window::LOOK];
+    use super::*;
+    use crate::ui::{group_window, panel_window, project_window};
+
+    const LOOKS: [Look; 3] = [panel_window::LOOK, project_window::LOOK, group_window::LOOK];
 
     fn html(look: Look, lang: Lang, why: Option<Why>, unsent: bool) -> String {
         let owner = Owner::new();
         owner.set();
         let nothing = Callback::new(|()| ());
         view! {
-            <Inside lang=RwSignal::new(lang) look=look why=Signal::derive(move || why)
+            <Inside lang=RwSignal::new(lang) look=look title=Signal::derive(move || look.title)
+                why=Signal::derive(move || why)
                 unsent=Signal::derive(move || unsent) on_close=nothing on_retry=nothing
                 on_reload=nothing />
         }
@@ -192,7 +204,7 @@ mod tests {
             ),
         ];
         for (lang, failed, retry, updated, reload) in texts {
-            // Every state of both windows.
+            // Every state of every window.
             for (look, why) in LOOKS
                 .iter()
                 .flat_map(|look| EVERY_WHY.map(|why| (*look, why)))
@@ -222,14 +234,18 @@ mod tests {
         }
     }
 
-    /// Both windows may be on the page at once.
+    /// Two windows may be on the page at once.
     #[test]
-    fn the_two_windows_share_no_id() {
-        let ids = LOOKS.map(|look| [look.dialog_id, look.title_id, look.state_id]);
-        for id in ids[0] {
-            assert!(!ids[1].contains(&id), "{id}");
-        }
-        assert_ne!(t(Lang::En, LOOKS[0].title), t(Lang::En, LOOKS[1].title));
+    fn the_windows_share_no_id() {
+        let ids: Vec<&str> = LOOKS
+            .iter()
+            .flat_map(|look| [look.dialog_id, look.title_id, look.state_id])
+            .collect();
+        // Book ch. 8 (hash sets): a set keeps each value once.
+        let once: HashSet<&str> = ids.iter().copied().collect();
+        assert_eq!(once.len(), ids.len(), "{ids:?}");
+        let titles = LOOKS.map(|look| t(Lang::En, look.title));
+        assert_eq!(HashSet::from(titles).len(), LOOKS.len());
     }
 
     #[test]

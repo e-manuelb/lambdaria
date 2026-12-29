@@ -36,12 +36,19 @@ pub enum Toast {
     SanctionLifted,
     /// How something went in the moderation panel.
     Moderation(PanelNotice),
+    /// What the server refused about a group, or that the group is gone.
+    /// Written in both languages when it happens, with the names of then.
+    Group {
+        pt: String,
+        en: String,
+    },
 }
 
 /// How long a notice stays, as in the reference.
 pub const TOAST_MS: u64 = 2_500;
 
-/// The least time a moderation notice stays: its texts are two sentences.
+/// The least time a moderation or a group notice stays: its texts are two
+/// sentences.
 const MODERATION_MS: u64 = 6_000;
 
 impl Toast {
@@ -54,7 +61,7 @@ impl Toast {
             | Toast::Reported
             | Toast::QuestionReported
             | Toast::SanctionLifted => Icon::Check,
-            Toast::ReportFailed | Toast::ReportedNotMuted(_) => Icon::Warn,
+            Toast::ReportFailed | Toast::ReportedNotMuted(_) | Toast::Group { .. } => Icon::Warn,
             Toast::Moderation(notice) if notice.done => Icon::Check,
             Toast::Moderation(_) => Icon::Info,
         }
@@ -63,7 +70,9 @@ impl Toast {
     /// How long it stays, where most stay `usual`.
     fn stay_ms(&self, usual: u64) -> u64 {
         match self {
-            Toast::Moderation(_) | Toast::SanctionLifted => usual.max(MODERATION_MS),
+            Toast::Moderation(_) | Toast::SanctionLifted | Toast::Group { .. } => {
+                usual.max(MODERATION_MS)
+            }
             _ => usual,
         }
     }
@@ -71,9 +80,15 @@ impl Toast {
     /// The text in `lang`, with the player's name where there is one.
     pub fn text(&self, lang: Lang) -> String {
         // Book ch. 6 (match): each arm gives the Fluent key and the name; the
-        // panel's notice comes as a finished text and returns at once.
+        // notices that come as finished texts return at once.
         let (key, name) = match self {
             Toast::Moderation(notice) => return notice.text(lang).to_string(),
+            Toast::Group { pt, en } => {
+                return match lang {
+                    Lang::Pt => pt.clone(),
+                    Lang::En => en.clone(),
+                };
+            }
             Toast::Muted(name) => ("toast-muted", Some(name)),
             Toast::MutedVisit(name) => ("toast-muted-visit", Some(name)),
             Toast::Unmuted(name) => ("toast-unmuted", Some(name)),
@@ -229,6 +244,18 @@ mod tests {
             Toast::SanctionLifted.text(Lang::En),
             "Your sanction was lifted."
         );
+    }
+
+    #[test]
+    fn a_group_notice_follows_the_language_and_stays() {
+        let refused = Toast::Group {
+            pt: "Não é a sua vez.".to_string(),
+            en: "It is not your turn.".to_string(),
+        };
+        assert_eq!(refused.text(Lang::Pt), "Não é a sua vez.");
+        assert_eq!(refused.text(Lang::En), "It is not your turn.");
+        assert_eq!(refused.icon(), Icon::Warn);
+        assert_eq!(refused.stay_ms(TOAST_MS), 6_000);
     }
 
     #[test]

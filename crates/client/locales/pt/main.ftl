@@ -834,6 +834,32 @@ terms-guest = Enquanto isso, você joga como convidado.
 policy-changed-notice = A política de privacidade mudou.
 policy-read = Ler
 
+# Group battle (M8 Task 8, reference m8-group-battle): the signs in the arena,
+# the ways into a group and what the server refuses. The texts of its windows
+# are in `group.ftl`.
+group-open = Lutar em grupo
+group-open-hint = De 2 a 4 pessoas, uma vida só, cada uma na sua vez.
+group-sign = Grupo de { $name } · { $n } de 4
+group-sign-full = Grupo de { $name } · completo, 4 de 4
+group-sign-fighting = Grupo de { $name } · lutando
+group-sign-own = Seu grupo · { $n } de 4
+group-signs-button = Grupos aqui · { $count }
+group-signs-title = Grupos nesta arena
+group-own-title = Grupo
+group-lost-lobby = A conexão caiu e você saiu do grupo.
+group-refused-sign-in = Entre com GitHub para lutar contra este chefe.
+group-refused-not-in-arena = Entre na arena desta ilha para formar um grupo.
+group-refused-not-available = Este grupo não está mais disponível.
+group-refused-too-many = Há muitos grupos abertos nesta arena. Entre em um deles ou tente daqui a pouco.
+group-refused-need-two = Falta pelo menos mais uma pessoa para começar.
+group-refused-not-leader = Só quem lidera o grupo pode fazer isso.
+group-refused-not-your-turn = Agora não é a sua vez.
+group-refused-cannot-help = Agora não dá para ajudar.
+group-refused-invalid-pick = Essa opção não vale. Escolha outra.
+group-refused-no-group = Esse grupo já não existe.
+group-removed-by-leader = Quem lidera tirou você deste grupo.
+group-out-for-missed-turns = Você saiu do grupo: ficou duas vezes seguidas sem responder.
+
 # The appearance editor (M5 Task 2).
 look-section = Sua aparência
 look-customize = Personalizar

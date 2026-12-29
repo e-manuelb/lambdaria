@@ -88,9 +88,10 @@ impl Session {
     /// about a question's report (`QuestionReported` and
     /// `QuestionReportRefused`), the lessons' `Progress` and `ChapterDone`,
     /// and the study session's frames: `ChapterStarted`, `SlotOpened`,
-    /// `SlotResult`, `QuestionAsked`, `QuestionResult` and `StudyRefused`)
+    /// `SlotResult`, `QuestionAsked`, `QuestionResult` and `StudyRefused`,
+    /// and every message about a group, `GroupSigns` to `GroupRefused`)
     /// received since the last call, oldest first, for the world, the chat panel, the
-    /// report dialog, the lesson catalog and the IDE.
+    /// report dialog, the lesson catalog, the IDE and the groups.
     pub fn take_room_msgs(&mut self) -> Vec<ServerMsg> {
         // `mem::take` moves the list out and leaves an empty one behind.
         std::mem::take(&mut self.room)
@@ -161,6 +162,18 @@ impl Session {
                 | ServerMsg::IslandOpened { .. }
                 | ServerMsg::SailRefused { .. }
                 | ServerMsg::DoorRefused { .. }
+                | ServerMsg::GroupSigns { .. }
+                | ServerMsg::GroupSign { .. }
+                | ServerMsg::GroupSignGone { .. }
+                | ServerMsg::GroupState { .. }
+                | ServerMsg::GroupTurn { .. }
+                | ServerMsg::GroupHelped { .. }
+                | ServerMsg::GroupResult { .. }
+                | ServerMsg::GroupPassed { .. }
+                | ServerMsg::GroupCoffeeDrunk { .. }
+                | ServerMsg::GroupWaiting { .. }
+                | ServerMsg::GroupOver { .. }
+                | ServerMsg::GroupRefused { .. }
                 | ServerMsg::LookChanged { .. }),
             ) => {
                 self.room.push(msg);
@@ -998,6 +1011,94 @@ mod tests {
             assert_eq!(session.on_text(&encode(msg)), Action::None);
         }
         assert_eq!(session.take_room_msgs(), msgs);
+    }
+
+    /// Board row 1232: a message about a group that is not on the list of
+    /// `on_text` would be dropped there without a word.
+    #[test]
+    fn every_group_message_reaches_the_groups() {
+        use lambdaria_shared::battle::BattleState;
+        use lambdaria_shared::content::BossId;
+        use lambdaria_shared::protocol::{GroupId, GroupSign, PlayerId};
+        use lambdaria_shared::study::{BossPick, GroupRefusal, Pick};
+
+        let boss = BossId::new("jvm-golem").unwrap();
+        let rafa = PlayerId(7);
+        let state = BattleState {
+            hp: 75,
+            coffees: 2,
+            boss_life: 14,
+            total: 15,
+            phase: 1,
+        };
+        let pick = BossPick::Answer(Pick::Option(1));
+        let sign = GroupSign {
+            group: GroupId(5),
+            leader: rafa,
+            boss: boss.clone(),
+            players: 2,
+            open: true,
+        };
+        let msgs = vec![
+            ServerMsg::GroupSigns {
+                signs: vec![sign.clone()],
+            },
+            ServerMsg::GroupSign { sign },
+            ServerMsg::GroupSignGone { group: GroupId(5) },
+            ServerMsg::GroupState {
+                group: GroupId(5),
+                boss,
+                leader: rafa,
+                you: rafa,
+                members: Vec::new(),
+                state: None,
+            },
+            ServerMsg::GroupHelped {
+                turn: 3,
+                by: rafa,
+                removed: pick.clone(),
+                can_help: false,
+            },
+            ServerMsg::GroupResult {
+                turn: 3,
+                by: rafa,
+                pick: pick.clone(),
+                right: true,
+                reveal: pick,
+                why: "Because.".to_string(),
+                state,
+            },
+            ServerMsg::GroupPassed { turn: 3, by: rafa },
+            ServerMsg::GroupCoffeeDrunk { by: rafa, state },
+            ServerMsg::GroupWaiting {
+                turn: 3,
+                ready: vec![rafa],
+            },
+            ServerMsg::GroupOver {
+                won: true,
+                counted: true,
+                state,
+                receipt: None,
+            },
+            ServerMsg::GroupRefused {
+                reason: GroupRefusal::NoGroup,
+                line: None,
+            },
+        ];
+        let mut session = Session::new();
+        for msg in &msgs {
+            assert_eq!(session.on_text(&encode(msg)), Action::None);
+        }
+        assert_eq!(session.take_room_msgs(), msgs);
+        // The turn as the server writes it, not as a value built here: a
+        // field it gains later changes nothing in this test.
+        let turn = r#"{"v":2,"msg":{"type":"group_turn","turn":3,"target":7,"seconds":120,"view":{"kind":"question","id":"p2-1","view":{"kind":"choice","q":null,"options":["1","2"]}},"n":2,"of":8,"phase":1,"can_help":true}}"#;
+        assert_eq!(session.on_text(turn), Action::None);
+        let got = session.take_room_msgs();
+        assert!(
+            matches!(got.as_slice(), [ServerMsg::GroupTurn { turn: 3, .. }]),
+            "{got:?}"
+        );
     }
 
     #[test]

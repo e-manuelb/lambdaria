@@ -265,10 +265,10 @@ Technical choices settled here, so no task has to reopen them:
 
 **Files:** create `crates/client/src/study/group.rs` and `ui/group.rs`; modify `arena.rs`, `scene.rs`, `app.rs`, `ui/battle.rs`, both `main.ftl`.
 
-- [ ] `study/group.rs`: plain Rust driven only by server messages, tested on the host, like `study/battle.rs`.
-- [ ] "Fight with others" on the rules screen, only when the fight was opened from the arena. Choosing it ends the solo fight that was waiting.
-- [ ] The sign in the arena, by click, tap and keyboard, with a text equivalent; the lobby; one text per refusal.
-- [ ] Losing the connection closes the lobby with a clear line.
+- [x] `study/group.rs`: plain Rust driven only by server messages, tested on the host, like `study/battle.rs`.
+- [x] "Fight with others" on the rules screen, only when the fight was opened from the arena. Choosing it ends the solo fight that was waiting.
+- [x] The sign in the arena, by click, tap and keyboard, with a text equivalent; the lobby; one text per refusal.
+- [x] Losing the connection closes the lobby with a clear line.
 
 **Rust Book:** ch. 6 (one enum per screen), ch. 18 (patterns).
 
@@ -284,7 +284,7 @@ Technical choices settled here, so no task has to reopen them:
 - [ ] **On the stage:** a name tag over each player; "VEZ" on the one whose turn it is, and the boss's blow goes to them; ✓ on who already earned the victory; one plate, "Vida do grupo", in place of the player's. A mistake shakes the player who answered. Whoever leaves steps off the platform, and the others keep their places until the next turn.
 - [ ] Reuse the solo screen's parts: card, options, boss life, result. Add whose turn, the clock, help, removed options, "who is still reading", the helps and coffee of each one, and the endings.
 - [ ] The text of `GroupRefusal::Removed` is `group-removed-by-leader`, in both languages, unless Task 8 already added it with the other refusals.
-- [ ] The text of `GroupRefusal::Away` is `group-out-for-missed-turns`, in both languages, unless Task 8 already added it. PT: "Você saiu do grupo: perdeu dois turnos seguidos." EN: "You are out of the group: you missed two turns in a row."
+- [ ] The text of `GroupRefusal::Away` is `group-out-for-missed-turns`, in both languages, unless Task 8 already added it. PT: "Você saiu do grupo: ficou duas vezes seguidas sem responder." EN: "You are out of the group: you missed two turns in a row."
 - [ ] A report about an extra question names `QuestionPlace::Chapter` and the `lender` of its `GroupTurn`; without a `lender`, `QuestionPlace::Boss` and the boss.
 - [ ] The tags and the check are also text for screen readers: the stage is a picture, and nothing is told by it alone.
 - [ ] The clock is drawn from the seconds the server sent; at zero the client waits for the server and never passes the turn by itself.

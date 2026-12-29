@@ -22,7 +22,9 @@ use lambdaria_shared::content::{BossId, IslandRef, MasterId, Track as ContentTra
 use lambdaria_shared::lesson::{LessonView, MasterOutline, Outline, TechniqueView};
 use lambdaria_shared::moderation::OwnSanction;
 use lambdaria_shared::progress::{self as rules, Progress};
-use lambdaria_shared::protocol::{ClientMsg, Gesture, PlayerId, RoomKind, SailRefusal, ServerMsg};
+use lambdaria_shared::protocol::{
+    ClientMsg, Gesture, GroupId, PlayerId, RoomKind, SailRefusal, ServerMsg,
+};
 use lambdaria_shared::world::{Place, Visitor};
 
 use crate::api::{self, ApiError, Me, MeAnswer};
@@ -35,6 +37,7 @@ use crate::content::{self, ContentCache};
 use crate::crossing;
 #[cfg(debug_assertions)]
 use crate::debug::{ModerationShown, QuestionPlay, SanctionDemo};
+use crate::group;
 use crate::hud::{Hud, review_badge};
 use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
@@ -48,6 +51,7 @@ use crate::policy;
 use crate::project;
 use crate::question_report::{QuestionNotes, Seen, target};
 use crate::receipts::{self, Claimed};
+use crate::render::group_signs::GroupSign;
 use crate::render::names::{HINT_HALF_W, SIGN_HALF_W};
 use crate::safety::{Ask, REPORT_MUTE_MS, REPORT_TIMEOUT_MS, Refused, Safety, Standing};
 use crate::sanction::{Ban, ask_again_ms, is_someone_else};
@@ -57,12 +61,13 @@ use crate::start::{
 };
 use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
+use crate::study::group::{Groups, Notice as GroupNotice, Screen as GroupScreen};
 use crate::study::{Finished, Study};
 use crate::theme::{self, theme_for};
 use crate::ui::account_menu::{Account, AccountButton, AccountMenu};
 use crate::ui::appeal::AppealState;
 use crate::ui::backpack::{Backpack, BackpackActions, Tab, island_of};
-use crate::ui::battle::{Battle, BattleActions, BattleInfo};
+use crate::ui::battle::{Battle, BattleActions, BattleInfo, GroupEntry};
 use crate::ui::catalog::{Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, has_focus, page_now_ms, unix_now};
 use crate::ui::crossing::{ArrivalBand, CrossingBand};
@@ -71,6 +76,8 @@ use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, focus_dock, 
 use crate::ui::entry::{Connecting, Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
 use crate::ui::focus::{focus_is_lost, shows_focus};
+use crate::ui::group::{GROUP_ENTRY, GroupsButton, notice_toast, request, sign_text};
+use crate::ui::group_window::{GroupLoadWindow, GroupPanel, Page as GroupPage};
 use crate::ui::hud::{DoorLine, Gestures, PlacePanel, Plate};
 use crate::ui::icon::{Glyph, Icon};
 use crate::ui::ide::Ide;
@@ -385,16 +392,21 @@ enum Lessons {
     Review(Box<MasterOutline>),
     /// A boss battle (M3 Task 19).
     Battle(Box<BattleInfo>),
+    /// A window about groups (M8 Task 8); which one, `Groups::screen` says. A
+    /// program of its own draws it: the page has only the window that waits
+    /// for it (`ui/group_window.rs`).
+    Group,
     /// Build mode's panel (M4.5 Task 10), a program of its own: the page has
     /// only the window that waits for it (`ui/project_window.rs`).
     Build,
 }
 
 /// Whether the keys belong to a window over the game and never to the world
-/// behind it: in a boss battle, and while the whole map or the dock is open.
+/// behind it: in a boss battle, in a window about groups, and while the whole
+/// map or the dock is open.
 fn takes_keys(window: Option<&Lessons>, map_open: bool, dock_open: bool) -> bool {
     // Book ch. 18 (patterns): `matches!` tests a value against a pattern.
-    map_open || dock_open || matches!(window, Some(Lessons::Battle(..)))
+    map_open || dock_open || matches!(window, Some(Lessons::Battle(..) | Lessons::Group))
 }
 
 /// What `e` asks of the windows over the game: the L key opens the
@@ -884,6 +896,44 @@ pub fn App() -> impl IntoView {
     let send_study = Callback::new(move |msg: ClientMsg| {
         link_slot.with_value(|link| link.as_ref().is_some_and(|link| link.send(&msg)))
     });
+    // The groups of the arena and the player's own (M8 Task 8). Only the
+    // server's messages say who is in one.
+    let groups = RwSignal::new(Groups::default());
+    let tell_group = move |notice: GroupNotice| {
+        let guest = account.with_untracked(Option::is_none);
+        let mine = if guest { None } else { track.get_untracked() };
+        let banned = ban.with_untracked(Ban::is_banned);
+        notify(vec![outline.with_untracked(|o| match o {
+            Load::Ready(o) => notice_toast(&notice, banned, Some(o), mine),
+            _ => notice_toast(&notice, banned, None, mine),
+        })]);
+    };
+    // The scene draws the masters' portraits: it holds the characters.
+    let draw_portrait: DrawPortrait = Rc::new(move |canvas, look, size, zoom| {
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                scene.draw_portrait(canvas, look, size, zoom);
+            }
+        });
+    });
+    let drawer: Drawer = StoredValue::new_local(draw_portrait);
+    // The windows of a group are drawn by a program of their own, which only
+    // shows what `groups` says and tells which button was pressed. The state,
+    // the messages to the server, the signs, the notices and which window is
+    // open stay here.
+    let group_panel = GroupPanel::new(GroupPage {
+        lang,
+        groups,
+        outline,
+        send: send_study,
+        chat: Callback::new(move |()| {
+            groups.update(Groups::hide);
+            chat_log.update(|log| log.set_open(true));
+            focus_the_chat();
+        }),
+        draw: drawer,
+        tell: Callback::new(tell_group),
+    });
     let guest = Memo::new(move |_| gate.with(Gate::is_guest));
     let questions = QuestionDesk::new(question_notes, guest, send_study);
     #[cfg(debug_assertions)]
@@ -964,6 +1014,17 @@ pub fn App() -> impl IntoView {
             // Nor does the server answer a report any more.
             safety.update(Safety::on_connection_lost);
             question_notes.update(QuestionNotes::on_connection_lost);
+            // The group is gone too. Where another screen covers the game to
+            // say why, nothing about it stays open below.
+            let quiet = matches!(
+                status,
+                ConnStatus::Replaced | ConnStatus::Banned | ConnStatus::MustReload
+            );
+            let mut lost = None;
+            groups.update(|g| lost = g.connection_lost(quiet));
+            if let Some(lost) = lost {
+                tell_group(lost);
+            }
         }
         if status == ConnStatus::Disconnected {
             chapter_play.update(|p| {
@@ -1256,6 +1317,14 @@ pub fn App() -> impl IntoView {
     // the connection and, in debug builds, to the `?social` view.
     let on_room = move |msg: ServerMsg| {
         look_watch.on_room(&msg);
+        // Only what a group is made of: a walk must not wake its windows.
+        if Groups::hears(&msg) {
+            let mut notice = None;
+            groups.update(|g| notice = g.on_server(&msg));
+            if let Some(notice) = notice {
+                tell_group(notice);
+            }
+        }
         // Book ch. 6 (match): only the messages the chat shows wake
         // it; walks and gestures go to the scene alone.
         match &msg {
@@ -1381,20 +1450,29 @@ pub fn App() -> impl IntoView {
                 chapter_done();
             }
             // A spaced review's start and end: the review view draws them.
-            ServerMsg::ReviewStarted { .. } | ServerMsg::ReviewDone { .. } => play_frame(&msg),
+            ServerMsg::ReviewStarted { .. } => {
+                groups.update(Groups::studies_alone);
+                play_frame(&msg);
+            }
+            ServerMsg::ReviewDone { .. } => play_frame(&msg),
             // A boss fight: its screen draws every frame; a victory is
             // told, and a guest keeps its receipt.
             ServerMsg::BossStarted { boss, .. } => {
                 fighting.set_value(Some(boss.clone()));
+                let needs_screen =
+                    battle_play.with_untracked(|p| BattlePlay::needs_screen(p.as_ref(), boss));
                 // The server is the judge of which fight is on: a fight no
                 // screen waits for (a catalog re-fight after the arena's
                 // last victory) gets its own screen.
                 if left_waiting.get_value().as_ref() == Some(boss) {
                     left_waiting.set_value(None);
-                } else if battle_play.with_untracked(|p| BattlePlay::needs_screen(p.as_ref(), boss))
-                {
+                } else if needs_screen && groups.with_untracked(|g| g.lobby().is_some()) {
+                    // The boss's lines for a fight in a group, which has no
+                    // screen yet (M8 Task 9).
+                } else if needs_screen {
                     server_fight.set(Some(msg.clone()));
                 } else {
+                    groups.update(Groups::studies_alone);
                     battle_play.update(|p| {
                         if let Some(p) = p {
                             p.on_server(&msg);
@@ -1433,9 +1511,12 @@ pub fn App() -> impl IntoView {
                     study.with_untracked(|s| tell_opened(&before, s.progress()));
                 }
             }
+            ServerMsg::ChapterStarted { .. } => {
+                groups.update(Groups::studies_alone);
+                play_frame(&msg);
+            }
             // The study session's frames: the IDE draws them.
-            ServerMsg::ChapterStarted { .. }
-            | ServerMsg::SlotOpened { .. }
+            ServerMsg::SlotOpened { .. }
             | ServerMsg::SlotResult { .. }
             | ServerMsg::QuestionAsked { .. }
             | ServerMsg::QuestionResult { .. }
@@ -1528,6 +1609,7 @@ pub fn App() -> impl IntoView {
             unix_now(),
         )
         .is_some()
+        || crate::debug::group::holds_toast(&window().location().search().unwrap_or_default())
     {
         60_000
     } else {
@@ -1803,6 +1885,35 @@ pub fn App() -> impl IntoView {
                     battle_play.set(Some(*play));
                     lessons.set(Some(Lessons::Battle(info)));
                 }
+            }
+        };
+        set_timeout(show, std::time::Duration::from_millis(400));
+    };
+    // `?group=` (debug/group.rs): a made-up arena with its groups, and a
+    // window of them.
+    #[cfg(debug_assertions)]
+    let group_demo = move || {
+        let query = window().location().search().unwrap_or_default();
+        let loading = crate::debug::group_loading(&query);
+        let Some(demo) = crate::debug::group::demo(&query) else {
+            return;
+        };
+        let show = move || {
+            outline.set(Load::Ready(Rc::new(demo.outline)));
+            if let Some((info, play)) = demo.rules {
+                battle_from.set_value(BattleFrom::Mark);
+                battle_play.set(Some(*play));
+                lessons.set(Some(Lessons::Battle(info)));
+            }
+            // Before the groups, which find this window there and download
+            // nothing. They open `Lessons::Group`, which takes the keys.
+            if let Some((window, waits)) = loading {
+                unsent.set(waits);
+                group_panel.show(window);
+            }
+            groups.set(demo.groups);
+            if let Some(notice) = demo.notice {
+                tell_group(notice);
             }
         };
         set_timeout(show, std::time::Duration::from_millis(400));
@@ -2272,6 +2383,13 @@ pub fn App() -> impl IntoView {
                 }),
                 on_master: master_from_map,
                 on_mark: fight_from_mark,
+                // A sign touched: its card, which joins nothing by itself.
+                on_sign: Callback::new(move |group: GroupId| {
+                    if lessons.with_untracked(Option::is_none) && !replaced.get_untracked() {
+                        pop.set(None);
+                        groups.update(|g| g.show_sign(group));
+                    }
+                }),
             };
             let scene = scene::start(canvas, minimap, to_hud);
             // The phone's buttons are there from the start, before any
@@ -2303,10 +2421,16 @@ pub fn App() -> impl IntoView {
                         here.set(Some(island.clone()));
                     }
                     arena_island.set(Some(island));
-                    load_outline();
+                    // `?group=` brings its own.
+                    if crate::debug::group::demo(&window().location().search().unwrap_or_default())
+                        .is_none()
+                    {
+                        load_outline();
+                    }
                 }
                 moderation_demo();
                 question_demo();
+                group_demo();
                 return;
             }
             // `?sanction=ban` in a debug build: a made-up ban, no server.
@@ -2805,15 +2929,6 @@ pub fn App() -> impl IntoView {
         lessons.set(Some(Lessons::Review(Box::new(head))));
         load_lesson(id);
     };
-    // The scene draws the masters' portraits: it holds the characters.
-    let draw_portrait: DrawPortrait = Rc::new(move |canvas, look, size, zoom| {
-        scene_slot.with_value(|scene| {
-            if let Some(scene) = scene {
-                scene.draw_portrait(canvas, look, size, zoom);
-            }
-        });
-    });
-    let drawer: Drawer = StoredValue::new_local(draw_portrait);
     // Leaves the fight on the server, if one is on or asked for.
     let leave_fight = move || {
         battle_play.with_untracked(|p| {
@@ -2825,7 +2940,9 @@ pub fn App() -> impl IntoView {
             }
         });
     };
-    let close_lessons = Callback::new(move |()| {
+    // Ends the chapter, the review or the fight on the screen, here and on
+    // the server.
+    let leave_study = move || {
         // Closing the IDE drops the chapter on the server too.
         if let Some(msg) = chapter_play.with_untracked(|p| p.as_ref().and_then(ChapterPlay::leave))
         {
@@ -2835,6 +2952,15 @@ pub fn App() -> impl IntoView {
         // Closing the battle leaves the fight on the server.
         leave_fight();
         battle_play.set(None);
+    };
+    let close_lessons = Callback::new(move |()| {
+        // From the question to the lobby, or out of the window: the group
+        // says which, and stays (M8 Task 8).
+        if lessons.with_untracked(|l| matches!(l, Some(Lessons::Group))) {
+            groups.update(Groups::close);
+            return;
+        }
+        leave_study();
         lessons.set(None);
     });
     // Starts the fight against `boss` on the server, on its screen. A boss
@@ -2884,7 +3010,13 @@ pub fn App() -> impl IntoView {
     Effect::new(move |_| {
         if let Some(boss) = mark_fight.get() {
             mark_fight.set(None);
-            start_battle(boss, BattleFrom::Mark, None);
+            // In a group, a fight alone would take the player out of it
+            // without a word: the mark shows the group instead.
+            let mut in_group = false;
+            groups.update(|g| in_group = g.show_lobby());
+            if !in_group {
+                start_battle(boss, BattleFrom::Mark, None);
+            }
         }
     });
     // "Review" in the catalog and in the backpack.
@@ -2923,7 +3055,81 @@ pub fn App() -> impl IntoView {
             Back::Catalog => to_catalog.run(()),
         }),
         lessons: to_catalog,
+        // Only a fight opened on the arena's mark has it (`lessons_view`).
+        group: None,
     };
+    // "Fight with others" under the rules (M8 Task 8). The fight that waits
+    // stays until the server opens the group, which ends it.
+    let group_entry = GroupEntry {
+        open: Callback::new(move |()| {
+            if let Some(boss) = battle_play.with_untracked(|p| p.as_ref().map(|p| p.boss().clone()))
+            {
+                request(groups, send_study, &|g| g.open(&boss));
+            }
+        }),
+        opening: Signal::derive(move || groups.with(Groups::opening)),
+    };
+    // What the groups say is open decides the window. It takes the place of
+    // any other one: to get into a group is to stop studying alone.
+    let group_open = Memo::new(move |_| groups.with(|g| g.screen().is_some()));
+    Effect::new(move |_| {
+        let open = group_open.get();
+        let shown = lessons.with_untracked(|l| matches!(l, Some(Lessons::Group)));
+        if open && !shown {
+            keep_opener();
+            pop.set(None);
+            profile_open.set(false);
+            map_open.set(false);
+            if groups.with_untracked(|g| g.lobby().is_some()) {
+                // The server ended it when it let the player in.
+                chapter_play.set(None);
+                battle_play.set(None);
+            } else {
+                leave_study();
+            }
+            lessons.set(Some(Lessons::Group));
+            // The names of the bosses.
+            if !matches!(outline.get_untracked(), Load::Ready(_)) {
+                load_outline();
+            }
+        } else if !open && shown {
+            lessons.set(None);
+        }
+    });
+    // Another window took its place, by a key or by the server: the groups
+    // hear of it, or this one would not open again.
+    Effect::new(move |was_shown: Option<bool>| {
+        let shown = lessons.with(|l| matches!(l, Some(Lessons::Group)));
+        if was_shown == Some(true) && !shown {
+            groups.update(Groups::hide);
+        }
+        shown
+    });
+    // The scene draws the signs over the leaders. It only keeps the list for
+    // its next frame, so one that is the same as before costs nothing there.
+    Effect::new(move |_| {
+        let (l, theme) = (lang.get(), look.get());
+        let signs = groups.with(Groups::signs);
+        // Book ch. 13 (iterators): each sign of the server becomes one with
+        // the words to draw.
+        let drawn = signs.iter().map(|sign| {
+            let (whose, how) = sign_text(l, sign);
+            GroupSign {
+                group: sign.group,
+                leader: sign.leader,
+                state: sign.state,
+                own: sign.own,
+                whose,
+                how,
+            }
+        });
+        let drawn = drawn.collect();
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                scene.set_signs(theme, drawn);
+            }
+        });
+    });
     // Opens chapter `index` of the lesson loaded, in the IDE.
     let open_chapter = Callback::new(move |index: u8| {
         if let Load::Ready(open) = lesson.get_untracked() {
@@ -3129,6 +3335,12 @@ pub fn App() -> impl IntoView {
         // An open exercise or download card closes before its panel.
         if project_panel.is_open_now() {
             project_panel.escape();
+            return;
+        }
+        // Closing the window that waits for a group's program leaves the
+        // group as it is.
+        if group_panel.waits_now() {
+            group_panel.cancel();
             return;
         }
         if lessons.with_untracked(Option::is_some) {
@@ -3376,9 +3588,15 @@ pub fn App() -> impl IntoView {
     let backpack_open =
         Signal::derive(move || Some(matches!(lessons.get(), Some(Lessons::Backpack(_)))));
     let build_open = Signal::derive(move || Some(matches!(lessons.get(), Some(Lessons::Build))));
+    let group_shown = Memo::new(move |_| lessons.with(|l| matches!(l, Some(Lessons::Group))));
+    let groups_listed = Signal::derive(move || {
+        group_shown.get() && groups.with(|g| g.screen() == Some(&GroupScreen::List))
+    });
     // Any other window is part of the lessons.
     let lessons_open = Signal::derive(move || {
-        let other = backpack_open.get() == Some(true) || build_open.get() == Some(true);
+        let other = backpack_open.get() == Some(true)
+            || build_open.get() == Some(true)
+            || group_shown.get();
         Some(lessons.with(Option::is_some) && !other)
     });
     let hud_row = move || {
@@ -3399,6 +3617,7 @@ pub fn App() -> impl IntoView {
                             tip=TipSide::Below stacked=true popup=build_open
                             on_press=Callback::new(move |()| open_build()) />
                     })}
+                    <GroupsButton lang=lang groups=groups open=groups_listed />
                 </div>
             }
         })
@@ -3454,11 +3673,18 @@ pub fn App() -> impl IntoView {
                 }
                 .into_any()
             }
-            // It draws itself in its own place (`<ProjectWindow>`).
-            Lessons::Build => return None,
+            // They draw themselves in places of their own
+            // (`<ProjectWindow>` and `<GroupLoadWindow>`).
+            Lessons::Build | Lessons::Group => return None,
             Lessons::Battle(info) => {
                 let Load::Ready(outline) = outline.get_untracked() else {
                     return None;
+                };
+                let actions = BattleActions {
+                    group: (GROUP_ENTRY && battle_from.get_value() == BattleFrom::Mark)
+                        .then_some(group_entry),
+                    // Book ch. 5 (struct update syntax): the rest as it is.
+                    ..battle_actions
                 };
                 let l = lang.get_untracked();
                 // You as you are in the world now, a new look included.
@@ -3469,7 +3695,7 @@ pub fn App() -> impl IntoView {
                     <Battle lang=l info=*info you=you outline=outline
                         techniques=techniques play=battle_play send=send_study
                         questions=questions guest=guest mine=mine night=night
-                        actions=battle_actions />
+                        actions=actions />
                 }
                 .into_any()
             }
@@ -3853,6 +4079,13 @@ pub fn App() -> impl IntoView {
         .then(|| view! { <crate::ui::battle::BossSheet /> });
     #[cfg(not(debug_assertions))]
     let boss_sheet = ();
+    // `?group=refusals` (debug builds only): the text of every refusal.
+    #[cfg(debug_assertions)]
+    let refusal_sheet =
+        crate::debug::group::refusals(&window().location().search().unwrap_or_default())
+            .map(|reasons| view! { <crate::ui::group::RefusalSheet lang outline reasons /> });
+    #[cfg(not(debug_assertions))]
+    let refusal_sheet = ();
 
     view! {
         <main class=main_class style=main_style>
@@ -3878,6 +4111,9 @@ pub fn App() -> impl IntoView {
             // The project panel draws itself in here, like the moderation
             // panel below.
             <div id=project::PLACE_ID></div>
+            <GroupLoadWindow lang=lang panel=group_panel unsent=unsent />
+            // The windows of a group, likewise.
+            <div id=group::PLACE_ID></div>
             {dock_view}
             {crossing_view}
             {arrival_view}
@@ -3900,6 +4136,7 @@ pub fn App() -> impl IntoView {
             {replaced_view}
             {legal_view}
             {boss_sheet}
+            {refusal_sheet}
         </main>
     }
 }
@@ -3921,6 +4158,12 @@ mod tests {
         // The catalog alone leaves the keys as they were.
         assert!(!takes_keys(Some(&Lessons::Catalog), false, false));
         assert!(takes_keys(Some(&Lessons::Catalog), true, false));
+    }
+
+    #[test]
+    fn a_group_window_takes_the_keys() {
+        // The character must not walk away from the arena behind the lobby.
+        assert!(takes_keys(Some(&Lessons::Group), false, false));
     }
 
     #[test]

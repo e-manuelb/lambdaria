@@ -21,6 +21,8 @@
 //!   the fade between day and night.
 //! - `cache`: the browser side shared by every picture cache: offscreen
 //!   canvases and a capped cache.
+//! - `group_signs`: the signs over the leaders of the arena's groups (M8
+//!   Task 8): where each goes, its colours and its drawing.
 //! - `insignia`: the build-mode insignias (M4.5 Task 11), drawn by code
 //!   as SVG and kept in a small cache.
 //! - `dais`: where the arena's boss and its sockets go on the dais (M4
@@ -35,9 +37,9 @@
 //!   data by `tools/worldmap/bake.mjs`), each track's biome, the island
 //!   states, links, routes, markers and where the banners go.
 //!
-//! Every module but `cache`, `bubbles`, `topdown::cache` and
-//! `battle_stage::painter` is free of browser APIs, so its tests run on
-//! the host with `cargo test`.
+//! Every module but `cache`, `bubbles`, `topdown::cache`,
+//! `battle_stage::painter` and `group_signs::draw` is free of browser APIs,
+//! so its tests run on the host with `cargo test`.
 
 // Book ch. 7 (modules): `render/mod.rs` is the `render` module; each line
 // below loads a file from `render/`. `pub` lets `scene.rs` use them.
@@ -53,6 +55,7 @@ pub mod cache;
 pub mod camera;
 pub mod color;
 pub mod dais;
+pub mod group_signs;
 pub mod insignia;
 pub mod life;
 pub mod marker;

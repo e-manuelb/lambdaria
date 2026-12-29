@@ -3,9 +3,10 @@
 //! meanwhile and who has the focus. No browser here, so the tests go through
 //! every order of things.
 //!
-//! The moderation panel (`panel_door.rs`) and the project panel
-//! (`project_door.rs`) each have one, and add their own rules of who may
-//! open them and what the two sides say.
+//! The moderation panel (`panel_door.rs`), the project panel
+//! (`project_door.rs`) and the windows of a group (`group_door.rs`) each have
+//! one, and add their own rules of who may open them and what the two sides
+//! say.
 
 use crate::envelope::Unread;
 

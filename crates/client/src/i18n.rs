@@ -1,16 +1,19 @@
 //! Translations. Every text the player sees comes from a Fluent key that
 //! exists in both `locales/pt/main.ftl` and `locales/en/main.ftl`. The ones
 //! only the moderation panel shows are in `panel.ftl` beside them, and only
-//! [`panel`] reads those; the project panel has `project.ftl` and [`project`].
+//! [`panel`] reads those; the project panel has `project.ftl` and [`project`],
+//! and the windows of a group have `group.ftl` and [`group`].
 //!
-//! The page and the panels are three programs, each with texts of its own
+//! The page and the panels are four programs, each with texts of its own
 //! inside. The code they share (a date, the name of a room) asks [`t`] all the
 //! same, and each program says at its start where that looks:
-//! [`use_main_texts`], [`panel::use_texts`] or [`project::use_texts`].
+//! [`use_main_texts`], [`panel::use_texts`], [`project::use_texts`] or
+//! [`group::use_texts`].
 //!
 //! Nothing here touches browser APIs, so the tests run on the host with
 //! `cargo test -p lambdaria-client`.
 
+pub mod group;
 pub mod panel;
 pub mod project;
 
@@ -36,7 +39,7 @@ const EN_SOURCE: &str = include_str!("../locales/en/main.ftl");
 #[path = "../build_texts.rs"]
 mod build_texts;
 
-/// Every key the client uses, but the panel's own. A test checks each one
+/// Every key the client uses, but the panels' own. A test checks each one
 /// exists in both files.
 #[cfg(test)]
 const KEYS: &[&str] = &[
@@ -574,6 +577,29 @@ const KEYS: &[&str] = &[
     "terms-guest",
     "policy-changed-notice",
     "policy-read",
+    // Group battle (ui/group.rs).
+    "group-open",
+    "group-open-hint",
+    "group-sign",
+    "group-sign-full",
+    "group-sign-fighting",
+    "group-sign-own",
+    "group-signs-button",
+    "group-signs-title",
+    "group-own-title",
+    "group-lost-lobby",
+    "group-refused-sign-in",
+    "group-refused-not-in-arena",
+    "group-refused-not-available",
+    "group-refused-too-many",
+    "group-refused-need-two",
+    "group-refused-not-leader",
+    "group-refused-not-your-turn",
+    "group-refused-cannot-help",
+    "group-refused-invalid-pick",
+    "group-refused-no-group",
+    "group-removed-by-leader",
+    "group-out-for-missed-turns",
     "look-section",
     "look-customize",
     "look-done",
@@ -1067,6 +1093,7 @@ mod tests {
         assert_eq!(keys(PT_SOURCE), keys(EN_SOURCE));
         assert_eq!(keys(panel::PT_SOURCE), keys(panel::EN_SOURCE));
         assert_eq!(keys(project::PT_SOURCE), keys(project::EN_SOURCE));
+        assert_eq!(keys(group::PT_SOURCE), keys(group::EN_SOURCE));
     }
 
     /// A text that says "sign in" either has another one for a banned guest
@@ -1087,9 +1114,13 @@ mod tests {
         // Their session ended: signing in again is how they get back to the
         // ban, and the server lets them.
         const SESSION_ENDED: [&str; 2] = ["account-export-signed-out", "appeal-error-signed-out"];
-        let lines = [EN_SOURCE, panel::EN_SOURCE, project::EN_SOURCE]
-            .into_iter()
-            .flat_map(str::lines);
+        let files = [
+            EN_SOURCE,
+            panel::EN_SOURCE,
+            project::EN_SOURCE,
+            group::EN_SOURCE,
+        ];
+        let lines = files.into_iter().flat_map(str::lines);
         for line in lines.filter(|line| !line.starts_with('#')) {
             // Book ch. 6 (`let ... else`): only the lines `key = text`.
             let Some((key, text)) = line.split_once(" = ") else {
@@ -1120,10 +1151,18 @@ mod tests {
             for key in project::KEYS {
                 assert_ne!(project::t(lang, key), *key, "{key} missing for {lang:?}");
             }
+            for key in group::KEYS {
+                assert_ne!(group::t(lang, key), *key, "{key} missing for {lang:?}");
+            }
         }
         // The list is the whole file.
-        let listed: HashSet<String> = project::KEYS.iter().map(|key| key.to_string()).collect();
-        assert_eq!(listed, keys(project::EN_SOURCE));
+        for (listed, source) in [
+            (project::KEYS, project::EN_SOURCE),
+            (group::KEYS, group::EN_SOURCE),
+        ] {
+            let listed: HashSet<String> = listed.iter().map(|key| key.to_string()).collect();
+            assert_eq!(listed, keys(source));
+        }
     }
 
     /// The panel finds the texts of both files, and a player's screen only the
@@ -1184,6 +1223,20 @@ mod tests {
         }
     }
 
+    /// The same for the windows of a group.
+    #[test]
+    fn only_the_group_windows_read_their_texts() {
+        let mine = keys(group::EN_SOURCE);
+        for other in [EN_SOURCE, panel::EN_SOURCE, project::EN_SOURCE] {
+            assert!(mine.is_disjoint(&keys(other)), "a key in two files");
+        }
+        for key in &mine {
+            assert_eq!(t(Lang::En, key), *key);
+        }
+        assert_eq!(group::t(Lang::En, "battle-back"), "Back");
+        assert_eq!(group::t(Lang::En, "group-open"), "group-open");
+    }
+
     /// The panels' programs hold only the texts of the main file that
     /// `build.rs` lists, as they are there.
     #[test]
@@ -1193,6 +1246,8 @@ mod tests {
             (panel::SHARED_EN, EN_TEXTS),
             (project::SHARED_PT, PT_TEXTS),
             (project::SHARED_EN, EN_TEXTS),
+            (group::SHARED_PT, PT_TEXTS),
+            (group::SHARED_EN, EN_TEXTS),
         ] {
             let main: HashSet<&str> = main.lines().collect();
             for line in shared.lines() {
@@ -1241,6 +1296,14 @@ mod tests {
             "src/workshop/panel.rs",
         ];
         has_what_it_names(&files.map(str::to_string), project::message);
+    }
+
+    /// The same for the windows of a group. The code they share with the page
+    /// is in the test after these.
+    #[test]
+    fn the_group_windows_have_every_text_they_name() {
+        let files = ["src/group.rs", "src/ui/group/windows.rs"];
+        has_what_it_names(&files.map(str::to_string), group::message);
     }
 
     /// Every key of the main file that `files` name is one `find` finds.
@@ -1346,6 +1409,36 @@ mod tests {
         assert!(on_the_page[0].contains("January"), "{on_the_page:?}");
     }
 
+    /// The same for what the windows of a group share with the page: the words
+    /// of a sign.
+    #[test]
+    fn shared_code_says_the_same_in_the_group_windows() {
+        use crate::study::group::Sign;
+        use crate::ui::group::sign_text;
+        use crate::ui::group::tests::{CAIO, DUDA, RAFA, arena};
+
+        // Open, full and fighting.
+        let mut signs = arena(&[(RAFA, 2, true), (DUDA, 4, true), (CAIO, 3, false)]).signs();
+        let own = Sign {
+            own: true,
+            ..signs[0].clone()
+        };
+        signs.push(own);
+        let texts = || -> Vec<(String, String)> {
+            let langs = [Lang::Pt, Lang::En].into_iter();
+            langs
+                .flat_map(|lang| signs.iter().map(move |sign| sign_text(lang, sign)))
+                .collect()
+        };
+        let on_the_page = texts();
+        group::use_texts();
+        let in_the_panel = texts();
+        // Another test may run on this thread.
+        use_main_texts();
+        assert_eq!(in_the_panel, on_the_page);
+        assert_eq!(on_the_page[0].0, "Grupo de Rafa");
+    }
+
     /// Every text of both languages, with every kind of argument, is the
     /// text Fluent itself gives for the same file.
     #[test]
@@ -1354,8 +1447,8 @@ mod tests {
 
         // Book ch. 20 (function pointers): each file has its own function.
         type Ours = fn(Lang, &str, &[(&str, Arg)]) -> String;
-        let (of_main, of_panel, of_project): (Ours, Ours, Ours) =
-            (t_args, panel::t_args, project::t_args);
+        let (of_main, of_panel): (Ours, Ours) = (t_args, panel::t_args);
+        let (of_project, of_group): (Ours, Ours) = (project::t_args, group::t_args);
 
         // Every number and word a choice in the files looks for, others
         // around them, and texts that look like what the code looks for.
@@ -1395,6 +1488,20 @@ mod tests {
                 Lang::En,
                 project::EN_SOURCE,
                 project::EN_TEXTS,
+                Some((EN_SOURCE, EN_TEXTS)),
+            ),
+            (
+                of_group,
+                Lang::Pt,
+                group::PT_SOURCE,
+                group::PT_TEXTS,
+                Some((PT_SOURCE, PT_TEXTS)),
+            ),
+            (
+                of_group,
+                Lang::En,
+                group::EN_SOURCE,
+                group::EN_TEXTS,
                 Some((EN_SOURCE, EN_TEXTS)),
             ),
         ] {

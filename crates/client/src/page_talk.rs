@@ -1,6 +1,6 @@
 //! How a program that the page downloaded talks back to it: the function it
 //! gets from the page, and what happens when the program breaks. Used by
-//! `panel.rs` and `project.rs`. Each runs in a program, and a memory, of its
+//! `panel.rs`, `project.rs` and `group.rs`. Each runs in a program, and a memory, of its
 //! own, so each has its own [`SAY`].
 
 use std::cell::RefCell;

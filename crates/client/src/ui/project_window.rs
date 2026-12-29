@@ -14,7 +14,6 @@ use leptos::prelude::*;
 // `Track` above is a language's track; this is the trait with that name,
 // for `.track()` on a signal.
 use leptos::prelude::Track as _;
-use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
@@ -231,15 +230,15 @@ impl ProjectPanel {
     }
 
     fn download(self, load: u32) {
-        spawn_local(async move {
-            let wanted = move || self.door.with_untracked(|door| door.is_current(load));
-            let said =
-                move |text: String| self.change(|door| door.said(load, project_link::read(&text)));
-            let loaded = panel_load::download(Program::Project, load, wanted, said);
-            if loaded.await.is_err() {
-                self.change(|door| door.broke(load));
-            }
-        });
+        panel_load::download(
+            Program::Project,
+            load,
+            Box::new(move || self.door.with_untracked(|door| door.is_current(load))),
+            Box::new(move |text: String| {
+                self.change(|door| door.said(load, project_link::read(&text)))
+            }),
+            Box::new(move || self.change(|door| door.broke(load))),
+        );
     }
 
     fn send(self, message: &ToPanel) {

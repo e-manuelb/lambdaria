@@ -233,7 +233,8 @@ and why it is worth its weight.
   `crates/client/locales/<lang>/main.ftl`, never from a string in the code.
   A text only the moderation panel shows is in `panel.ftl` beside it, and the
   code reads it through `i18n::panel`; one only the project panel shows is in
-  `project.ftl`, read through `i18n::project`.
+  `project.ftl`, read through `i18n::project`, and one only the windows of a
+  group show is in `group.ftl`, read through `i18n::group`.
   Portuguese and English must have the same keys; a test checks it.
   `crates/client/build.rs` lists the parts of Fluent the game fills in
   (arguments, other messages, and choices on a number or a word, with the
