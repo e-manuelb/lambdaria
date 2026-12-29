@@ -822,7 +822,7 @@ single-flight: idas ao banco = 1
 ```
 
 ```notes
-21 = "Só o primeiro cria a Thread; os outros esperam no value."
+21 = "Só o primeiro cria a Thread. O Concurrent::Map#compute_if_absent faz igual."
 24 = "O ensure tira a entrada: sem cache eterno."
 13 = "sleep solta o GVL (Global VM Lock): as outras dão miss enquanto isso."
 ```
