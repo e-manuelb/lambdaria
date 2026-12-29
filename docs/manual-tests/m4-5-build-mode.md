@@ -139,7 +139,7 @@ imported. Alice's cookie is used for the `curl` calls below
   - Steps: with 0, 1 and all stages passed, open Alice's profile and her
     player card from Bob's browser.
   - Expected: insignias and project XP appear separately from lesson XP: on
-    the "You" tab of the profile under "Project", as "100 project XP · 1
+    the "You" tab of the profile under "Workshop", as "100 project XP · 1
     badge"; on the card under "Project · 1 badge", "Project · 2 badges" and
     so on;
     nothing for a guest or an account with no insignia; project XP appears
