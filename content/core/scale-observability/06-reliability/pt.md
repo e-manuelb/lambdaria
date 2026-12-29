@@ -230,6 +230,39 @@ orçamento a 99,9%: 86.400 erros
 14 = "Sem fallback, o checkout não promete mais que o produto das dependências: 0,999³."
 ```
 
+```php name=orcamento.php
+<?php
+
+declare(strict_types=1);
+
+$minMes = 30 * 24 * 60; // 43.200
+foreach ([99.0, 99.9, 99.99] as $slo) {
+    printf("SLO %s%%: %s min/mês\n",
+        number_format($slo, 2, ',', '.'),
+        number_format((100 - $slo) / 100 * $minMes, 1, ',', '.'));
+}
+
+$req = 2000 * $minMes; // 2.000 req/min
+echo 'orçamento a 99,9%: ',
+    number_format($req * 0.001, 0, ',', '.'), " erros\n";
+
+$serie = 0.999 ** 3;
+echo '3 dependências: ',
+    number_format($serie * 100, 2, ',', '.'), "%\n";
+```
+
+```output
+SLO 99,00%: 432,0 min/mês
+SLO 99,90%: 43,2 min/mês
+SLO 99,99%: 4,3 min/mês
+orçamento a 99,9%: 86.400 erros
+3 dependências: 99,70%
+```
+
+```notes
+16 = "Sem fallback, o checkout não promete mais que o produto das dependências: 0,999³."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -497,6 +530,59 @@ orçamento: 43,2 min/mês
 ```notes
 7 = "As duas janelas precisam concordar."
 15 = "A hora ainda carrega o pico, os 5 min já voltaram: ninguém acorda à toa."
+```
+
+```php name=queima.php
+<?php
+
+declare(strict_types=1);
+
+const ORC = 1 - 0.999; // 0,1%
+
+function queima(float $erro): float
+{
+    return $erro / ORC;
+}
+
+function decidir(float $h1, float $m5): string
+{
+    $agora = queima($h1) >= 14.4
+        && queima($m5) >= 14.4;
+    return $agora ? 'acorda o plantão' : 'não acorda ninguém';
+}
+
+function vezes(float $x): string
+{
+    return str_pad(number_format($x, 1, ',', '.'), 4, ' ', STR_PAD_LEFT);
+}
+
+echo 'orçamento: ',
+    number_format(ORC * 30 * 24 * 60, 1, ',', '.'), " min/mês\n";
+// erro na última 1 h e nos últimos 5 min
+$casos = [
+    [0.020, 0.030],  // queda acontecendo
+    [0.020, 0.0005], // queda já passou
+    [0.004, 0.004],  // lenta: vira ticket
+];
+foreach ($casos as [$h1, $m5]) {
+    echo '1h ', vezes(queima($h1)), 'x, 5min ',
+        vezes(queima($m5)), 'x: ', decidir($h1, $m5), PHP_EOL;
+}
+// fração do orçamento do mês gasta em 1 h
+printf("1 h a 14,4x gasta %.0f%%\n", 14.4 / (30 * 24) * 100);
+```
+
+```output
+orçamento: 43,2 min/mês
+1h 20,0x, 5min 30,0x: acorda o plantão
+1h 20,0x, 5min  0,5x: não acorda ninguém
+1h  4,0x, 5min  4,0x: não acorda ninguém
+1 h a 14,4x gasta 2%
+```
+
+```notes
+14 = "As duas janelas precisam concordar."
+29 = "A hora ainda carrega o pico, os 5 min já voltaram: ninguém acorda à toa."
 ```
 
 ## armadilha.java
@@ -873,6 +959,64 @@ planoB=true
 25 = "A regra de parada foi escrita antes: abaixo de 99% de checkouts, tire o atraso."
 ```
 
+```php name=experimento.php
+<?php
+
+declare(strict_types=1);
+
+const LIMITE_MS = 200;
+const ESTOQUE_MS = 40 + 300; // 300 injetados
+
+// um checkout com o serviço de estoque lento
+function checkout(bool $planoB, int $estoqueMs): bool
+{
+    if ($estoqueMs <= LIMITE_MS) {
+        return true;
+    }
+    return $planoB; // o estoque em cache responde no lugar
+}
+
+function rodar(bool $planoB): void
+{
+    echo 'planoB=', $planoB ? 'true' : 'false', PHP_EOL;
+    foreach ([1, 5, 25] as $porcento) {
+        $usuarios = intdiv(1000 * $porcento, 100);
+        $ok = 0;
+        for ($u = 0; $u < $usuarios; $u++) {
+            if (checkout($planoB, ESTOQUE_MS)) {
+                $ok++;
+            }
+        }
+        $taxa = intdiv(100 * $ok, $usuarios);
+        printf("  %d usuários: %d%% ok\n", $usuarios, $taxa);
+        if ($taxa < 99) {
+            echo "  pare: tire o atraso\n";
+            return;
+        }
+    }
+    echo "  hipótese se manteve\n";
+}
+
+rodar(false);
+rodar(true);
+```
+
+```output
+planoB=false
+  10 usuários: 0% ok
+  pare: tire o atraso
+planoB=true
+  10 usuários: 100% ok
+  50 usuários: 100% ok
+  250 usuários: 100% ok
+  hipótese se manteve
+```
+
+```notes
+20 = "1%, depois 5%, depois 25% de 1.000 usuários: cada passo só roda depois que o anterior passou."
+30 = "A regra de parada foi escrita antes: abaixo de 99% de checkouts, tire o atraso."
+```
+
 ## incidente-experimento.log
 
 {{quiz:c4-incident-2}}
@@ -1106,6 +1250,54 @@ for (const n of [4, 6, 12]) {
 ```notes
 5 = "O degrau de 400 req/s ainda responde, mas em 900 ms: passou do SLO, não é capacidade útil."
 16 = "O banco foi medido no mesmo teste. Acima de 1.400, mais cópias da aplicação não mudam nada."
+```
+
+```php name=capacidade.php
+<?php
+
+declare(strict_types=1);
+
+// um degrau do teste de carga de uma só instância
+final readonly class Degrau
+{
+    public function __construct(
+        public int $rps,
+        public int $p99Ms,
+    ) {}
+}
+
+/** @param list<Degrau> $test */
+function util(array $test, int $sloMs): int
+{
+    $aptos = array_filter($test, fn (Degrau $s) => $s->p99Ms <= $sloMs);
+    return max([0, ...array_map(fn (Degrau $s) => $s->rps, $aptos)]);
+}
+
+$app = [
+    new Degrau(100, 80), new Degrau(200, 95),
+    new Degrau(300, 140), new Degrau(400, 900),
+];
+$porApp = util($app, 300);
+$banco = 1400; // req/s que aguenta, mesmo teste
+echo 'útil por app: ', $porApp, PHP_EOL;
+foreach ([4, 6, 12] as $n) {
+    $apps = $n * $porApp;
+    printf("%2d apps: sistema %d (%s)\n",
+        $n, min($apps, $banco),
+        $apps < $banco ? 'apps' : 'banco');
+}
+```
+
+```output
+útil por app: 300
+ 4 apps: sistema 1200 (apps)
+ 6 apps: sistema 1400 (banco)
+12 apps: sistema 1400 (banco)
+```
+
+```notes
+17 = "O degrau de 400 req/s ainda responde, mas em 900 ms: passou do SLO, não é capacidade útil."
+26 = "O banco foi medido no mesmo teste. Acima de 1.400, mais cópias da aplicação não mudam nada."
 ```
 
 ## armadilha-previsao.java
