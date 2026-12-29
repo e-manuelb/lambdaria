@@ -324,7 +324,7 @@ False
 ```notes
 8 = "int[] não serve de chave: compara por referência, e um array igual não é achado."
 14 = "Mantém a ordem de inserção; o Dictionary não garante nenhuma."
-19 = "O índice é a contagem: sem hash, sem boxing."
+19 = "O índice é a contagem: nenhum hash."
 ```
 
 ```panel

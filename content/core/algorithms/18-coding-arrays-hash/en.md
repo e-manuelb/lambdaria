@@ -324,7 +324,7 @@ False
 ```notes
 8 = "int[] does not work as a key: an array compares by reference, so an equal array is not found."
 14 = "Keeps insertion order; Dictionary guarantees none."
-19 = "The index is the count: no hash, no boxing."
+19 = "The index is the count: no hashing at all."
 ```
 
 ```panel

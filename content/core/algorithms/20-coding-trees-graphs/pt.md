@@ -573,7 +573,7 @@ BST valida: False
 ```
 
 ```notes
-17 = "Árvore em corrente estoura a pilha e derruba o processo, sem catch. Use Stack<T>."
+17 = "Árvore em corrente pode estourar a pilha de chamadas. Stack<T> guarda os pendentes no heap."
 29 = "Lido uma vez: é o tamanho do nível."
 45 = "À esquerda, o nó vira o teto."
 ```

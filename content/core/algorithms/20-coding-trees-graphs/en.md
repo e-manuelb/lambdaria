@@ -573,7 +573,7 @@ valid BST: False
 ```
 
 ```notes
-17 = "A chain-shaped tree overflows the stack and kills the process, catch or not. Use Stack<T>."
+17 = "A chain-shaped tree can overflow the call stack. Stack<T> keeps the pending nodes on the heap."
 29 = "Read once: the size of the level."
 45 = "On the left, the node becomes the ceiling."
 ```
