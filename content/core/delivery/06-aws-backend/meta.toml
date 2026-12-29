@@ -89,6 +89,11 @@ track = "ruby"
 name = "fila.rb"
 command = "ruby fila.rb"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "fila.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app fila.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-nota.log"
 role = "incident"

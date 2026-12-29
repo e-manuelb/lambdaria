@@ -57,6 +57,11 @@ track = "csharp"
 name = "Plan.cs"
 command = "dotnet run Plan.cs"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "plan.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app plan.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-drift.log"
 role = "incident"
@@ -126,6 +131,11 @@ command = "ruby trava.rb"
 track = "csharp"
 name = "Trava.cs"
 command = "dotnet run Trava.cs"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "trava.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app trava.cpp && ./app"
 
 [[chapters.files]]
 name = "incidente-orfao.log"
