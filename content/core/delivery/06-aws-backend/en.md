@@ -480,6 +480,61 @@ processing takes 45 s, visibility 90 s:
 7 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow processing."
 ```
 
+```cpp name=message_queue.cpp
+#include <algorithm>
+#include <climits>
+#include <print>
+
+// SQS: whoever receives leaves the message invisible
+// for "vis" seconds; if it isn't deleted, it comes back.
+int deliveries(int duration, int vis) {
+    int count = 0;
+    int visible_at = 0;
+    int delete_at = INT_MAX;
+    for (int t = 0; t <= 120 && t != delete_at; t++) {
+        if (t < visible_at) {
+            continue;
+        }
+        count++; // a consumer receives
+        visible_at = t + vis;
+        delete_at = std::min(delete_at, t + duration);
+        std::println("  t={}s delivery {}", t, count);
+    }
+    return count;
+}
+
+void scenario(int duration, int vis) {
+    std::println("processing takes {} s, visibility {} s:", duration, vis);
+    int count = deliveries(duration, vis);
+    std::println("  invoices issued: {}", count);
+}
+
+int main() {
+    scenario(12, 30);
+    scenario(45, 30); // went past the timeout
+    scenario(45, 90); // timeout > worst case
+}
+```
+
+```output
+processing takes 12 s, visibility 30 s:
+  t=0s delivery 1
+  invoices issued: 1
+processing takes 45 s, visibility 30 s:
+  t=0s delivery 1
+  t=30s delivery 2
+  invoices issued: 2
+processing takes 45 s, visibility 90 s:
+  t=0s delivery 1
+  invoices issued: 1
+```
+
+```notes
+16 = "Receiving hides, it doesn't delete: SQS doesn't know the consumer is still working."
+17 = "In a real consumer, your code calls `DeleteMessage` only after the work succeeds."
+18 = "SQS counts ApproximateReceiveCount: a 2nd delivery is already a sign of slow or failed processing."
+```
+
 ## incidente-nota.log
 
 {{quiz:c3-incident-1}}

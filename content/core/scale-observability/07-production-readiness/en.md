@@ -291,6 +291,45 @@ n=5 carries 400 after one loss
 7 = "Above the capacity, the survivors fall together, not one by one."
 ```
 
+```php name=chain.php
+<?php
+
+declare(strict_types=1);
+
+const LIMIT = 100; // req/s per instance
+
+function lose(int $n, int $peak): void
+{
+    $share = intdiv($peak, $n - 1);
+    printf("%d instances, peak %d: %d each\n", $n, $peak, $share);
+    echo $share <= LIMIT
+        ? "  survivors hold\n"
+        : "  survivors fall: none left\n";
+}
+
+lose(4, 280);
+lose(4, 340);
+for ($n = 2; $n <= 5; $n++) {
+    printf("n=%d carries %d after one loss\n", $n, ($n - 1) * LIMIT);
+}
+```
+
+```output
+4 instances, peak 280: 93 each
+  survivors hold
+4 instances, peak 340: 113 each
+  survivors fall: none left
+n=2 carries 100 after one loss
+n=3 carries 200 after one loss
+n=4 carries 300 after one loss
+n=5 carries 400 after one loss
+```
+
+```notes
+9 = "One gone, n - 1 share the peak."
+13 = "Above that, they fall together."
+```
+
 
 ## trap-sizing.java
 
@@ -541,6 +580,45 @@ table 5,000,000: open 10,000,000 KB
 
 ```notes
 7 = "MAX + 1: the extra row only proves there is more. It is never shown."
+```
+
+```php name=page.php
+<?php
+
+declare(strict_types=1);
+
+const MAX = 100;
+const ROW = 2_000; // bytes, illustrative
+
+function fetched(int $table, bool $capped): int
+{
+    return $capped ? min($table, MAX + 1) : $table;
+}
+
+function kbs(int $rows): string
+{
+    return number_format(intdiv($rows * ROW, 1000));
+}
+
+foreach ([50, 20_000, 5_000_000] as $t) {
+    printf("table %s: open %s KB\n",
+        number_format($t), kbs(fetched($t, false)));
+    printf("  capped %s KB, more=%s\n",
+        kbs(fetched($t, true)), $t > MAX ? 'true' : 'false');
+}
+```
+
+```output
+table 50: open 100 KB
+  capped 100 KB, more=false
+table 20,000: open 40,000 KB
+  capped 202 KB, more=true
+table 5,000,000: open 10,000,000 KB
+  capped 202 KB, more=true
+```
+
+```notes
+10 = "The extra row only proves there is more."
 ```
 
 

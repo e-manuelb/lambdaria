@@ -438,6 +438,71 @@ build parou: sem rótulo em app -> api
 17 = "A linha Mermaid é gerada a partir do modelo, nunca digitada à mão."
 ```
 
+```csharp name=diagrama_como_codigo.cs
+Elemento[] elementos =
+[
+    new("app", "App do leitor", "app web"),
+    new("api", "API de empréstimos", "serviço"),
+    new("bd", "Banco de empréstimos", "banco de dados"),
+];
+Ligacao[] boas =
+[
+    new("app", "api", "pede empréstimos, HTTPS"),
+    new("api", "bd", "lê e grava empréstimos, SQL"),
+];
+Console.WriteLine(Diagrama.Desenhar(elementos, boas));
+try
+{
+    Diagrama.Desenhar(elementos, [new("app", "api", " ")]);
+}
+catch (InvalidOperationException e)
+{
+    Console.WriteLine($"build parou: {e.Message}");
+}
+
+record Elemento(string Id, string Nome, string Tipo);
+record Ligacao(string De, string Para, string Rotulo);
+
+static class Diagrama
+{
+    // um modelo, desenhado em Mermaid; uma ligação ruim para o build
+    public static string Desenhar(Elemento[] elementos, Ligacao[] ligacoes)
+    {
+        var ids = elementos.Select(e => e.Id).ToHashSet();
+        List<string> linhas = ["flowchart LR"];
+        foreach (var (id, nome, tipo) in elementos)
+            linhas.Add($"  {id}[\"{nome} ({tipo})\"]");
+        foreach (var (de, para, rotulo) in ligacoes)
+        {
+            if (!ids.Contains(de) || !ids.Contains(para))
+                throw new InvalidOperationException(
+                    $"elemento desconhecido em {de} -> {para}");
+            if (string.IsNullOrWhiteSpace(rotulo))
+                throw new InvalidOperationException(
+                    $"sem rótulo em {de} -> {para}");
+            linhas.Add($"  {de} -->|{rotulo}| {para}");
+        }
+        return string.Join('\n', linhas);
+    }
+}
+```
+
+```output
+flowchart LR
+  app["App do leitor (app web)"]
+  api["API de empréstimos (serviço)"]
+  bd["Banco de empréstimos (banco de dados)"]
+  app -->|pede empréstimos, HTTPS| api
+  api -->|lê e grava empréstimos, SQL| bd
+build parou: sem rótulo em app -> api
+```
+
+```notes
+36 = "Uma ligação para um elemento que não está no modelo para o build."
+39 = "Uma ligação sem rótulo também."
+42 = "A linha do Mermaid é gerada do modelo, nunca escrita à mão."
+```
+
 ## incident-drift.txt
 
 {{quiz:c3-incident-1}}

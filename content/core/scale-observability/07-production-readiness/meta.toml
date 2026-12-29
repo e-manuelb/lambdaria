@@ -61,6 +61,11 @@ track = "kotlin"
 name = "cadeia.kt"
 command = "kotlinc cadeia.kt -include-runtime -d cadeia.jar && java -jar cadeia.jar"
 
+[[chapters.files.variants]]
+track = "php"
+name = "cadeia.php"
+command = "php cadeia.php"
+
 [[chapters.files]]
 name = "trap-sizing.java"
 role = "trap"
@@ -107,6 +112,11 @@ command = "node pagina.ts"
 track = "kotlin"
 name = "pagina.kt"
 command = "kotlinc pagina.kt -include-runtime -d pagina.jar && java -jar pagina.jar"
+
+[[chapters.files.variants]]
+track = "php"
+name = "pagina.php"
+command = "php pagina.php"
 
 [[chapters.files]]
 name = "trap-all-rows.java"

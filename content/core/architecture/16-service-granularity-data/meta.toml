@@ -87,6 +87,11 @@ track = "kotlin"
 name = "cache_de_precos.kt"
 command = "kotlinc cache_de_precos.kt -include-runtime -d cache_de_precos.jar && java -jar cache_de_precos.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "cache_de_preco.cs"
+command = "dotnet run cache_de_preco.cs"
+
 [[chapters.files]]
 name = "incident-stale.txt"
 role = "incident"
@@ -127,6 +132,11 @@ command = "node leitor-tolerante.ts"
 track = "kotlin"
 name = "leitor_tolerante.kt"
 command = "kotlinc leitor_tolerante.kt -include-runtime -d leitor_tolerante.jar && java -jar leitor_tolerante.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "leitor_tolerante.cs"
+command = "dotnet run leitor_tolerante.cs"
 
 [[chapters.files]]
 name = "incident-unit.txt"

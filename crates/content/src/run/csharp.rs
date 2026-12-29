@@ -18,6 +18,11 @@
 //!   `*Tests.cs` file, which is an xUnit v3 test run) and `dotnet build`
 //!   (the compiler's diagnostics); see `CSharpCommand::parse`.
 //!
+//! - **Nothing left behind.** The SDK keeps the build markers of a file-based
+//!   app in `dotnet/runfile` under the user's data folder, also with
+//!   `--artifacts-path`. Every build and run gets a data folder inside the
+//!   runner's own temporary one (`user_data`), removed with it.
+//!
 //! To run these examples on your machine, install the SDK of `global.json`
 //! (`./dotnet-install.sh --jsonfile crates/content/data/csharp-examples/global.json`)
 //! and run `lambdaria-content run-examples content --track csharp`.
@@ -86,6 +91,27 @@ pub const CACHE_VAR: &str = "LAMBDARIA_CSHARP_EXAMPLES_CACHE";
 
 /// The file in the cache folder that `lock_cache` locks.
 const LOCK_FILE: &str = "runner.lock";
+
+/// The folder, inside the runner's own, that `dotnet` takes as the user's.
+const USER_DATA: &str = "user-data";
+
+/// How to move .NET's `LocalApplicationData` folder under `root`: the
+/// variable, its value, and the folder that must already exist (.NET reads
+/// a missing one as "no folder" and stops).
+///
+/// - macOS asks Foundation for `Library/Application Support`, which follows
+///   `CFFIXED_USER_HOME` and ignores `HOME` and `XDG_DATA_HOME`;
+/// - elsewhere .NET reads `XDG_DATA_HOME` (XDG Base Directory).
+fn user_data(root: &Path) -> (&'static str, PathBuf, PathBuf) {
+    let value = root.join(USER_DATA);
+    // Book ch. 3 (control flow): `cfg!` is a `bool` known at compile time.
+    if cfg!(target_os = "macos") {
+        let folder = value.join("Library/Application Support");
+        ("CFFIXED_USER_HOME", value, folder)
+    } else {
+        ("XDG_DATA_HOME", value.clone(), value)
+    }
+}
 
 /// The exit code of a .NET program that dies of an unhandled exception
 /// (`128 + SIGABRT`).
@@ -840,6 +866,12 @@ fn clean(mut command: Command, cache: &Path, root: Option<&Path>) -> Command {
         .env("DOTNET_NOLOGO", "1")
         .env("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "1")
         .env("DOTNET_GENERATE_ASPNET_CERTIFICATE", "false")
+        // Otherwise `dotnet` may start a background process that cleans the
+        // `runfile` folder and outlives the run.
+        .env(
+            "DOTNET_CLI_DISABLE_FILE_BASED_APP_ARTIFACTS_AUTOMATIC_CLEANUP",
+            "true",
+        )
         .env("DOTNET_CLI_UI_LANGUAGE", "en")
         .env("DOTNET_CLI_HOME", cache.join("home"))
         .env("NUGET_PACKAGES", cache.join("packages"))
@@ -984,9 +1016,18 @@ impl CSharpRunner {
         )
     }
 
+    /// A command for a file-based app (`build` or `run` of a `.cs` file):
+    /// what the SDK keeps about it stays in the runner's folder.
+    fn app_command(&self) -> Command {
+        let mut command = self.command();
+        let (name, value, _) = user_data(&self.root);
+        command.env(name, value);
+        command
+    }
+
     /// `dotnet build <file>` in `folder`, with its output in `artifacts`.
     fn build_command(&self, command: &CSharpCommand, folder: &Path, artifacts: &Path) -> Command {
-        let mut build = self.command();
+        let mut build = self.app_command();
         build.arg("build").arg(&command.file);
         if command.release {
             build.args(["-c", "Release"]);
@@ -1213,7 +1254,7 @@ impl CSharpRunner {
     /// The process that runs one prepared example, in its folder.
     fn process(&self, prepared: &Prepared, fresh_artifacts: &Path) -> Command {
         let command = &prepared.plan.command;
-        let mut process = self.command();
+        let mut process = self.app_command();
         match command.mode {
             Mode::Build => {
                 process.arg("build").arg(&command.file);
@@ -1313,6 +1354,8 @@ impl Runner for CSharpRunner {
         );
         fs::create_dir_all(&self.root).map_err(|err| RunError::io(&self.root, &err))?;
         Self::write_pin_files(&self.root, &local)?;
+        let (_, _, data) = user_data(&self.root);
+        fs::create_dir_all(&data).map_err(|err| RunError::io(&data, &err))?;
         let deadline = Instant::now() + PREPARE_LIMIT;
         self.restore(deadline)?;
         for (index, example, plan) in plans {
@@ -2084,6 +2127,25 @@ mod tests {
                 .unwrap(),
             Verdict::Match
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn builds_and_runs_keep_the_user_data_in_the_runner_folder() {
+        let (runner, _, root) = scripted("user-data", "echo 1");
+        let prepared = &runner.prepared[&0];
+        let (name, value, folder) = user_data(&root);
+        assert!(value.starts_with(&root) && folder.starts_with(&value));
+        let build = runner.build_command(&prepared.plan.command, &prepared.folder, &root);
+        for command in [build, runner.process(prepared, &root)] {
+            assert!(
+                command
+                    .get_envs()
+                    .any(|(key, set)| key == name && set == Some(value.as_os_str())),
+                "{command:?}"
+            );
+        }
         fs::remove_dir_all(root).unwrap();
     }
 
