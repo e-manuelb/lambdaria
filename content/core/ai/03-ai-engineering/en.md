@@ -1751,7 +1751,7 @@ clock after the prefix: hit 94% of input, cost 8.11 units
 ```notes
 4 = "Invented prices: only the ratios matter."
 13 = "The clock comes first, so no call shares a prefix with the last."
-24 = "The 300 answer tokens are almost a third of each call's cost, though the prompt has 3,200."
+24 = "With no cache hit, the 300 answer tokens are almost a third of each call's cost, though the prompt has 3,200."
 ```
 
 ## incidente-latencia.log
