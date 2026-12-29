@@ -55,6 +55,11 @@ track = "ruby"
 name = "temperaturas.rb"
 command = "ruby temperaturas.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Temperaturas.cs"
+command = "dotnet run Temperaturas.cs"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -104,6 +109,11 @@ command = "kotlinc histograma.kt -include-runtime -d histograma.jar && java -jar
 track = "ruby"
 name = "histograma.rb"
 command = "ruby histograma.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Histograma.cs"
+command = "dotnet run Histograma.cs"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -161,6 +171,11 @@ track = "ruby"
 name = "manutencao.rb"
 command = "ruby manutencao.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Manutencao.cs"
+command = "dotnet run Manutencao.cs"
+
 [[chapters]]
 index = 4
 
@@ -204,6 +219,11 @@ command = "kotlinc tatames.kt -include-runtime -d tatames.jar && java -jar tatam
 track = "ruby"
 name = "tatames.rb"
 command = "ruby tatames.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Tatames.cs"
+command = "dotnet run Tatames.cs"
 
 [[chapters.files]]
 name = "incidente-reserva.log"
@@ -251,6 +271,11 @@ track = "ruby"
 name = "span.rb"
 command = "ruby span.rb"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "Span.cs"
+command = "dotnet run Span.cs"
+
 [[chapters.files]]
 name = "ideia.md"
 role = "idea"
@@ -291,3 +316,9 @@ command = "kotlinc agenda.kt -include-runtime -d agenda.jar && java -jar agenda.
 track = "ruby"
 name = "agenda.rb"
 command = "ruby agenda.rb"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "Agenda.cs"
+command = "dotnet run Agenda.cs"
+

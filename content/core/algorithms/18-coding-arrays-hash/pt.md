@@ -287,6 +287,46 @@ p indice[[1, 0]]
 12 = "O hash vem do conteúdo: [1, 0] acha."
 ```
 
+```csharp name=Anagramas.cs
+var palavras = new[] { "eat", "tea", "tan",
+    "ate", "nat", "bat" };
+var grupos = Agrupar(palavras)
+    .Select(g => $"[{string.Join(", ", g)}]");
+Console.WriteLine($"[{string.Join(", ", grupos)}]");
+
+var mapa = new Dictionary<int[], string>();
+mapa[[1, 0]] = "a";
+Console.WriteLine(mapa.ContainsKey([1, 0]));
+
+static List<List<string>> Agrupar(string[] ws)
+{
+    var grupos =
+        new OrderedDictionary<string, List<string>>();
+    foreach (var w in ws)
+    {
+        var cont = new int[26];
+        foreach (var c in w)
+            cont[c - 'a']++;
+        var chave = string.Join(",", cont);
+        if (!grupos.TryGetValue(chave, out var g))
+            grupos[chave] = g = [];
+        g.Add(w);
+    }
+    return [.. grupos.Values];
+}
+```
+
+```output
+[[eat, tea, ate], [tan, nat], [bat]]
+False
+```
+
+```notes
+8 = "int[] não serve de chave: compara por referência, e um array igual não é achado."
+14 = "Mantém a ordem de inserção; o Dictionary não garante nenhuma."
+19 = "O índice é a contagem: nenhum hash."
+```
+
 ```panel
 kind = "table"
 title = "Contar letras"
@@ -658,6 +698,56 @@ janela:         2 trechos
 17 = "A premissa: tirar do começo diminui a soma. O −7 quebra isso."
 ```
 
+```csharp name=SomaK.cs
+int[] golpes = [3, 4, -7, 1, 3, 3, 1, -4];
+Console.WriteLine($"prefixo + mapa: "
+    + $"{Prefixo(golpes, 7)} trechos");
+Console.WriteLine($"janela:         "
+    + $"{Janela(golpes, 7)} trechos");
+
+static int Prefixo(int[] a, int k)
+{
+    var vistos = new Dictionary<int, int>
+    {
+        [0] = 1
+    };
+    int p = 0, total = 0;
+    foreach (var x in a)
+    {
+        p += x;
+        total += vistos.GetValueOrDefault(p - k);
+        vistos[p] = vistos.GetValueOrDefault(p) + 1;
+    }
+    return total;
+}
+
+static int Janela(int[] a, int k)
+{
+    int ini = 0, soma = 0, total = 0;
+    for (var fim = 0; fim < a.Length; fim++)
+    {
+        soma += a[fim];
+        while (soma > k && ini <= fim)
+            soma -= a[ini++];
+        if (soma == k && ini <= fim)
+            total++;
+    }
+    return total;
+}
+```
+
+```output
+prefixo + mapa: 4 trechos
+janela:         2 trechos
+```
+
+```notes
+11 = "O prefixo vazio."
+13 = "Com 10⁵ valores de até 10⁹, use long: em C#, por padrão, o int dá a volta sem aviso."
+17 = "Procure ANTES de registrar."
+29 = "A premissa: tirar do começo diminui a soma. O −7 quebra isso."
+```
+
 ## incidente-conciliacao.log
 
 {{quiz:c2-incident-1}}
@@ -965,6 +1055,44 @@ end
 ```notes
 5 = "Com max, repetida fora da janela não move o início."
 9 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que faz o laço ser O(n)."
+```
+
+```csharp name=SemRepetir.cs
+foreach (var s in new[] { "abcabcbb", "abba", "" })
+{
+    var (r, passos) = Maior(s);
+    Console.WriteLine($"\"{s}\" -> {r} (n={s.Length}, "
+        + $"início andou {passos})");
+}
+
+static (int, int) Maior(string s)
+{
+    var ultima = new Dictionary<char, int>();
+    int ini = 0, melhor = 0, passos = 0;
+    for (var fim = 0; fim < s.Length; fim++)
+    {
+        if (ultima.TryGetValue(s[fim], out var v)
+            && v >= ini)
+        {
+            passos += v + 1 - ini;
+            ini = v + 1;
+        }
+        ultima[s[fim]] = fim;
+        melhor = Math.Max(melhor, fim - ini + 1);
+    }
+    return (melhor, passos);
+}
+```
+
+```output
+"abcabcbb" -> 3 (n=8, início andou 7)
+"abba" -> 2 (n=4, início andou 2)
+"" -> 0 (n=0, início andou 0)
+```
+
+```notes
+15 = "A correção da armadilha: repetição fora da janela não move o início."
+21 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é o que faz o laço ser O(n)."
 ```
 
 ```panel
@@ -1448,6 +1576,75 @@ p tres_soma([0, 0, 0, 0])
 29 = "pular salta os valores iguais: depois de um acerto, nenhuma trinca se repete."
 ```
 
+```csharp name=TresSoma.cs
+int[] par = [2, 7, 11, 15];
+Console.WriteLine(Texto(DoisOrdenado(par, 9)));
+Mostrar([-1, 0, 1, 2, -1, -4]);
+Mostrar([0, 0, 0, 0]);
+
+static void Mostrar(int[] nums) =>
+    Console.WriteLine($"[{string.Join(", ",
+        TresSoma(nums).Select(Texto))}]");
+
+static string Texto(int[] t) =>
+    $"[{string.Join(", ", t)}]";
+
+static int[] DoisOrdenado(int[] a, int alvo)
+{
+    int esq = 0, dir = a.Length - 1;
+    while (esq < dir)
+    {
+        var soma = a[esq] + a[dir];
+        if (soma == alvo)
+            return [esq + 1, dir + 1];
+        if (soma < alvo) esq++; else dir--;
+    }
+    return [];
+}
+
+static List<int[]> TresSoma(int[] nums)
+{
+    int[] a = [.. nums];
+    Array.Sort(a);
+    var saida = new List<int[]>();
+    for (var i = 0; i < a.Length - 2; i++)
+    {
+        if (i > 0 && a[i] == a[i - 1]) continue;
+        int esq = i + 1, dir = a.Length - 1;
+        while (esq < dir)
+        {
+            var s = a[i] + a[esq] + a[dir];
+            if (s < 0) esq++;
+            else if (s > 0) dir--;
+            else
+            {
+                saida.Add([a[i], a[esq], a[dir]]);
+                while (esq < dir
+                    && a[esq] == a[esq + 1]) esq++;
+                while (esq < dir
+                    && a[dir] == a[dir - 1]) dir--;
+                esq++;
+                dir--;
+            }
+        }
+    }
+    return saida;
+}
+```
+
+```output
+[1, 2]
+[[-1, -1, 2], [-1, 0, 1]]
+[[0, 0, 0]]
+```
+
+```notes
+21 = "Cada passo descarta um índice de vez."
+28 = "Copie antes de ordenar: Array.Sort reordena o próprio array que recebe."
+33 = "Mesmo primeiro número, mesmos trios."
+44 = "Depois de um acerto, os dois while pulam os repetidos."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - Maior trecho com soma k: o mapa guarda a primeira posição (no Java, putIfAbsent) e começa em {0: -1}.
@@ -1816,4 +2013,53 @@ remainder: 4
 2 = "O prefixo vazio fica \"antes\" do índice 0."
 8 = "O mesmo prefixo mais adiante daria um trecho menor."
 18 = "Em Ruby, % segue o sinal do divisor: -3 % 5 dá 2. remainder segue o dividendo: dá -3, outra chave, e a contagem cai de 7 para 4."
+```
+
+```csharp name=Variacoes.cs
+Console.WriteLine("maior trecho: "
+    + MaiorTrecho([1, -1, 5, -2, 3], 3));
+int[] a = [4, 5, 0, -2, -3, 1];
+Console.WriteLine($"resto >= 0: {Divisiveis(a, 5, true)}");
+Console.WriteLine($"%:          {Divisiveis(a, 5, false)}");
+
+static int MaiorTrecho(int[] nums, int k)
+{
+    var primeira = new Dictionary<long, int> { [0] = -1 };
+    long p = 0;
+    var melhor = 0;
+    for (var i = 0; i < nums.Length; i++)
+    {
+        p += nums[i];
+        if (primeira.TryGetValue(p - k, out var ini))
+            melhor = Math.Max(melhor, i - ini);
+        primeira.TryAdd(p, i);
+    }
+    return melhor;
+}
+
+static int Divisiveis(int[] nums, int k, bool positivo)
+{
+    var restos = new Dictionary<int, int> { [0] = 1 };
+    int p = 0, total = 0;
+    foreach (var x in nums)
+    {
+        p = (p + x) % k;
+        if (positivo && p < 0) p += k;
+        total += restos.GetValueOrDefault(p);
+        restos[p] = restos.GetValueOrDefault(p) + 1;
+    }
+    return total;
+}
+```
+
+```output
+maior trecho: 4
+resto >= 0: 7
+%:          4
+```
+
+```notes
+9 = "O prefixo vazio fica \"antes\" do índice 0."
+17 = "TryAdd não troca uma chave já gravada: fica a primeira posição."
+28 = "Em C#, % segue o sinal do dividendo: -3 % 5 dá -3, não 2. O resto negativo vira outra chave: 4 em vez de 7."
 ```

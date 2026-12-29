@@ -287,6 +287,46 @@ p index[[1, 0]]
 12 = "Arrays hash by content: another [1, 0] matches."
 ```
 
+```csharp name=Anagrams.cs
+var words = new[] { "eat", "tea", "tan",
+    "ate", "nat", "bat" };
+var groups = Group(words)
+    .Select(g => $"[{string.Join(", ", g)}]");
+Console.WriteLine($"[{string.Join(", ", groups)}]");
+
+var map = new Dictionary<int[], string>();
+map[[1, 0]] = "a";
+Console.WriteLine(map.ContainsKey([1, 0]));
+
+static List<List<string>> Group(string[] ws)
+{
+    var groups =
+        new OrderedDictionary<string, List<string>>();
+    foreach (var w in ws)
+    {
+        var counts = new int[26];
+        foreach (var c in w)
+            counts[c - 'a']++;
+        var key = string.Join(",", counts);
+        if (!groups.TryGetValue(key, out var g))
+            groups[key] = g = [];
+        g.Add(w);
+    }
+    return [.. groups.Values];
+}
+```
+
+```output
+[[eat, tea, ate], [tan, nat], [bat]]
+False
+```
+
+```notes
+8 = "int[] does not work as a key: an array compares by reference, so an equal array is not found."
+14 = "Keeps insertion order; Dictionary guarantees none."
+19 = "The index is the count: no hashing at all."
+```
+
 ```panel
 kind = "table"
 title = "Counting letters"
@@ -658,6 +698,56 @@ window:         2 subarrays
 17 = "The premise: removing from the start lowers the sum. The −7 breaks that."
 ```
 
+```csharp name=SubarraySum.cs
+int[] hits = [3, 4, -7, 1, 3, 3, 1, -4];
+Console.WriteLine($"prefix + map: "
+    + $"{Prefix(hits, 7)} subarrays");
+Console.WriteLine($"window:       "
+    + $"{Window(hits, 7)} subarrays");
+
+static int Prefix(int[] a, int k)
+{
+    var seen = new Dictionary<int, int>
+    {
+        [0] = 1
+    };
+    int p = 0, total = 0;
+    foreach (var x in a)
+    {
+        p += x;
+        total += seen.GetValueOrDefault(p - k);
+        seen[p] = seen.GetValueOrDefault(p) + 1;
+    }
+    return total;
+}
+
+static int Window(int[] a, int k)
+{
+    int start = 0, sum = 0, total = 0;
+    for (var end = 0; end < a.Length; end++)
+    {
+        sum += a[end];
+        while (sum > k && start <= end)
+            sum -= a[start++];
+        if (sum == k && start <= end)
+            total++;
+    }
+    return total;
+}
+```
+
+```output
+prefix + map: 4 subarrays
+window:       2 subarrays
+```
+
+```notes
+11 = "The empty prefix."
+13 = "With 10⁵ values of up to 10⁹, use long: by default, C# int wraps around without warning."
+17 = "Look up BEFORE recording."
+29 = "The premise: removing from the start lowers the sum. The −7 breaks that."
+```
+
 ## incidente-conciliacao.log
 
 {{quiz:c2-incident-1}}
@@ -965,6 +1055,44 @@ end
 ```notes
 5 = "With max, a repeat outside the window does not move the start."
 9 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
+```
+
+```csharp name=NoRepeats.cs
+foreach (var s in new[] { "abcabcbb", "abba", "" })
+{
+    var (r, steps) = Longest(s);
+    Console.WriteLine($"\"{s}\" -> {r} (n={s.Length}, "
+        + $"start moved {steps})");
+}
+
+static (int, int) Longest(string s)
+{
+    var last = new Dictionary<char, int>();
+    int start = 0, best = 0, steps = 0;
+    for (var end = 0; end < s.Length; end++)
+    {
+        if (last.TryGetValue(s[end], out var v)
+            && v >= start)
+        {
+            steps += v + 1 - start;
+            start = v + 1;
+        }
+        last[s[end]] = end;
+        best = Math.Max(best, end - start + 1);
+    }
+    return (best, steps);
+}
+```
+
+```output
+"abcabcbb" -> 3 (n=8, start moved 7)
+"abba" -> 2 (n=4, start moved 2)
+"" -> 0 (n=0, start moved 0)
+```
+
+```notes
+15 = "The trap's fix: a repeat outside the window does not move the start."
+21 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
 ```
 
 ```panel
@@ -1448,6 +1576,75 @@ p three_sum([0, 0, 0, 0])
 29 = "jump skips the equal values: after a hit, no triple repeats."
 ```
 
+```csharp name=ThreeSum.cs
+int[] pair = [2, 7, 11, 15];
+Console.WriteLine(Text(TwoSorted(pair, 9)));
+Show([-1, 0, 1, 2, -1, -4]);
+Show([0, 0, 0, 0]);
+
+static void Show(int[] nums) =>
+    Console.WriteLine($"[{string.Join(", ",
+        ThreeSum(nums).Select(Text))}]");
+
+static string Text(int[] t) =>
+    $"[{string.Join(", ", t)}]";
+
+static int[] TwoSorted(int[] a, int target)
+{
+    int left = 0, right = a.Length - 1;
+    while (left < right)
+    {
+        var sum = a[left] + a[right];
+        if (sum == target)
+            return [left + 1, right + 1];
+        if (sum < target) left++; else right--;
+    }
+    return [];
+}
+
+static List<int[]> ThreeSum(int[] nums)
+{
+    int[] a = [.. nums];
+    Array.Sort(a);
+    var result = new List<int[]>();
+    for (var i = 0; i < a.Length - 2; i++)
+    {
+        if (i > 0 && a[i] == a[i - 1]) continue;
+        int left = i + 1, right = a.Length - 1;
+        while (left < right)
+        {
+            var s = a[i] + a[left] + a[right];
+            if (s < 0) left++;
+            else if (s > 0) right--;
+            else
+            {
+                result.Add([a[i], a[left], a[right]]);
+                while (left < right
+                    && a[left] == a[left + 1]) left++;
+                while (left < right
+                    && a[right] == a[right - 1]) right--;
+                left++;
+                right--;
+            }
+        }
+    }
+    return result;
+}
+```
+
+```output
+[1, 2]
+[[-1, -1, 2], [-1, 0, 1]]
+[[0, 0, 0]]
+```
+
+```notes
+21 = "Each step discards an index for good."
+28 = "Copy before sorting: Array.Sort reorders the very array it gets."
+33 = "Same first number, same triples."
+44 = "After a hit, the two whiles skip over the repeats."
+```
+
 # Going deeper: what the interviewer digs into
 
 - Longest subarray with sum k: the map keeps the first position (in Java, putIfAbsent) and starts at {0: -1}.
@@ -1816,4 +2013,53 @@ remainder: 4
 2 = "The empty prefix sits \"before\" index 0."
 8 = "The same prefix further on would give a shorter subarray."
 18 = "In Ruby, % follows the sign of the divisor: -3 % 5 gives 2. remainder follows the dividend: -3, another key, so the count drops from 7 to 4."
+```
+
+```csharp name=Variations.cs
+Console.WriteLine("longest: "
+    + Longest([1, -1, 5, -2, 3], 3));
+int[] a = [4, 5, 0, -2, -3, 1];
+Console.WriteLine($"mod >= 0: {Divisible(a, 5, true)}");
+Console.WriteLine($"%:          {Divisible(a, 5, false)}");
+
+static int Longest(int[] nums, int k)
+{
+    var first = new Dictionary<long, int> { [0] = -1 };
+    long p = 0;
+    var best = 0;
+    for (var i = 0; i < nums.Length; i++)
+    {
+        p += nums[i];
+        if (first.TryGetValue(p - k, out var start))
+            best = Math.Max(best, i - start);
+        first.TryAdd(p, i);
+    }
+    return best;
+}
+
+static int Divisible(int[] nums, int k, bool positive)
+{
+    var remainders = new Dictionary<int, int> { [0] = 1 };
+    int p = 0, total = 0;
+    foreach (var x in nums)
+    {
+        p = (p + x) % k;
+        if (positive && p < 0) p += k;
+        total += remainders.GetValueOrDefault(p);
+        remainders[p] = remainders.GetValueOrDefault(p) + 1;
+    }
+    return total;
+}
+```
+
+```output
+longest: 4
+mod >= 0: 7
+%:          4
+```
+
+```notes
+9 = "The empty prefix sits \"before\" index 0."
+17 = "TryAdd does not replace a stored key: the first position stays."
+28 = "In C#, % follows the sign of the dividend: -3 % 5 gives -3, not 2. The negative remainder becomes another key: 4 instead of 7."
 ```

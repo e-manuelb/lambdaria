@@ -514,6 +514,70 @@ valid BST: false
 30 = "The left side takes the node as ceiling: all below is smaller."
 ```
 
+```csharp name=Tree.cs
+var t = new Node(3,
+    new Node(5, F(6), new Node(2, F(7), F(4))),
+    new Node(1, F(0), F(8)));
+var levels = LevelOrder(t)
+    .Select(n => $"[{string.Join(", ", n)}]");
+Console.WriteLine($"[{string.Join(", ", levels)}]");
+Console.WriteLine($"height: {MaxDepth(t)}");
+var bst = new Node(5, new Node(3, null, F(6)), null);
+var ok = Valid(bst, long.MinValue, long.MaxValue);
+Console.WriteLine($"valid BST: {ok}");
+
+static Node F(int v) => new(v, null, null);
+
+static int MaxDepth(Node? r)
+{
+    if (r is null) return 0;
+    return 1 + Math.Max(MaxDepth(r.Left),
+        MaxDepth(r.Right));
+}
+
+static List<List<int>> LevelOrder(Node? root)
+{
+    var result = new List<List<int>>();
+    var queue = new Queue<Node>();
+    if (root is not null) queue.Enqueue(root);
+    while (queue.Count > 0)
+    {
+        var level = new List<int>();
+        for (var n = queue.Count; n > 0; n--)
+        {
+            var x = queue.Dequeue();
+            level.Add(x.Val);
+            if (x.Left is not null) queue.Enqueue(x.Left);
+            if (x.Right is not null) queue.Enqueue(x.Right);
+        }
+        result.Add(level);
+    }
+    return result;
+}
+
+static bool Valid(Node? r, long min, long max)
+{
+    if (r is null) return true;
+    if (r.Val <= min || r.Val >= max) return false;
+    return Valid(r.Left, min, r.Val)
+        && Valid(r.Right, r.Val, max);
+}
+
+record Node(int Val, Node? Left, Node? Right);
+```
+
+```output
+[[3], [5, 1], [6, 2, 0, 8], [7, 4]]
+height: 4
+valid BST: False
+```
+
+```notes
+17 = "A chain-shaped tree can overflow the call stack. Stack<T> keeps the pending nodes on the heap."
+29 = "Read once: the size of the level."
+45 = "On the left, the node becomes the ceiling."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -996,6 +1060,69 @@ on dequeue: dist 58, add 1741
 20 = "The queue only grows: each also visits what concat appends. At the end, its size is the number of adds."
 ```
 
+```csharp name=Grid.cs
+string[] m = ["..#.", ".##.", "....", "#.#."];
+char[][] p = [.. m.Select(l => l.ToCharArray())];
+Console.WriteLine($"4x4: {Steps(p, true).Dist}");
+foreach (var early in new[] { true, false })
+{
+    var (d, adds) = Steps(Open(30), early);
+    var when = early
+        ? "on enqueue"
+        : "on dequeue";
+    Console.WriteLine($"{when}: dist {d}, add {adds}");
+}
+
+static char[][] Open(int n) =>
+    [.. Enumerable.Range(0, n)
+        .Select(_ => new string('.', n).ToCharArray())];
+
+static (int Dist, int Adds) Steps(char[][] g, bool early)
+{
+    int L = g.Length, C = g[0].Length;
+    var dist = new int[L, C];
+    for (var i = 0; i < L; i++)
+        for (var j = 0; j < C; j++)
+            dist[i, j] = -1;
+    var queue = new Queue<(int L, int C, int D)>();
+    queue.Enqueue((0, 0, 0));
+    var adds = 1;
+    if (early) dist[0, 0] = 0;
+    (int, int)[] dirs = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    while (queue.Count > 0)
+    {
+        var (r, c, d) = queue.Dequeue();
+        if (!early)
+        {
+            if (dist[r, c] >= 0) continue;
+            dist[r, c] = d;
+        }
+        if (r == L - 1 && c == C - 1) return (d, adds);
+        foreach (var (dr, dc) in dirs)
+        {
+            int l = r + dr, k = c + dc;
+            if (l < 0 || l >= L || k < 0 || k >= C
+                || g[l][k] == '#' || dist[l, k] >= 0)
+                continue;
+            if (early) dist[l, k] = d + 1;
+            queue.Enqueue((l, k, d + 1));
+            adds++;
+        }
+    }
+    return (-1, adds);
+}
+```
+
+```output
+4x4: 6
+on enqueue: dist 58, add 900
+on dequeue: dist 58, add 1741
+```
+
+```notes
+44 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
+```
+
 ## Network.java
 
 ```java
@@ -1443,6 +1570,61 @@ time to reach all: 3
 85 = "The stale entry stays in the queue: skipping it on the way out costs one comparison."
 ```
 
+```csharp name=Network.cs
+int[][] network = [[1, 2, 7], [1, 3, 2], [3, 2, 1]];
+Console.WriteLine("time to reach all: "
+    + Time(network, 3, 1));
+
+// t[i] = {from, to, weight}
+static int Time(int[][] t, int n, int k)
+{
+    var adj = new List<(int V, int W)>[n + 1];
+    for (var i = 0; i <= n; i++)
+        adj[i] = [];
+    foreach (var e in t)
+        adj[e[0]].Add((e[1], e[2]));
+    var dist = new int[n + 1];
+    Array.Fill(dist, int.MaxValue);
+    dist[k] = 0;
+    var pq = new PriorityQueue<int, int>();
+    pq.Enqueue(k, 0);
+    while (pq.TryDequeue(out var u, out var d))
+    {
+        if (d > dist[u])
+        {
+            Console.WriteLine($"skipped ({u}, {d}): "
+                + $"dist[{u}] is already {dist[u]}");
+            continue;
+        }
+        foreach (var (v, w) in adj[u])
+        {
+            var nd = dist[u] + w;
+            if (nd < dist[v])
+            {
+                dist[v] = nd;
+                pq.Enqueue(v, nd);
+            }
+        }
+    }
+    var max = 0;
+    for (var i = 1; i <= n; i++)
+    {
+        if (dist[i] == int.MaxValue) return -1;
+        max = Math.Max(max, dist[i]);
+    }
+    return max;
+}
+```
+
+```output
+skipped (2, 7): dist[2] is already 3
+time to reach all: 3
+```
+
+```notes
+20 = "Removing the stale entry with Remove is an O(n) search: don't. Skipping is O(1)."
+```
+
 # Dependencies: in-degree zero and cycles
 
 - Kahn queues whatever has in-degree 0; each removal lowers the in-degree of its neighbors, and whoever reaches 0 goes in. O(V + E).
@@ -1762,6 +1944,51 @@ with cycle: [0, 3], 2 of 4
 ```notes
 6 = "Edge needed → kata: what is needed comes first. Swapping the two flips the whole order."
 21 = "Fewer than total elements: a cycle is left."
+```
+
+```csharp name=Katas.cs
+int[][] katas = [[1, 0], [2, 0], [3, 1], [3, 2]];
+Console.WriteLine($"order: [{string.Join(", ",
+    Order(4, katas))}]");
+int[][] cycle = [[1, 0], [2, 1], [1, 2], [3, 0]];
+var o = Order(4, cycle);
+Console.WriteLine($"with cycle: [{string.Join(", ", o)}], "
+    + $"{o.Count} of 4");
+
+// pre[i] = {a, b}: to train a, you need b
+static List<int> Order(int n, int[][] pre)
+{
+    var adj = new List<int>[n];
+    for (var i = 0; i < n; i++)
+        adj[i] = [];
+    var degree = new int[n];
+    foreach (var p in pre)
+    {
+        adj[p[1]].Add(p[0]);
+        degree[p[0]]++;
+    }
+    var queue = new Queue<int>();
+    for (var i = 0; i < n; i++)
+        if (degree[i] == 0) queue.Enqueue(i);
+    var result = new List<int>();
+    while (queue.TryDequeue(out var u))
+    {
+        result.Add(u);
+        foreach (var v in adj[u])
+            if (--degree[v] == 0) queue.Enqueue(v);
+    }
+    return result; // fewer than n: there is a cycle
+}
+```
+
+```output
+order: [0, 1, 2, 3]
+with cycle: [0, 3], 2 of 4
+```
+
+```notes
+18 = "Edge b → a: b comes first. Swapping p[0] and p[1] flips the whole order."
+31 = "Fewer than n elements: a cycle is left."
 ```
 
 ## incidente-ciclo.log
@@ -2280,6 +2507,82 @@ pair (5, 3): already the same
 25 = "The smaller hangs from the larger: the tree grows slowly and find stays short."
 ```
 
+```csharp name=Accounts.cs
+var uf = new UnionFind(6);
+Par[] pairs =
+[
+    new(0, 1, "CPF"),
+    new(1, 2, "email"),
+    new(3, 4, "phone"),
+    new(4, 5, "CPF"),
+    new(5, 3, "email"),
+];
+foreach (var (a, b, by) in pairs)
+{
+    if (uf.Union(a, b))
+        Console.WriteLine($"{a} and {b} ({by}): "
+            + $"{uf.Groups} groups");
+    else
+        Console.WriteLine($"pair ({a}, {b}): already the same");
+}
+var g = Enumerable.Range(0, 6)
+    .GroupBy(uf.Find)
+    .Select(x => $"[{string.Join(", ", x)}]");
+Console.WriteLine($"[{string.Join(", ", g)}]");
+
+record Par(int A, int B, string By);
+
+class UnionFind
+{
+    private readonly int[] parent, size;
+    public int Groups { get; private set; }
+
+    public UnionFind(int n)
+    {
+        parent = [.. Enumerable.Range(0, n)];
+        size = new int[n];
+        Array.Fill(size, 1);
+        Groups = n;
+    }
+
+    public int Find(int x)
+    {
+        while (parent[x] != x)
+        {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        return x;
+    }
+
+    public bool Union(int a, int b)
+    {
+        int ra = Find(a), rb = Find(b);
+        if (ra == rb) return false;
+        if (size[ra] < size[rb])
+            (ra, rb) = (rb, ra);
+        parent[rb] = ra;
+        size[ra] += size[rb];
+        Groups--;
+        return true;
+    }
+}
+```
+
+```output
+0 and 1 (CPF): 5 groups
+1 and 2 (email): 4 groups
+3 and 4 (phone): 3 groups
+4 and 5 (CPF): 2 groups
+pair (5, 3): already the same
+[[0, 1, 2], [3, 4, 5]]
+```
+
+```notes
+42 = "Compression: each step skips a level, and the path gets shorter for next time."
+53 = "The smaller hangs from the larger: the tree grows slowly and find stays short."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -2550,6 +2853,43 @@ no limit (Dijkstra): 3
 
 ```notes
 4 = "Without the copy, the same round uses two edges: the flight with 1 stop becomes a path with 3 flights."
+```
+
+```csharp name=Flights.cs
+int[][] v = [[0, 1, 1], [1, 2, 1], [2, 3, 1], [0, 3, 10]];
+Console.WriteLine("with copy, 1 stop: "
+    + Price(4, v, 0, 3, 1, true));
+Console.WriteLine("without copy, 1 stop: "
+    + Price(4, v, 0, 3, 1, false));
+Console.WriteLine("no limit (Dijkstra): "
+    + Price(4, v, 0, 3, 4, true));
+
+static int Price(int n, int[][] flights, int src,
+    int dst, int k, bool copy)
+{
+    var dist = new int[n];
+    Array.Fill(dist, int.MaxValue);
+    dist[src] = 0;
+    for (var r = 0; r <= k; r++)
+    {
+        var prev = copy ? [.. dist] : dist;
+        foreach (var f in flights)
+            if (prev[f[0]] != int.MaxValue
+                && prev[f[0]] + f[2] < dist[f[1]])
+                dist[f[1]] = prev[f[0]] + f[2];
+    }
+    return dist[dst] == int.MaxValue ? -1 : dist[dst];
+}
+```
+
+```output
+with copy, 1 stop: 10
+without copy, 1 stop: 3
+no limit (Dijkstra): 3
+```
+
+```notes
+17 = "Without the copy, the same round uses two edges: the flight with 1 stop becomes a path with 3 flights."
 ```
 
 ```panel
