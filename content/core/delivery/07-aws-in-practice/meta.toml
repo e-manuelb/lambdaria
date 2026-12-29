@@ -56,6 +56,11 @@ track = "ruby"
 name = "fan_out.rb"
 command = "ruby fan_out.rb"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "fan_out.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app fan_out.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-pagamento.log"
 role = "incident"
@@ -163,6 +168,11 @@ track = "ruby"
 name = "tabela.rb"
 command = "ruby tabela.rb"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "tabela.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app tabela.cpp && ./app"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -213,6 +223,11 @@ command = "dotnet run Particoes.cs"
 track = "ruby"
 name = "particoes.rb"
 command = "ruby particoes.rb"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "particoes.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app particoes.cpp && ./app"
 
 [[chapters]]
 index = 5

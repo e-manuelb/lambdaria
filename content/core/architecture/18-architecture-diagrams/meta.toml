@@ -74,6 +74,11 @@ track = "kotlin"
 name = "diagrama_como_codigo.kt"
 command = "kotlinc diagrama_como_codigo.kt -include-runtime -d diagrama_como_codigo.jar && java -jar diagrama_como_codigo.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "diagrama_como_codigo.cs"
+command = "dotnet run diagrama_como_codigo.cs"
+
 [[chapters.files]]
 name = "incident-drift.txt"
 role = "incident"

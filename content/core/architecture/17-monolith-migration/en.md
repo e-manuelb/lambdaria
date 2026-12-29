@@ -332,6 +332,61 @@ rollback: LegacyTax -> 4800
 23 = "The caller goes through the interface and never names a class."
 ```
 
+```csharp name=tax_switch.cs
+var name = Billing.Current().GetType().Name;
+Console.WriteLine($"flag off: {name} -> {Billing.InvoiceTotal(4000)}");
+Billing.UseNew = true;
+name = Billing.Current().GetType().Name;
+Console.WriteLine($"flag on:  {name} -> {Billing.InvoiceTotal(4000)}");
+Billing.UseNew = false;
+name = Billing.Current().GetType().Name;
+Console.WriteLine($"go back:  {name} -> {Billing.InvoiceTotal(4000)}");
+
+interface ITaxCalculator
+{
+    int TaxInCents(int net);
+}
+
+// the old code, still the default
+class OldTax : ITaxCalculator
+{
+    public int TaxInCents(int net) => net * 20 / 100;
+}
+
+// the replacement, built behind the same interface
+class TableTax : ITaxCalculator
+{
+    private readonly Dictionary<string, int> _rates =
+        new() { ["standard"] = 20 };
+
+    public int TaxInCents(int net) =>
+        net * _rates["standard"] / 100;
+}
+
+// callers only know the interface; one flag picks the code
+static class Billing
+{
+    public static bool UseNew { get; set; }
+
+    public static ITaxCalculator Current() =>
+        UseNew ? new TableTax() : new OldTax();
+
+    public static int InvoiceTotal(int net) =>
+        net + Current().TaxInCents(net);
+}
+```
+
+```output
+flag off: OldTax -> 4800
+flag on:  TableTax -> 4800
+go back:  OldTax -> 4800
+```
+
+```notes
+37 = "The flag is the only place that knows both implementations."
+40 = "Callers go through the interface and never name a class."
+```
+
 ## armadilha-ramo.txt
 
 {{quiz:c1-trap-1}}
@@ -660,6 +715,74 @@ loyalty saw: [A1:25]
 27 = "A failure in the new service is recorded and swallowed: the order is placed anyway."
 ```
 
+```csharp name=loyalty_hook.cs
+var loyalty = new LoyaltyService();
+IOrderRecorder recorder =
+    new LoyaltyDecorator(new MonolithRecorder(), loyalty);
+Console.WriteLine(recorder.Record("A1", 2500));
+loyalty.Up = false;
+Console.WriteLine(recorder.Record("A2", 1800));
+var saw = string.Join(", ", loyalty.Log);
+Console.WriteLine($"loyalty saw: [{saw}]");
+
+interface IOrderRecorder
+{
+    string Record(string orderId, int cents);
+}
+
+// the monolith's own code, untouched
+class MonolithRecorder : IOrderRecorder
+{
+    public string Record(string orderId, int cents) =>
+        $"recorded {orderId}";
+}
+
+class LoyaltyService
+{
+    public bool Up { get; set; } = true;
+    public List<string> Log { get; } = [];
+
+    public void Notify(string orderId, int cents)
+    {
+        if (!Up)
+            throw new InvalidOperationException("loyalty is down");
+        Log.Add($"{orderId}:{cents / 100}");
+    }
+}
+
+// the decorator forwards first, then tells the new service
+class LoyaltyDecorator(
+    IOrderRecorder inner, LoyaltyService loyalty)
+    : IOrderRecorder
+{
+    public string Record(string orderId, int cents)
+    {
+        var result = inner.Record(orderId, cents);
+        try
+        {
+            loyalty.Notify(orderId, cents);
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"  skipped {orderId}: {e.Message}");
+        }
+        return result;
+    }
+}
+```
+
+```output
+recorded A1
+  skipped A2: loyalty is down
+recorded A2
+loyalty saw: [A1:25]
+```
+
+```notes
+42 = "The original runs first and its result is kept."
+49 = "A failure in the new service is logged and swallowed: the order is recorded anyway."
+```
+
 ## incidente-notificacao.txt
 
 {{quiz:c2-incident-1}}
@@ -962,6 +1085,62 @@ diffs: 2 of 5
 14 = "Only the fee is compared. The computation time differs in every request and is left out."
 18 = "A crash in the new code is logged and never reaches the caller."
 21 = "What the caller receives always comes from the old code."
+```
+
+```csharp name=shadow_compare.cs
+int[] inputs = [100, 250, 1000, 333, 840];
+var shadow = new ShadowRunner();
+var total = 0;
+foreach (var grams in inputs) total += shadow.Serve(grams).FeeCents;
+Console.WriteLine($"served total: {total}");
+Console.WriteLine($"mismatches: {shadow.Diffs} of {inputs.Length}");
+
+record Quote(int FeeCents, long ComputedAtMs);
+
+class ShadowRunner
+{
+    public int Diffs { get; private set; }
+
+    static Quote OldQuote(int grams) =>
+        new((grams * 3 + 50) / 100, 1000);
+
+    static Quote NewQuote(int grams) => new(grams * 3 / 100, 1007);
+
+    // the caller always gets the old answer; the new one is compared
+    public Quote Serve(int grams)
+    {
+        var served = OldQuote(grams);
+        try
+        {
+            var shadow = NewQuote(grams);
+            if (served.FeeCents != shadow.FeeCents)
+            {
+                Diffs++;
+                Console.WriteLine($"DIFF grams={grams} "
+                    + $"old={served.FeeCents} "
+                    + $"new={shadow.FeeCents}");
+            }
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"shadow failed: {e.Message}");
+        }
+        return served;
+    }
+}
+```
+
+```output
+DIFF grams=250 old=8 new=7
+DIFF grams=333 old=10 new=9
+served total: 76
+mismatches: 2 of 5
+```
+
+```notes
+22 = "What the caller receives always comes from the old code."
+26 = "Only the fee is compared. The computation time differs on every request and is left out."
+36 = "A failure in the new code is logged and never reaches the caller."
 ```
 
 ## armadilha-sombra.txt

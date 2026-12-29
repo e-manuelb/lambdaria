@@ -452,6 +452,75 @@ nome novo:     +   criar
 11 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
 ```
 
+```cpp name=plano.cpp
+#include <map>
+#include <optional>
+#include <print>
+#include <set>
+#include <string>
+#include <string_view>
+
+using Recurso = std::map<std::string, std::string>;
+
+// atributos que nao mudam no lugar (ForceNew)
+const std::set<std::string> forca_novo{"availability_zone", "bucket"};
+
+// compara o state (tem) com o codigo (quer)
+std::string acao(const std::optional<Recurso>& tem, const std::optional<Recurso>& quer) {
+    if (!tem) {
+        return "+   criar";
+    }
+    if (!quer) {
+        return "-   destruir";
+    }
+    std::string resultado = "    nada a fazer";
+    for (const auto& [chave, valor] : *quer) {
+        if (tem->contains(chave) && tem->at(chave) == valor) {
+            continue;
+        }
+        if (forca_novo.contains(chave)) {
+            return "-/+ recriar (" + chave + ")";
+        }
+        resultado = "~   alterar " + chave;
+    }
+    return resultado;
+}
+
+Recurso banco(const std::string& classe, const std::string& zona) {
+    return {{"instance_class", classe}, {"availability_zone", zona}};
+}
+
+void cenario(std::string_view nome, const std::optional<Recurso>& tem,
+             const std::optional<Recurso>& quer) {
+    std::println("{:<14} {}", nome, acao(tem, quer));
+}
+
+int main() {
+    auto estado = banco("db.t3.medium", "eu-west-1a");
+    cenario("igual:", estado, banco("db.t3.medium", "eu-west-1a"));
+    cenario("classe maior:", estado, banco("db.r6g.large", "eu-west-1a"));
+    cenario("outra zona:", estado, banco("db.t3.medium", "eu-west-1b"));
+    // renomeado no codigo, sem bloco moved:
+    cenario("nome antigo:", estado, std::nullopt);
+    cenario("nome novo:", std::nullopt, estado);
+}
+```
+
+```output
+igual:             nada a fazer
+classe maior:  ~   alterar instance_class
+outra zona:    -/+ recriar (availability_zone)
+nome antigo:   -   destruir
+nome novo:     +   criar
+```
+
+```notes
+11 = "Atributo que não muda num recurso existente, como a zona de um banco. O provider marca \"forces replacement\"."
+14 = "`optional` vazio significa criar ou destruir."
+47 = "Mesma mudança de código, efeito oposto ao da classe: um banco novo nasce vazio."
+49 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
+```
+
 ```panel
 kind = "table"
 title = "Os símbolos num banco"
@@ -978,6 +1047,87 @@ com trava: [db, api, fila, bucket] órfãos: []
 9 = "A última escrita vence: lost update, como dois saves do EF Core sem token de concorrência."
 16 = "O Terraform também não enfileira por padrão: falha, e quem perdeu roda de novo, já com o state novo."
 44 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
+```
+
+```cpp name=trava.cpp
+#include <algorithm>
+#include <atomic>
+#include <print>
+#include <string>
+#include <string_view>
+#include <vector>
+
+struct Estado {
+    int versao;
+    std::vector<std::string> itens;
+};
+
+Estado estado;
+std::vector<std::string> nuvem;
+std::atomic<bool> travado;
+
+void reiniciar() {
+    estado = {1, {"db", "api"}};
+    nuvem = estado.itens;
+    travado = false;
+}
+
+bool tentar_travar() {
+    bool esperado = false;
+    return travado.compare_exchange_strong(esperado, true);
+}
+
+// aplicar: cria na nuvem e grava um state novo
+void aplicar(const Estado& visto, const std::string& novo) {
+    nuvem.push_back(novo);
+    Estado proximo{visto.versao + 1, visto.itens};
+    proximo.itens.push_back(novo);
+    estado = proximo;
+}
+
+void mostrar(std::string_view titulo) {
+    std::vector<std::string> orfaos;
+    for (const auto& item : nuvem) {
+        if (!std::ranges::contains(estado.itens, item)) {
+            orfaos.push_back(item);
+        }
+    }
+    std::println("{}[{:n:}] orfaos: [{:n:}]", titulo, estado.itens, orfaos);
+}
+
+int main() {
+    reiniciar(); // sem trava: os dois leem a v1
+    Estado ana = estado;
+    Estado bruno = estado;
+    aplicar(ana, "fila");
+    aplicar(bruno, "bucket"); // grava por cima
+    mostrar("sem trava: ");
+
+    reiniciar(); // com trava: Ana pega primeiro
+    tentar_travar();
+    ana = estado;
+    if (!tentar_travar()) {
+        std::println("Bruno: Error acquiring the state lock");
+    }
+    aplicar(ana, "fila");
+    travado = false; // Ana soltou
+    tentar_travar();
+    aplicar(estado, "bucket"); // rele a v2
+    mostrar("com trava: ");
+}
+```
+
+```output
+sem trava: [db, api, bucket] orfaos: [fila]
+Bruno: Error acquiring the state lock
+com trava: [db, api, fila, bucket] orfaos: []
+```
+
+```notes
+25 = "Pega a trava só se livre; não espera."
+30 = "Órfão: está na nuvem, não no state. Um bloco import o adota."
+51 = "A última escrita vence: lost update, como duas transações sem coluna de versão."
+57 = "Por padrão o Terraform também não enfileira: falha, e quem rodou roda de novo, já com o state novo."
 ```
 
 ## incidente-orfao.log
