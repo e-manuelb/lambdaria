@@ -56,6 +56,20 @@ desc = "A metric tag has only a few values (method, status, route); the order id
 5 = "Monitoring answers what you foresaw (\"did CPU pass 80%?\"). Observability answers what you didn't, crossing the signals."
 ```
 
+```php name=ideia.md
+# Metric alerts, trace shows, log explains
+- **Metric**: did it get worse? By how much? Cheap and aggregated, good for alerting.
+- **Trace**: where, among the services, the time went.
+- **Log**: why. Expensive detail that grows with traffic.
+- What links the three is the same **trace id** in every span and every log line.
+- Automatic **instrumentation** in PHP: the `opentelemetry` extension and packages that measure HTTP and database. Manual: the business operation.
+```
+
+```notes
+3 = "Spans form a tree: the caller's time includes its children's. The cause is the span that spends the time by itself."
+5 = "Monitoring answers what you predicted (\"did the CPU pass 80%?\"). Observability answers what you didn't, by crossing the signals."
+```
+
 ```panel
 kind = "table"
 track = "java"
@@ -97,6 +111,14 @@ rows = [
 - Like parcel tracking: if a hub swaps the label, the tracking stops there.
 - Inside a Node service the context lives in **AsyncLocalStorage** (`node:async_hooks`): it follows `await`, timers and callbacks of the same chain.
 - In a **message queue** the traceparent goes in the message headers, which HTTP instrumentation does not touch.
+```
+
+```php name=ideia.md
+# The trace id travels in the header
+- The 1st service creates the **trace id**. Each operation becomes a **span**, with the id of its parent span.
+- When it calls the next one, the service sends the `traceparent` header: `00-<trace id>-<parent span>-<flags>`. It is the W3C (World Wide Web Consortium) standard.
+- Like package tracking: if a hub swaps the label, tracking stops there.
+- A queue worker is another process: check what each hop actually sends.
 ```
 
 ```panel
@@ -447,6 +469,87 @@ orders without header:
 33 = "The classic bug: orders calls without the header."
 ```
 
+```php name=traceparent.php
+<?php
+
+declare(strict_types=1);
+
+use Random\Engine\Mt19937;
+use Random\Randomizer;
+
+final readonly class Ctx
+{
+    public function __construct(
+        public string $trace,
+        public string $span,
+    ) {}
+
+    public function header(): string
+    {
+        return "00-{$this->trace}-{$this->span}-01";
+    }
+
+    /** @param array<string, string> $headers */
+    public static function read(array $headers): ?self
+    {
+        $tp = $headers['traceparent'] ?? null;
+        if ($tp === null) {
+            return null;
+        }
+        [, $trace, $span] = explode('-', $tp);
+        return new self($trace, $span);
+    }
+}
+
+const CHAIN = ['gateway', 'orders', 'payments'];
+
+/** @param array<string, string> $headers */
+function hop(
+    int $i,
+    array $headers,
+    bool $propagate,
+    Randomizer $rnd,
+): void {
+    $parent = Ctx::read($headers);
+    $trace = $parent === null
+        ? bin2hex($rnd->getBytes(16))
+        : $parent->trace;
+    $mine = new Ctx($trace, bin2hex($rnd->getBytes(8)));
+    echo '[', CHAIN[$i], '] trace=',
+        substr($trace, 0, 8), " received\n";
+    if ($i === count(CHAIN) - 1) {
+        return;
+    }
+    $out = $propagate || $i !== 1
+        ? ['traceparent' => $mine->header()]
+        : [];
+    hop($i + 1, $out, $propagate, $rnd);
+}
+
+$rnd = new Randomizer(new Mt19937(7));
+echo "with header:\n";
+hop(0, [], true, $rnd);
+echo "orders without header:\n";
+hop(0, [], false, $rnd);
+```
+
+```output
+with header:
+[gateway] trace=aff08813 received
+[orders] trace=aff08813 received
+[payments] trace=aff08813 received
+orders without header:
+[gateway] trace=8eddda89 received
+[orders] trace=8eddda89 received
+[payments] trace=a74cf87f received
+```
+
+```notes
+15 = "Version 00, 32-hex trace id, 16-hex parent span, 01 = sampled."
+45 = "The context is an object of this operation. Whoever comes next only knows it through the header."
+51 = "The classic bug: orders calls without the header."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -481,6 +584,18 @@ orders without header:
 
 ```notes
 5 = "Standard per-service panel: RED, that is, rate, errors and duration of the requests."
+```
+
+```php name=ideia.md
+# The average lies, too many tags bring it down
+- **promphp/prometheus_client_php** is a usual metrics library: **Counter** (only goes up), **Gauge** (goes up and down), **Histogram** and **Summary**.
+- A Histogram publishes a count per bucket, plus the sum and the total.
+- **Percentiles don't add up**: the average of the p99s is not the p99. Publish the buckets and the server computes it.
+- Each combination of **tags** (labels, in Prometheus) is a series. A good tag has few values. Ids go in the span or the log.
+```
+
+```notes
+5 = "Default dashboard per service: RED, that is, rate, errors and duration of the requests."
 ```
 
 ```panel
@@ -672,6 +787,44 @@ p99   1500 ms
 2 = "It is the exact percentile because we have every reading. From a Prometheus histogram you only get an estimate."
 9 = "Without `(a, b) => a - b`, numbers are sorted as text: 1500 would come before 180."
 10 = "3 slow ones in 100 raise the average by only 40 ms. The p99 shows 1.5 s."
+```
+
+```php name=latency_meter.php
+<?php
+
+declare(strict_types=1);
+
+/** @param list<int> $sorted */
+function percentile(array $sorted, int $p): int
+{
+    $position = intdiv($p * count($sorted) + 99, 100); // rounds up
+    return $sorted[$position - 1];
+}
+
+// 100 readings: 97 fast, 3 slow
+$ms = [];
+for ($i = 0; $i < 100; $i++) {
+    $ms[] = $i < 97 ? 180 + $i % 10 : 1500;
+}
+$sorted = $ms;
+sort($sorted);
+
+printf("average %.0f ms\n", array_sum($ms) / count($ms));
+foreach ([50, 95, 99] as $p) {
+    printf("p%d   %d ms\n", $p, percentile($sorted, $p));
+}
+```
+
+```output
+average 224 ms
+p50   184 ms
+p95   189 ms
+p99   1500 ms
+```
+
+```notes
+8 = "It is the exact percentile because we have every reading. A Prometheus histogram only gives an estimate."
+20 = "3 slow ones in 100 raise the average by only 40 ms. The p99 shows 1.5 s."
 ```
 
 ## incidente-prometheus.log
@@ -1125,6 +1278,118 @@ refunds metric: {in review=1, instant=3}
 ## incident-swapped-trace.log
 
 {{quiz:c4-incident-5}}
+
+# Instrumenting a PHP service without losing the trace {track=php}
+
+- Metrics and traces leave through OpenTelemetry to a Collector.
+- The trace id goes into the log context.
+
+## ideia.md
+
+```md
+# One setup, metrics and traces
+- **OpenTelemetry** is the common layer: the service records, the **Collector** receives over OTLP (OpenTelemetry Protocol) and forwards to Jaeger, Tempo or Datadog.
+- With `OTEL_PHP_AUTOLOAD_ENABLED=true`, Composer's autoload sets up the SDK from environment variables.
+- PHP has no background thread: `BatchSpanProcessor` exports inside the PHP process itself.
+- `Psr\Log\LoggerInterface` takes a message and a context, and knows nothing about traces: a logger around it adds the id.
+- **Head sampling** decides before the outcome is known. **Tail sampling** in the Collector decides after seeing the whole trace.
+```
+
+```notes
+3 = "Composer packages: open-telemetry/sdk and exporter-otlp."
+```
+
+```panel
+kind = "table"
+title = "Environment variables of the SDK"
+header = ["Variable", "What for"]
+rows = [
+  ["`OTEL_SERVICE_NAME`", "the service's name on the signals"],
+  ["`OTEL_EXPORTER_OTLP_ENDPOINT`", "where the OTLP goes (the Collector)"],
+  ["`OTEL_TRACES_SAMPLER`", "which sampler decides at the start"],
+]
+```
+
+## observation.php
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/vendor/autoload.php';
+
+use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
+
+final class JsonOutput extends AbstractLogger
+{
+    public function log(
+        $level,
+        string|Stringable $message,
+        array $context = [],
+    ): void {
+        $line = ['level' => $level, 'msg' => (string) $message];
+        echo json_encode(
+            $line + $context,
+            JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
+        ), PHP_EOL;
+    }
+}
+
+final class WithTrace extends AbstractLogger
+{
+    public function __construct(
+        private readonly LoggerInterface $next,
+        private readonly string $traceId,
+    ) {}
+
+    public function log(
+        $level,
+        string|Stringable $message,
+        array $context = [],
+    ): void {
+        $context = ['trace_id' => $this->traceId] + $context;
+        $this->next->log($level, $message, $context);
+    }
+}
+
+$log = new WithTrace(new JsonOutput(), '4bf92f35');
+$series = [];
+$orders = [['pix', 'A-101'], ['pix', 'A-102'], ['card', 'A-103']];
+
+foreach ($orders as [$method, $order]) {
+    $key = "method=$method";
+    $series[$key] = ($series[$key] ?? 0) + 1;
+    $log->info('charge done', ['order' => $order]);
+}
+
+foreach ($series as $one => $total) {
+    echo "series $one: $total\n";
+}
+```
+
+```output
+{"level":"info","msg":"charge done","trace_id":"4bf92f35","order":"A-101"}
+{"level":"info","msg":"charge done","trace_id":"4bf92f35","order":"A-102"}
+{"level":"info","msg":"charge done","trace_id":"4bf92f35","order":"A-103"}
+series method=pix: 2
+series method=card: 1
+```
+
+```notes
+10 = "PSR-3 (PHP Standard Recommendation): the logger takes a message and a context array, which here become JSON fields."
+37 = "This logger wraps another and adds the trace id. Whoever logs doesn't have to remember it."
+48 = "The series carries only the method, which has few values. The order goes in the log."
+```
+
+## trap.php
+
+{{quiz:c4-trap-6}}
+
+## incident-p99.log
+
+{{quiz:c4-incident-6}}
 
 # Going deeper: what the interviewer digs into
 

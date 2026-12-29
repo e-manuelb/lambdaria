@@ -438,6 +438,71 @@ build stopped: no label on app -> api
 17 = "The Mermaid line is generated from the model, never typed by hand."
 ```
 
+```csharp name=diagram_as_code.cs
+Element[] elements =
+[
+    new("app", "Reader app", "web app"),
+    new("api", "Loan API", "service"),
+    new("db", "Loan database", "database"),
+];
+Link[] good =
+[
+    new("app", "api", "asks for loans, HTTPS"),
+    new("api", "db", "reads and writes loans, SQL"),
+];
+Console.WriteLine(Diagram.Render(elements, good));
+try
+{
+    Diagram.Render(elements, [new("app", "api", " ")]);
+}
+catch (InvalidOperationException e)
+{
+    Console.WriteLine($"build stopped: {e.Message}");
+}
+
+record Element(string Id, string Name, string Kind);
+record Link(string From, string To, string Label);
+
+static class Diagram
+{
+    // one model, rendered as Mermaid text; a bad link stops the build
+    public static string Render(Element[] elements, Link[] links)
+    {
+        var ids = elements.Select(e => e.Id).ToHashSet();
+        List<string> lines = ["flowchart LR"];
+        foreach (var (id, name, kind) in elements)
+            lines.Add($"  {id}[\"{name} ({kind})\"]");
+        foreach (var (from, to, label) in links)
+        {
+            if (!ids.Contains(from) || !ids.Contains(to))
+                throw new InvalidOperationException(
+                    $"unknown element in {from} -> {to}");
+            if (string.IsNullOrWhiteSpace(label))
+                throw new InvalidOperationException(
+                    $"no label on {from} -> {to}");
+            lines.Add($"  {from} -->|{label}| {to}");
+        }
+        return string.Join('\n', lines);
+    }
+}
+```
+
+```output
+flowchart LR
+  app["Reader app (web app)"]
+  api["Loan API (service)"]
+  db["Loan database (database)"]
+  app -->|asks for loans, HTTPS| api
+  api -->|reads and writes loans, SQL| db
+build stopped: no label on app -> api
+```
+
+```notes
+36 = "A link to an element that is not in the model stops the build."
+39 = "So does a link without a label."
+42 = "The Mermaid line is generated from the model, never typed by hand."
+```
+
 ## incident-drift.txt
 
 {{quiz:c3-incident-1}}

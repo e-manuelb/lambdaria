@@ -59,6 +59,11 @@ track = "csharp"
 name = "Rollout.cs"
 command = "dotnet run Rollout.cs"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "rollout.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app rollout.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-liveness.log"
 role = "incident"
@@ -158,6 +163,11 @@ track = "csharp"
 name = "CotaDeCpu.cs"
 command = "dotnet run CotaDeCpu.cs"
 
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "cota_de_cpu.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app cota_de_cpu.cpp && ./app"
+
 [[chapters.files]]
 name = "incidente-crashloop.log"
 role = "incident"
@@ -213,6 +223,11 @@ command = "ruby hpa_calculo.rb"
 track = "csharp"
 name = "HpaCalculo.cs"
 command = "dotnet run HpaCalculo.cs"
+
+[[chapters.files.variants]]
+track = "c-cpp"
+name = "hpa_calculo.cpp"
+command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app hpa_calculo.cpp && ./app"
 
 [[chapters]]
 index = 5
