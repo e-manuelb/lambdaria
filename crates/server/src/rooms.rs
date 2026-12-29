@@ -1432,6 +1432,48 @@ mod tests {
         assert_eq!(third.key, (Lang::Pt, 2), "Plaza 1 is full");
     }
 
+    /// M6: with the study room open, the Duel Arena is still a room of its
+    /// own, played on its own map.
+    #[tokio::test]
+    async fn the_duel_arena_is_not_the_study_room() {
+        let rooms = rooms(2, 60_000);
+        let mut reader = rooms.join(Lang::Pt);
+        let mut duelist = rooms.join(Lang::Pt);
+        go(&rooms, &mut reader, RoomKind::StudyRoom, None);
+
+        // The arena's bottom right corner: the smaller study room has no
+        // such tile, so only the arena's map can put a player there.
+        let corner = TilePos { x: 10, y: 8 };
+        let (outbox, mut rx) = mpsc::channel(8);
+        let exit = Exit {
+            name: "x".into(),
+            look: guest::look(),
+            outbox,
+            who: duelist.who,
+            hides: HashSet::new(),
+            studying: None,
+            to: room::Destination {
+                kind: RoomKind::DuelArena,
+                island: None,
+                at: Some(corner),
+            },
+        };
+        rooms.go_through(&mut duelist, exit);
+
+        assert!(!reader.inbox.same_channel(&duelist.inbox));
+        assert_eq!(
+            rooms.plazas.lock().unwrap()[&(Lang::Pt, 1)].interiors.len(),
+            2
+        );
+        // Book ch. 6 (let...else): any other message ends the test here.
+        let Some(ServerMsg::Welcome { you, room, players }) = rx.recv().await else {
+            panic!("expected a Welcome");
+        };
+        assert_eq!(room, room_name(RoomKind::DuelArena, Lang::Pt, None));
+        let me = players.iter().find(|p| p.id == you).expect("in the room");
+        assert_eq!(me.pos, corner);
+    }
+
     /// M6: an invite from the Duel Arena leads to its plaza, never inside,
     /// since a tab from before M6 could not read where it was.
     #[tokio::test]
