@@ -161,6 +161,12 @@ fn a_rule_is_read_with_its_selector_and_its_media() {
     }
 }
 
+#[test]
+#[should_panic(expected = "a rule inside a rule")]
+fn a_rule_inside_a_rule_is_refused() {
+    rules(".a { top: 1px; .b { left: 2px; } }");
+}
+
 /// The names CSS gives to colours. `transparent` and `currentColor` are not
 /// colours of their own, so they are not here.
 const NAMED: &str = "\
@@ -292,10 +298,7 @@ fn colours_live_in_tokens() {
 fn no_corner_is_round() {
     // Any way to write it: one corner, by its side or by the direction of the
     // text, or a browser's own name for it.
-    let rounds = |property: &str| {
-        let property = property.to_ascii_lowercase();
-        property.contains("border") && property.ends_with("radius")
-    };
+    let rounds = |property: &str| property.to_ascii_lowercase().ends_with("radius");
     for (property, expected) in [
         ("border-radius", true),
         ("Border-Top-Left-Radius", true),
@@ -332,6 +335,8 @@ fn a_colour_is_seen_however_it_is_written() {
         ("color-mix(in srgb,var(--red) 20%,transparent)", vec![]),
         ("var(--ide-white) currentColor none", vec![]),
         ("url(#clip-1)", vec![]),
+        // Letters a colour has too, but five of them.
+        ("url(#added) #fade", vec!["#fade"]),
         ("slide-red 2s infinite", vec![]),
     ] {
         assert_eq!(colours(value), expected, "{value}");

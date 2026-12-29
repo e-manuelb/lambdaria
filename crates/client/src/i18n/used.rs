@@ -1,7 +1,7 @@
 //! For the tests only: finds the texts that no code shows any more. It reads
-//! the code of the game's programs, as the compiler does: from `main.rs`,
-//! `lib.rs` and `bin/`, through each `mod` line, without the comments and
-//! without what only a test or a debug build has.
+//! the game's code, as the compiler does: from `lib.rs`, through each `mod`
+//! line, without the comments and without what only a test or a debug build
+//! has. `main.rs` and `bin/` have no text: all they do is call `lib.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -201,12 +201,22 @@ fn item_end(code: &[Piece], mut at: usize) -> usize {
     at
 }
 
-/// Every text in the code of the game's programs.
+/// The texts in `code`. The name of an element or of its style may look like a
+/// key, so those are left out.
+fn texts_of<'a>(code: &[Piece<'a>]) -> Vec<&'a str> {
+    code.iter()
+        .enumerate()
+        .filter_map(|(at, piece)| match *piece {
+            Text(text) if !names_an_element(&code[..at]) => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every text in the game's code.
 fn texts_in_the_code() -> BTreeSet<String> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![src.join("lib.rs"), src.join("main.rs")];
-    let programs = fs::read_dir(src.join("bin")).expect("the folder is there");
-    files.extend(programs.map(|file| file.expect("a file").path()));
+    let mut files = vec![src.join("lib.rs")];
     let mut texts = BTreeSet::new();
     let mut read = 0;
     while let Some(file) = files.pop() {
@@ -214,18 +224,10 @@ fn texts_in_the_code() -> BTreeSet<String> {
             fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         let code = shipped(&pieces(&source));
         read += 1;
-        for (at, piece) in code.iter().enumerate() {
-            match *piece {
-                // The name of an element or of its style may look like a key.
-                Text(text) if !names_an_element(&code[..at]) => {
-                    texts.insert(text.to_string());
-                }
-                Word("mod") => {
-                    if let [Word(name), Sign(';'), ..] = code[at + 1..] {
-                        files.push(module(&file, name));
-                    }
-                }
-                _ => {}
+        texts.extend(texts_of(&code).into_iter().map(str::to_string));
+        for line in code.windows(3) {
+            if let [Word("mod"), Word(name), Sign(';')] = *line {
+                files.push(module(&file, name));
             }
         }
     }
@@ -239,13 +241,13 @@ fn names_an_element(before: &[Piece]) -> bool {
 }
 
 /// The file of `mod name;` written in `file`.
-// Book ch. 7 (modules): a module lives beside `lib.rs`, `main.rs` or `mod.rs`,
-// and otherwise in a folder with the name of the file that has the `mod`.
+// Book ch. 7 (modules): a module lives beside `lib.rs` or `mod.rs`, and
+// otherwise in a folder with the name of the file that has the `mod`.
 fn module(file: &Path, name: &str) -> PathBuf {
     let folder = file.parent().expect("the folder of a file");
     let stem = file.file_stem().and_then(|stem| stem.to_str());
     let folder = match stem {
-        Some("lib" | "main" | "mod") => folder.to_path_buf(),
+        Some("lib" | "mod") => folder.to_path_buf(),
         Some(stem) => folder.join(stem),
         None => unreachable!("a Rust file has a name"),
     };
@@ -321,6 +323,10 @@ fn every_text_is_used() {
     let made = made_keys();
     for lang in ["en", "pt"] {
         let texts = locale(lang);
+        for file in ["main.ftl", "panel.ftl", "project.ftl"] {
+            let read = texts.values().any(|(from, _)| from == file);
+            assert!(read, "no text of {lang}/{file} is looked for");
+        }
         let mut unseen: BTreeSet<&str> = texts.keys().map(String::as_str).collect();
         // Book ch. 8 (vectors): a `Vec` as the list of what is still to be
         // looked at, which grows while it is read.
@@ -355,10 +361,13 @@ fn only_the_code_of_the_game_counts() {
         /* "comment" /* "comment" */ "comment" */
         const KEYS: [&str; 2] = ["a", r#"b "x" "#];
         #[cfg(test)]
-        const OTHERS: &[&str] = &["test"];
+        const OTHERS: usize = { 1 } + "test".len();
         #[cfg(test)]
         #[path = "test"]
         mod others;
+        const QUOTES: [char; 2] = ['\'','"'];
+        #[cfg(test)]
+        const fn size() -> usize { "test".len() }
         fn say<'a>(c: char) -> &'a str {
             #[cfg(debug_assertions)]
             let _ = { "debug" }.len() + "debug".len();
@@ -367,7 +376,7 @@ fn only_the_code_of_the_game_counts() {
             #[cfg(not(debug_assertions))]
             let d = "d";
             match c {
-                '"' | '\'' | '\\' | '\u{7f}' => "c \" \\",
+                '"' | '\"' | '\'' | '\\' | '\u{7f}' => "c \" \\",
                 #[cfg(debug_assertions)]
                 'x' => "debug",
                 _ => t(lang, if c == 'e' { "e" } else { "f" }),
@@ -376,20 +385,15 @@ fn only_the_code_of_the_game_counts() {
         #[cfg(any(test, debug_assertions))]
         pub(crate) fn both<A, B>(a: A, b: B) -> [u8; 2] { "debug" }
         struct Frame { #[cfg(test)] of: Map<A, B>, g: G }
+        struct Last { g: G, #[cfg(test)] of: A }
         view! { <b id="id" class="class" title="g">"h"</b> }
         #[cfg(test)]
         mod tests { fn a() { "test" } #[test] fn b() { "test" } }
+        #[test]
+        fn alone() { "test" }
         const LAST: &str = "i";
     "##;
     let code = shipped(&pieces(source));
-    let texts: Vec<&str> = code
-        .iter()
-        .enumerate()
-        .filter_map(|(at, piece)| match piece {
-            Text(text) if !names_an_element(&code[..at]) => Some(*text),
-            _ => None,
-        })
-        .collect();
     let expected = ["a", "b \"x\" ", "d", "c \\\" \\\\", "e", "f", "g", "h", "i"];
-    assert_eq!(texts, expected);
+    assert_eq!(texts_of(&code), expected);
 }

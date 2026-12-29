@@ -570,11 +570,11 @@ Sizes, in bytes. The start is `e545c8e8`, the commit before M4.6; its `.wasm` is
 | Moderation panel `.wasm`, on demand, gzip -9 | none yet | 271,777 | 307,200 |
 | Project panel `.wasm`, on demand, gzip -9 | in the game | 268,783 | 307,200 |
 | Python worker, on demand, raw | 6,658 | 6,658 | none |
-| Styles, raw | 188,419, inside `index.html` | 185,103, in 23 files | none |
-| Styles, gzip of all together | 30,522 | 41,064 | none |
+| Styles, raw | 188,419, inside `index.html` | 185,099, in 23 files | none |
+| Styles, gzip of all together | 30,522 | 41,061 | none |
 | Fonts (WOFF2) | none | 54,520, in 3 files | 60 KB |
 
-This task alone took the styles from 190,243 to 185,103 bytes (gzip 42,437 to 41,064).
+This task alone took the styles from 190,243 to 185,099 bytes (gzip 42,437 to 41,061).
 
 **Done when:** the test passes with a short exception list, and the Designer approved the texts.
 
