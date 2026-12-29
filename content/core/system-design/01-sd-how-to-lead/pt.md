@@ -352,6 +352,50 @@ foreach (var (nome, slo, exige) in metas)
 6 = "O tempo fora vem da fração indisponível, 1 - slo."
 ```
 
+```php name=noves.php
+<?php
+
+declare(strict_types=1);
+
+// minutos fora do ar para uma meta de SLO
+function foraDoAr(float $slo, int $minutos): float
+{
+    return $minutos * (1 - $slo);
+}
+
+function legivel(float $min): string
+{
+    return match (true) {
+        $min >= 60 => sprintf('%.1f h', $min / 60),
+        $min >= 1 => sprintf('%.1f min', $min),
+        default => sprintf('%.0f s', $min * 60),
+    };
+}
+
+$metas = [
+    ['99%', 0.99, 'reinício automático'],
+    ['99.9%', 0.999, 'redundância'],
+    ['99.99%', 0.9999, 'várias zonas'],
+    ['99.999%', 0.99999, 'várias regiões'],
+];
+foreach ($metas as [$nome, $slo, $exige]) {
+    $mes = legivel(foraDoAr($slo, 43_200));
+    $ano = legivel(foraDoAr($slo, 525_600));
+    echo "$nome: $mes/mês, $ano/ano, $exige\n";
+}
+```
+
+```output
+99%: 7.2 h/mês, 87.6 h/ano, reinício automático
+99.9%: 43.2 min/mês, 8.8 h/ano, redundância
+99.99%: 4.3 min/mês, 52.6 min/ano, várias zonas
+99.999%: 26 s/mês, 5.3 min/ano, várias regiões
+```
+
+```notes
+8 = "O tempo fora vem da fração indisponível, 1 - slo."
+```
+
 ## incidente-entrevista.txt
 
 {{quiz:c1-incident-1}}
@@ -664,6 +708,48 @@ conclusão: leitura manda; cache na frente
 ```notes
 14 = "Dimensione por este número."
 22 = "Só as escritas acumulam; leitura não ocupa disco."
+```
+
+```php name=estimativa.php
+<?php
+
+declare(strict_types=1);
+
+const DIA = 86_400; // segundos
+
+function porSeg(int $porDia, int $pico = 1): int
+{
+    return (int) round($porDia / DIA * $pico);
+}
+
+$dau = 10_000_000;
+$leituras = $dau * 10;          // por dia
+$escritas = intdiv($dau, 10);  // por dia
+$pico = 3;
+
+echo 'leituras/s: ', porSeg($leituras), ' média, ',
+    porSeg($leituras, $pico), " pico\n";
+echo 'escritas/s: ', porSeg($escritas), ' média, ',
+    porSeg($escritas, $pico), " pico\n";
+printf("leitura:escrita = %.0f:1\n", $leituras / $escritas);
+
+// 500 bytes, 5 anos, 3 réplicas
+$bytes = $escritas * 500 * 365 * 5;
+printf("disco: %.1f TB\n", $bytes * 3 / 1e12);
+echo "conclusão: leitura manda; cache na frente\n";
+```
+
+```output
+leituras/s: 1157 média, 3472 pico
+escritas/s: 12 média, 35 pico
+leitura:escrita = 100:1
+disco: 2.7 TB
+conclusão: leitura manda; cache na frente
+```
+
+```notes
+18 = "Dimensione por este número."
+24 = "Só as escritas acumulam; leitura não ocupa disco."
 ```
 
 ```panel
@@ -1086,6 +1172,65 @@ pico 10x: 34720
 5 = "O banco só vê as faltas."
 ```
 
+```php name=gargalo.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Etapa
+{
+    public function __construct(public string $nome, public float $teto) {}
+}
+
+function menor(int $api, float $acerto): Etapa
+{
+    $menor = new Etapa('API', $api * 2_000);
+    $resto = [
+        new Etapa('redis', $acerto > 0 ? 100_000 : 1e9),
+        new Etapa('banco', 10_000 / (1 - $acerto)),
+    ];
+    foreach ($resto as $etapa) {
+        if ($etapa->teto < $menor->teto) {
+            $menor = $etapa;
+        }
+    }
+    return $menor;
+}
+
+function mostrar(string $cfg, int $api, float $acerto): void
+{
+    $m = menor($api, $acerto);
+    echo "$cfg: ", (int) $m->teto, " req/s, limita {$m->nome}\n";
+}
+
+mostrar('sem cache, 10 API', 10, 0);
+mostrar('cache 90%, 10 API', 10, 0.9);
+mostrar('cache 90%, 40 API', 40, 0.9);
+mostrar('cache 80%, 40 API', 40, 0.8);
+$pico = 3_472 * 10;
+echo "pico 10x: $pico\n";
+foreach ([10, 20] as $n) {
+    $m = menor($n, 0.9);
+    $veredito = $m->teto >= $pico ? 'aguenta' : 'quebra';
+    echo "$n API: $veredito (", (int) $m->teto, ")\n";
+}
+```
+
+```output
+sem cache, 10 API: 10000 req/s, limita banco
+cache 90%, 10 API: 20000 req/s, limita API
+cache 90%, 40 API: 80000 req/s, limita API
+cache 80%, 40 API: 50000 req/s, limita banco
+pico 10x: 34720
+10 API: quebra (20000)
+20 API: aguenta (40000)
+```
+
+```notes
+12 = "Vem de teste de carga ou da lei de Little (Usina): 200 requisições ao mesmo tempo ÷ 0,1 s."
+15 = "O banco só vê as faltas."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c3-incident-1}}
@@ -1416,6 +1561,46 @@ R=1 W=3: R+W>N True, cruza True
 ```notes
 12 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
 15 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
+```
+
+```php name=quorum.php
+<?php
+
+declare(strict_types=1);
+
+const N = 3;
+
+// toda leitura cruza toda escrita?
+function cruza(int $r, int $w): bool
+{
+    $conjuntos = range(0, (1 << N) - 1);
+    $tamanho = fn (int $s): int => substr_count(decbin($s), '1');
+    foreach ($conjuntos as $ws) {
+        foreach ($conjuntos as $rs) {
+            $solto = ($ws & $rs) === 0;
+            if ($tamanho($ws) === $w && $tamanho($rs) === $r && $solto) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+foreach ([[2, 2], [1, 1], [1, 3]] as [$r, $w]) {
+    echo "R=$r W=$w: R+W>N ", var_export($r + $w > N, true),
+        ', cruza ', var_export(cruza($r, $w), true), "\n";
+}
+```
+
+```output
+R=2 W=2: R+W>N true, cruza true
+R=1 W=1: R+W>N false, cruza false
+R=1 W=3: R+W>N true, cruza true
+```
+
+```notes
+5 = "No Cassandra, R=W=2 com N=3 é QUORUM: maioria das réplicas da chave, não do cluster."
+23 = "Cruzar a escrita não é linearizar: LWW (Last-Write-Wins, a última vence) depende de relógio."
 ```
 
 ```panel

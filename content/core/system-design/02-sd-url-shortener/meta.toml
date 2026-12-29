@@ -57,6 +57,11 @@ track = "csharp"
 name = "base62.cs"
 command = "dotnet run base62.cs"
 
+[[chapters.files.variants]]
+track = "php"
+name = "base62.php"
+command = "php base62.php"
+
 [[chapters.files]]
 name = "incidente-boletos.log"
 role = "incident"
@@ -89,6 +94,10 @@ name = "ideia.md"
 
 [[chapters.files.variants]]
 track = "csharp"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "php"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -132,6 +141,11 @@ command = "ruby carga_no_banco.rb"
 track = "csharp"
 name = "carga_no_banco.cs"
 command = "dotnet run carga_no_banco.cs"
+
+[[chapters.files.variants]]
+track = "php"
+name = "carga_no_banco.php"
+command = "php carga_no_banco.php"
 
 [[chapters.files]]
 name = "incidente-kafka.log"
@@ -189,6 +203,11 @@ track = "csharp"
 name = "chave_quente.cs"
 command = "dotnet run chave_quente.cs"
 
+[[chapters.files.variants]]
+track = "php"
+name = "chave_quente.php"
+command = "php chave_quente.php"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -234,4 +253,8 @@ name = "fundo.md"
 
 [[chapters.files.variants]]
 track = "csharp"
+name = "fundo.md"
+
+[[chapters.files.variants]]
+track = "php"
 name = "fundo.md"

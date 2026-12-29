@@ -56,6 +56,11 @@ track = "csharp"
 name = "prioridade.cs"
 command = "dotnet run prioridade.cs"
 
+[[chapters.files.variants]]
+track = "php"
+name = "prioridade.php"
+command = "php prioridade.php"
+
 [[chapters.files]]
 name = "incidente-preferencias.log"
 role = "incident"
@@ -112,6 +117,11 @@ track = "csharp"
 name = "claim.cs"
 command = "dotnet run claim.cs"
 
+[[chapters.files.variants]]
+track = "php"
+name = "claim.php"
+command = "php claim.php"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -156,6 +166,11 @@ command = "ruby retentativa.rb"
 track = "csharp"
 name = "retentativa.cs"
 command = "dotnet run retentativa.cs"
+
+[[chapters.files.variants]]
+track = "php"
+name = "retentativa.php"
+command = "php retentativa.php"
 
 [[chapters.files]]
 name = "incidente-particao.log"
@@ -207,6 +222,11 @@ command = "ruby campanha.rb"
 track = "csharp"
 name = "campanha.cs"
 command = "dotnet run campanha.cs"
+
+[[chapters.files.variants]]
+track = "php"
+name = "campanha.php"
+command = "php campanha.php"
 
 [[chapters.files]]
 name = "incidente-8h.log"

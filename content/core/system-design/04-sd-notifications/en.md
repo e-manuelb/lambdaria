@@ -302,6 +302,44 @@ and the campaign goes on in its own topic
 1 = "3 to 4 workers. More workers don't get past the provider quota."
 ```
 
+```php name=priority.php
+<?php
+
+declare(strict_types=1);
+
+const SENDS_PER_SEC = 3_333;
+
+// seconds until the worker reaches the OTP
+/** @param list<array{string, int}> $queue */
+function otpWait(array $queue): int
+{
+    $before = 0;
+    foreach ($queue as [$kind, $count]) {
+        if ($kind === 'otp') {
+            break;
+        }
+        $before += $count;
+    }
+    return intdiv($before, SENDS_PER_SEC);
+}
+
+$s = otpWait([['campaign', 8_000_000], ['otp', 1]]);
+echo "single topic: OTP waits $s s (", intdiv($s, 60), " min)\n";
+
+echo 'own topic: waits ', otpWait([['otp', 1]]), " s\n";
+echo "and the campaign goes on in its own topic\n";
+```
+
+```output
+single topic: OTP waits 2400 s (40 min)
+own topic: waits 0 s
+and the campaign goes on in its own topic
+```
+
+```notes
+5 = "3 to 4 workers. More workers don't get past the provider quota."
+```
+
 ```panel
 kind = "bars"
 title = "OTP wait"
@@ -694,6 +732,76 @@ t=200 redelivery: AlreadySent
 5 = "SENT only after the provider's 200."
 ```
 
+```php name=claim.php
+<?php
+
+declare(strict_types=1);
+
+enum ClaimResult
+{
+    case CLAIMED;
+    case IN_FLIGHT;
+    case ALREADY_SENT;
+}
+
+enum Status
+{
+    case PENDING;
+    case SENDING;
+    case SENT;
+}
+
+final class Delivery
+{
+    private Status $status = Status::PENDING;
+    private int $leaseUntil = 0;
+
+    // UPDATE ... WHERE PENDING
+    //   OR (SENDING AND lease_until < now)
+    public function claim(int $now): ClaimResult
+    {
+        if ($this->status === Status::SENT) {
+            return ClaimResult::ALREADY_SENT;
+        }
+        if ($this->status === Status::SENDING && $this->leaseUntil >= $now) {
+            return ClaimResult::IN_FLIGHT;
+        }
+        $this->status = Status::SENDING;
+        $this->leaseUntil = $now + 120; // 2 minutes
+        return ClaimResult::CLAIMED;
+    }
+
+    public function markSent(): void
+    {
+        $this->status = Status::SENT;
+    }
+}
+
+function show(Delivery $delivery, string $who, int $t): void
+{
+    echo "t=$t $who: {$delivery->claim($t)->name}\n";
+}
+
+$delivery = new Delivery();
+show($delivery, 'worker A', 0); // A dies
+show($delivery, 'redelivery', 30);
+show($delivery, 'worker B', 121);
+$delivery->markSent(); // SENT only after the 200
+show($delivery, 'redelivery', 200);
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 redelivery: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 redelivery: ALREADY_SENT
+```
+
+```notes
+26 = "The conditional UPDATE is atomic in the database: only one worker wins."
+54 = "SENT only after the provider's 200."
+```
+
 ```panel
 kind = "text"
 title = "The claim UPDATE"
@@ -1083,6 +1191,64 @@ email-D exhausts: DLT at t=15
 ```notes
 23 = "The simulated send works once `i` reaches `Failures`; before that it fails as a real `HttpClient` send would, with a `StatusCode` in the exception (`NotFound` 404, `Gone` 410)."
 29 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
+```
+
+```php name=retry.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Msg
+{
+    public function __construct(public string $id, public int $failures) {}
+}
+
+// up to 5 attempts; waits 1, 2, 4 and 8 s
+/** @return array{bool, int} */
+function attempt(Msg $m, int $t = 0): array
+{
+    for ($i = 0; $i < 5; $i++) {
+        if ($i >= $m->failures) {
+            return [true, $t];
+        }
+        if ($i < 4) {
+            $t += 1 << $i;
+        }
+    }
+    return [false, $t];
+}
+
+$queue = [new Msg('email-A', 3), new Msg('otp-B', 0), new Msg('otp-C', 0)];
+
+echo "-- retries on the partition\n";
+$t = 0;
+foreach ($queue as $m) {
+    [, $t] = attempt($m, $t); // the partition waits
+    echo "{$m->id} leaves at t=$t\n";
+}
+echo "-- retry topics\n";
+foreach ($queue as $m) { // each in its own
+    echo "{$m->id} leaves at t=", attempt($m)[1], "\n";
+}
+[$sent, $t] = attempt(new Msg('email-D', 9));
+$outcome = $sent ? 'sent' : 'DLT';
+echo "email-D exhausts: $outcome at t=$t\n";
+```
+
+```output
+-- retries on the partition
+email-A leaves at t=7
+otp-B leaves at t=7
+otp-C leaves at t=7
+-- retry topics
+email-A leaves at t=7
+otp-B leaves at t=0
+otp-C leaves at t=0
+email-D exhausts: DLT at t=15
+```
+
+```notes
+19 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
 ```
 
 ```panel
@@ -1531,6 +1697,81 @@ from zero: duplicates=65 received=100 skipped=0
 ```notes
 27 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
 47 = "In the same transaction as the deliveries, or right after publishing."
+```
+
+```php name=campaign.php
+<?php
+
+declare(strict_types=1);
+
+const TOTAL = 100;
+const PAGE = 10;
+
+final class Campaign
+{
+    /** @var array<string, true> */
+    private array $uniques = [];
+    private int $duplicates = 0;
+
+    // unique key: campaign + user + channel
+    private function publish(int $user): void
+    {
+        $key = "c7:$user:push";
+        if (isset($this->uniques[$key])) {
+            $this->duplicates++; // becomes a no-op
+        }
+        $this->uniques[$key] = true;
+    }
+
+    // runs pages from start; crashes at user "crashAt"
+    public function run(int $start, int $crashAt = -1): int
+    {
+        $checkpoint = $start;
+        for ($p = $start; $p < TOTAL; $p += PAGE) {
+            for ($u = $p; $u < $p + PAGE; $u++) {
+                if ($u === $crashAt) {
+                    return $checkpoint;
+                }
+                $this->publish($u);
+            }
+            $checkpoint = $p + PAGE; // after each page
+        }
+        return $checkpoint;
+    }
+
+    public function duplicates(): int
+    {
+        return $this->duplicates;
+    }
+
+    public function received(): int
+    {
+        return count($this->uniques);
+    }
+}
+
+function scenario(string $name, bool $fromZero): void
+{
+    $campaign = new Campaign();
+    $checkpoint = $campaign->run(0, crashAt: 65);
+    $campaign->run($fromZero ? 0 : $checkpoint);
+    $n = $campaign->received();
+    echo "$name: duplicates=", $campaign->duplicates(),
+        " received=$n skipped=", TOTAL - $n, "\n";
+}
+
+scenario('from checkpoint', fromZero: false);
+scenario('from zero', fromZero: true);
+```
+
+```output
+from checkpoint: duplicates=5 received=100 skipped=0
+from zero: duplicates=65 received=100 skipped=0
+```
+
+```notes
+18 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
+35 = "In the same transaction as the deliveries, or right after publishing."
 ```
 
 ## incidente-8h.log

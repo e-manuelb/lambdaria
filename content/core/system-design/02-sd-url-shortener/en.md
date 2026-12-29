@@ -409,6 +409,62 @@ api-2: 1001 to 2000, no network
 16 = "In Postgres: a sequence with INCREMENT BY 1000. Gaps don't matter."
 ```
 
+```php name=base62.php
+<?php
+
+declare(strict_types=1);
+
+const ALPHABET = '0123456789'
+    . 'abcdefghijklmnopqrstuvwxyz'
+    . 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+function encode(int $n): string
+{
+    $digits = '';
+    do {
+        $digits .= ALPHABET[$n % 62];
+        $n = intdiv($n, 62);
+    } while ($n > 0);
+    return strrev($digits);
+}
+
+final class Sequence
+{
+    private int $next = 1; // SEQUENCE in the database
+
+    public function reserve(int $size): int
+    {
+        $start = $this->next; // 1 trip to the database
+        $this->next += $size;
+        return $start;
+    }
+}
+
+foreach ([61, 62, 1_000_000] as $id) {
+    echo "$id -> ", encode($id), "\n";
+}
+$sequence = new Sequence();
+$a = $sequence->reserve(1000);
+$b = $sequence->reserve(1000);
+echo "api-1: $a to ", $a + 999, ", no network\n";
+echo "api-2: $b to ", $b + 999, ", no network\n";
+echo '62^7 = ', 62 ** 7, "\n";
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 to 1000, no network
+api-2: 1001 to 2000, no network
+62^7 = 3521614606208
+```
+
+```notes
+16 = "The first remainder is the last digit: strrev puts them back in order."
+26 = "In Postgres: a sequence with INCREMENT BY 1000. Gaps don't matter."
+```
+
 ```panel
 kind = "list"
 title = "Why a range and not one id per link"
@@ -518,6 +574,20 @@ items = [
 2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
 4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
 6 = "In Confluent.Kafka, ProduceAsync returns a Task that completes when the broker answers; Produce only queues and returns."
+```
+
+```php name=ideia.md
+# Two paths, one is the product
+- **Creating** is rare: id from the range, base62, write.
+- **Redirecting** is the product: Redis first and, on a miss, the database, with a **TTL** (Time To Live). That's cache-aside.
+- The 404 goes to the cache too, for a short time.
+- **302**: every visit comes back to the server. The browser keeps a 301.
+- The **click** goes out as an event, without waiting.
+```
+```notes
+2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
+4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
+6 = "PHP has no built-in Kafka client; the usual extension is php-rdkafka, over librdkafka. Under PHP-FPM, fastcgi_finish_request() sends the response, but the script keeps running, worker still busy."
 ```
 
 ```panel
@@ -770,6 +840,38 @@ cache 95%, click queued:  6000
 ```notes
 7 = "Every read becomes a write."
 13 = "Kafka absorbs it, and the main database only sees misses and creations."
+```
+
+```php name=database_load.php
+<?php
+
+declare(strict_types=1);
+
+const READS = 100_000;
+const CREATES = 1_000;
+
+// database operations for READS redirects
+function database(float $hitRate, bool $sync): int
+{
+    $misses = (int) round(READS * (1 - $hitRate));
+    $clicks = $sync ? READS : 0;
+    return $misses + $clicks + CREATES;
+}
+
+echo 'no cache, sync click: ', database(0, sync: true), "\n";
+echo 'cache 95%, sync click: ', database(0.95, sync: true), "\n";
+echo 'cache 95%, click queued:  ', database(0.95, sync: false), "\n";
+```
+
+```output
+no cache, sync click: 201000
+cache 95%, sync click: 106000
+cache 95%, click queued:  6000
+```
+
+```notes
+12 = "Every read becomes a write."
+18 = "Kafka absorbs it, and the main database only sees misses and creations."
 ```
 
 ## incidente-kafka.log
@@ -1077,6 +1179,46 @@ local cache 1 s, 50 pods:
 18 = "The price: a deactivated link keeps redirecting until the TTL runs out."
 ```
 
+```php name=hot_key.php
+<?php
+
+declare(strict_types=1);
+
+const RPS = 200_000; // a viral link
+
+// the key lives on one node only: the others stay free
+function busiestNode(int $nodes): int
+{
+    $load = array_fill(0, $nodes, 0);
+    $owner = crc32('aZ3k9Qx') % $nodes;
+    $load[$owner] = RPS;
+    return max($load);
+}
+
+// each instance fetches from Redis once per TTL
+function redisSees(int $instances, int $ttlSec): int
+{
+    return intdiv($instances, $ttlSec);
+}
+
+foreach ([3, 12] as $nodes) {
+    echo "$nodes nodes: busiest ", busiestNode($nodes), " req/s\n";
+}
+echo "local cache 1 s, 50 pods:\n";
+echo '  Redis sees ', redisSees(50, 1), " req/s\n";
+```
+
+```output
+3 nodes: busiest 200000 req/s
+12 nodes: busiest 200000 req/s
+local cache 1 s, 50 pods:
+  Redis sees 50 req/s
+```
+
+```notes
+19 = "The price: a deactivated link keeps redirecting until the TTL runs out."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1165,6 +1307,17 @@ local cache 1 s, 50 pods:
 - Scanning: the share of 404s by IP and by **ASN** (Autonomous System Number). The deep defense is the unpredictable code.
 ```
 
+```notes
+3 = "Unique visitors use HyperLogLog, already seen in Algorithms."
+```
+
+```php name=fundo.md
+# Going deeper
+- Two active regions and "last write wins": the alias goes to one of the two, silently.
+- Clicks count by event time, with tolerance for lateness (a window with a grace period).
+- Viral link: a single partition. More partitions don't help: pre-aggregate per second or salt the key.
+- Scanning: the share of 404s by IP and by **ASN** (Autonomous System Number). The deep defense is the unpredictable code.
+```
 ```notes
 3 = "Unique visitors use HyperLogLog, already seen in Algorithms."
 ```

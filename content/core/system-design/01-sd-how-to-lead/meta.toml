@@ -57,6 +57,11 @@ track = "csharp"
 name = "noves.cs"
 command = "dotnet run noves.cs"
 
+[[chapters.files.variants]]
+track = "php"
+name = "noves.php"
+command = "php noves.php"
+
 [[chapters.files]]
 name = "incidente-entrevista.txt"
 role = "incident"
@@ -107,6 +112,11 @@ track = "csharp"
 name = "estimativa.cs"
 command = "dotnet run estimativa.cs"
 
+[[chapters.files.variants]]
+track = "php"
+name = "estimativa.php"
+command = "php estimativa.php"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -156,6 +166,11 @@ command = "ruby gargalo.rb"
 track = "csharp"
 name = "gargalo.cs"
 command = "dotnet run gargalo.cs"
+
+[[chapters.files.variants]]
+track = "php"
+name = "gargalo.php"
+command = "php gargalo.php"
 
 [[chapters.files]]
 name = "incidente-black-friday.log"
@@ -227,3 +242,9 @@ command = "ruby quorum.rb"
 track = "csharp"
 name = "quorum.cs"
 command = "dotnet run quorum.cs"
+
+
+[[chapters.files.variants]]
+track = "php"
+name = "quorum.php"
+command = "php quorum.php"

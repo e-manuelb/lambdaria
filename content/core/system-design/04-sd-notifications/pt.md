@@ -302,6 +302,44 @@ e a campanha segue no tópico dela
 1 = "3 a 4 workers. Mais workers não passam da cota do provedor."
 ```
 
+```php name=prioridade.php
+<?php
+
+declare(strict_types=1);
+
+const ENVIOS_POR_SEG = 3_333;
+
+// segundos até o worker chegar no OTP
+/** @param list<array{string, int}> $fila */
+function esperaDoOtp(array $fila): int
+{
+    $antes = 0;
+    foreach ($fila as [$tipo, $qtd]) {
+        if ($tipo === 'otp') {
+            break;
+        }
+        $antes += $qtd;
+    }
+    return intdiv($antes, ENVIOS_POR_SEG);
+}
+
+$s = esperaDoOtp([['campanha', 8_000_000], ['otp', 1]]);
+echo "um tópico só: OTP espera $s s (", intdiv($s, 60), " min)\n";
+
+echo 'tópico próprio: espera ', esperaDoOtp([['otp', 1]]), " s\n";
+echo "e a campanha segue no tópico dela\n";
+```
+
+```output
+um tópico só: OTP espera 2400 s (40 min)
+tópico próprio: espera 0 s
+e a campanha segue no tópico dela
+```
+
+```notes
+5 = "3 a 4 workers. Mais workers não passam da cota do provedor."
+```
+
 ```panel
 kind = "bars"
 title = "Espera do OTP"
@@ -694,6 +732,76 @@ t=200 reentrega: JaEnviada
 5 = "SENT só depois do 200 do provedor."
 ```
 
+```php name=claim.php
+<?php
+
+declare(strict_types=1);
+
+enum Resultado
+{
+    case CLAIMED;
+    case IN_FLIGHT;
+    case ALREADY_SENT;
+}
+
+enum Status
+{
+    case PENDING;
+    case SENDING;
+    case SENT;
+}
+
+final class Entrega
+{
+    private Status $status = Status::PENDING;
+    private int $leaseAte = 0;
+
+    // UPDATE ... WHERE PENDING
+    //   OR (SENDING AND lease_until < agora)
+    public function claim(int $agora): Resultado
+    {
+        if ($this->status === Status::SENT) {
+            return Resultado::ALREADY_SENT;
+        }
+        if ($this->status === Status::SENDING && $this->leaseAte >= $agora) {
+            return Resultado::IN_FLIGHT;
+        }
+        $this->status = Status::SENDING;
+        $this->leaseAte = $agora + 120; // 2 minutos
+        return Resultado::CLAIMED;
+    }
+
+    public function marcarEnviada(): void
+    {
+        $this->status = Status::SENT;
+    }
+}
+
+function ver(Entrega $entrega, string $quem, int $t): void
+{
+    echo "t=$t $quem: {$entrega->claim($t)->name}\n";
+}
+
+$entrega = new Entrega();
+ver($entrega, 'worker A', 0); // A morre
+ver($entrega, 'reentrega', 30);
+ver($entrega, 'worker B', 121);
+$entrega->marcarEnviada(); // SENT só depois do 200
+ver($entrega, 'reentrega', 200);
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 reentrega: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 reentrega: ALREADY_SENT
+```
+
+```notes
+26 = "O UPDATE condicional é atômico no banco: só um worker vence."
+54 = "SENT só depois do 200 do provedor."
+```
+
 ```panel
 kind = "text"
 title = "O UPDATE do claim"
@@ -1083,6 +1191,64 @@ email-D esgota: DLT em t=15
 ```notes
 23 = "O envio simulado dá certo quando `i` chega a `Falhas`; antes, falha como um envio real por `HttpClient`, com `StatusCode` na exceção (`NotFound` 404, `Gone` 410)."
 29 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
+```
+
+```php name=retentativa.php
+<?php
+
+declare(strict_types=1);
+
+final readonly class Msg
+{
+    public function __construct(public string $id, public int $falhas) {}
+}
+
+// até 5 tentativas; espera 1, 2, 4 e 8 s
+/** @return array{bool, int} */
+function tentar(Msg $m, int $t = 0): array
+{
+    for ($i = 0; $i < 5; $i++) {
+        if ($i >= $m->falhas) {
+            return [true, $t];
+        }
+        if ($i < 4) {
+            $t += 1 << $i;
+        }
+    }
+    return [false, $t];
+}
+
+$fila = [new Msg('email-A', 3), new Msg('otp-B', 0), new Msg('otp-C', 0)];
+
+echo "-- retenta na partição\n";
+$t = 0;
+foreach ($fila as $m) {
+    [, $t] = tentar($m, $t); // a partição espera
+    echo "{$m->id} sai em t=$t\n";
+}
+echo "-- tópicos de retry\n";
+foreach ($fila as $m) { // cada uma no seu
+    echo "{$m->id} sai em t=", tentar($m)[1], "\n";
+}
+[$enviada, $t] = tentar(new Msg('email-D', 9));
+$destino = $enviada ? 'enviada' : 'DLT';
+echo "email-D esgota: $destino em t=$t\n";
+```
+
+```output
+-- retenta na partição
+email-A sai em t=7
+otp-B sai em t=7
+otp-C sai em t=7
+-- tópicos de retry
+email-A sai em t=7
+otp-B sai em t=0
+otp-C sai em t=0
+email-D esgota: DLT em t=15
+```
+
+```notes
+19 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
 ```
 
 ```panel
@@ -1531,6 +1697,81 @@ do zero: repetidas=65 recebidas=100 puladas=0
 ```notes
 27 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
 47 = "Na mesma transação das entregas, ou logo depois de publicar."
+```
+
+```php name=campanha.php
+<?php
+
+declare(strict_types=1);
+
+const TOTAL = 100;
+const PAGINA = 10;
+
+final class Campanha
+{
+    /** @var array<string, true> */
+    private array $unicas = [];
+    private int $repetidas = 0;
+
+    // chave única: campanha + usuário + canal
+    private function publicar(int $usuario): void
+    {
+        $chave = "c7:$usuario:push";
+        if (isset($this->unicas[$chave])) {
+            $this->repetidas++; // vira no-op
+        }
+        $this->unicas[$chave] = true;
+    }
+
+    // roda páginas do início; cai no usuário "caiEm"
+    public function rodar(int $inicio, int $caiEm = -1): int
+    {
+        $checkpoint = $inicio;
+        for ($p = $inicio; $p < TOTAL; $p += PAGINA) {
+            for ($u = $p; $u < $p + PAGINA; $u++) {
+                if ($u === $caiEm) {
+                    return $checkpoint;
+                }
+                $this->publicar($u);
+            }
+            $checkpoint = $p + PAGINA; // a cada página
+        }
+        return $checkpoint;
+    }
+
+    public function repetidas(): int
+    {
+        return $this->repetidas;
+    }
+
+    public function recebidas(): int
+    {
+        return count($this->unicas);
+    }
+}
+
+function caso(string $nome, bool $doZero): void
+{
+    $campanha = new Campanha();
+    $checkpoint = $campanha->rodar(0, caiEm: 65);
+    $campanha->rodar($doZero ? 0 : $checkpoint);
+    $n = $campanha->recebidas();
+    echo "$nome: repetidas=", $campanha->repetidas(),
+        " recebidas=$n puladas=", TOTAL - $n, "\n";
+}
+
+caso('do checkpoint', doZero: false);
+caso('do zero', doZero: true);
+```
+
+```output
+do checkpoint: repetidas=5 recebidas=100 puladas=0
+do zero: repetidas=65 recebidas=100 puladas=0
+```
+
+```notes
+18 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
+35 = "Na mesma transação das entregas, ou logo depois de publicar."
 ```
 
 ## incidente-8h.log
