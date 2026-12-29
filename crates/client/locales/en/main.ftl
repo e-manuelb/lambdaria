@@ -856,6 +856,7 @@ group-sign-fighting = { $name }’s group · fighting
 group-sign-own = Your group · { $n } of 4
 group-signs-button = Groups here · { $count }
 group-signs-title = Groups in this arena
+group-own-title = Group
 group-lost-lobby = The connection dropped and you left the group.
 group-refused-sign-in = Sign in with GitHub to fight this boss.
 group-refused-not-in-arena = Enter this island’s arena to form a group.

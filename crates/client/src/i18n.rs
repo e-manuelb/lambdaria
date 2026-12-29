@@ -586,6 +586,7 @@ const KEYS: &[&str] = &[
     "group-sign-own",
     "group-signs-button",
     "group-signs-title",
+    "group-own-title",
     "group-lost-lobby",
     "group-refused-sign-in",
     "group-refused-not-in-arena",

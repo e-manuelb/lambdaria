@@ -76,13 +76,19 @@ pub fn width(text_w: i32, view_w: i32) -> i32 {
 }
 
 /// The place of each of `spots`, in the same order, on a screen of `view`
-/// pixels. None covers another or anything in `taken` (the heads and the
-/// panels); `None` is a sign with nowhere to go.
+/// pixels. None covers another, a head or a panel; `None` is a sign with
+/// nowhere to go.
 ///
-/// A sign goes right over its leader if it can, else to the nearest free
-/// place, and up before to the side, as a stack over one spot is still read
-/// as that spot's.
-pub fn place(spots: &[Spot], view: (i32, i32), taken: &[Rect]) -> Vec<Option<Rect>> {
+/// A sign goes right over its leader if it can. Where a panel is in the way
+/// it goes right under the feet: from the other side of the panel it would be
+/// read as somebody else's. Else it goes to the nearest free place, and up
+/// before to the side, as a stack over one spot is still read as that spot's.
+pub fn place(
+    spots: &[Spot],
+    view: (i32, i32),
+    heads: &[Rect],
+    panels: &[Rect],
+) -> Vec<Option<Rect>> {
     // The nearest to the viewer first. Each one is put in its place in the
     // order: a room has few signs, and `sort` is a few kilobytes of the page
     // for each type it sorts.
@@ -116,14 +122,20 @@ pub fn place(spots: &[Spot], view: (i32, i32), taken: &[Rect]) -> Vec<Option<Rec
                 h: r.h + 2 * GAP,
             };
             inside
-                && !taken.iter().any(|t| t.intersects(r))
+                && !heads.iter().chain(panels).any(|t| t.intersects(r))
                 // Book ch. 13 (iterators): `flatten` skips the signs that
                 // have no place (yet).
                 && !placed.iter().flatten().any(|p| p.intersects(&room))
         };
+        let under = Rect {
+            y: spot.ground + GAP,
+            ..first
+        };
         // Most signs are alone, and stay there.
         placed[i] = if free(&first) {
             Some(first)
+        } else if panels.iter().any(|p| p.intersects(&first)) && free(&under) {
+            Some(under)
         } else {
             nearest(first, free)
         };
@@ -389,7 +401,7 @@ mod tests {
     #[test]
     fn a_sign_alone_is_centred_over_its_leader() {
         let at = spot(200, 300);
-        let placed = place(&[at], (390, 844), &[head(&at)]);
+        let placed = place(&[at], (390, 844), &[head(&at)], &[]);
         let r = placed[0].unwrap();
         assert_eq!((r.x + r.w / 2, r.y + r.h), (200, 300 - GAP));
     }
@@ -398,7 +410,7 @@ mod tests {
     fn a_sign_at_the_side_of_the_screen_stays_inside() {
         for x in [0, 389] {
             let at = spot(x, 300);
-            let placed = place(&[at], (390, 844), &[head(&at)]);
+            let placed = place(&[at], (390, 844), &[head(&at)], &[]);
             assert!(placed[0].is_some());
             check(&placed, (390, 844), &[head(&at)]);
         }
@@ -408,7 +420,7 @@ mod tests {
     fn a_leader_at_the_top_has_the_sign_beside_the_head() {
         let at = spot(200, 10);
         let taken = [head(&at)];
-        let placed = place(&[at], (390, 844), &taken);
+        let placed = place(&[at], (390, 844), &taken, &[]);
         assert!(placed[0].is_some());
         check(&placed, (390, 844), &taken);
     }
@@ -427,7 +439,7 @@ mod tests {
                     h: 60,
                 });
             }
-            let placed = place(&spots, view, &taken);
+            let placed = place(&spots, view, &taken, &[]);
             assert!(placed.iter().all(Option::is_some), "{view:?} {placed:?}");
             check(&placed, view, &taken);
         }
@@ -440,7 +452,7 @@ mod tests {
                 .map(|i| spot(40 + 40 * i, 400 + 10 * (i % 3)))
                 .collect();
             let taken: Vec<Rect> = spots.iter().map(head).collect();
-            let placed = place(&spots, view, &taken);
+            let placed = place(&spots, view, &taken, &[]);
             assert!(placed.iter().all(Option::is_some), "{view:?} {placed:?}");
             check(&placed, view, &taken);
         }
@@ -455,10 +467,43 @@ mod tests {
             w: 390,
             h: 170,
         };
-        let taken = [panel, head(&at)];
-        let placed = place(&[at], (390, 844), &taken);
+        let placed = place(&[at], (390, 844), &[head(&at)], &[panel]);
+        // Right under the feet, not on the far side of the panel.
+        let r = placed[0].unwrap();
+        assert_eq!((r.x + r.w / 2, r.y), (200, at.ground + GAP));
+    }
+
+    /// The boss's sign hides the leader down to the feet: there is no place
+    /// under them, so the group's sign goes over the boss's.
+    #[test]
+    fn a_sign_goes_over_the_panel_that_hides_its_leader() {
+        let at = spot(200, 300);
+        let panel = Rect {
+            x: 30,
+            y: 290,
+            w: 330,
+            h: 90,
+        };
+        let placed = place(&[at], (390, 844), &[head(&at)], &[panel]);
+        assert!(placed[0].unwrap().y + SIGN_H <= panel.y);
+        check(&placed, (390, 844), &[head(&at), panel]);
+    }
+
+    /// Where somebody stands right under the leader, a sign on that head would
+    /// hide it.
+    #[test]
+    fn a_sign_under_the_feet_covers_no_head() {
+        let (at, other) = (spot(200, 200), spot(200, 270));
+        let panel = Rect {
+            x: 0,
+            y: 0,
+            w: 390,
+            h: 170,
+        };
+        let heads = [head(&at), head(&other)];
+        let placed = place(&[at], (390, 844), &heads, &[panel]);
         assert!(placed[0].is_some());
-        check(&placed, (390, 844), &taken);
+        check(&placed, (390, 844), &[heads[0], heads[1], panel]);
     }
 
     #[test]
@@ -469,7 +514,7 @@ mod tests {
             w: 390,
             h: 844,
         };
-        assert_eq!(place(&[spot(200, 300)], (390, 844), &[all]), [None]);
+        assert_eq!(place(&[spot(200, 300)], (390, 844), &[], &[all]), [None]);
     }
 
     #[test]
@@ -480,7 +525,7 @@ mod tests {
             w,
             ..spot(180, 300)
         };
-        let placed = place(&[at], (360, 800), &[head(&at)]);
+        let placed = place(&[at], (360, 800), &[head(&at)], &[]);
         assert!(placed[0].is_some());
         check(&placed, (360, 800), &[head(&at)]);
     }

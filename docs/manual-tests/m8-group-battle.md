@@ -95,9 +95,9 @@ item.
   `group_bg.wasm` are asked for once. Close the card, open the list and join:
   neither is asked for again.
 - [ ] **F2 On its way.** With the network throttled, alice opens a group.
-  **Expected:** a window titled "Groups in this arena" is there at once with
-  "Loading…", bob sees her sign, and the keys do not move her. The lobby then
-  takes its place and has the focus. Do it again and press Esc before it comes:
+  **Expected:** a window titled "Group" is there at once with "Loading…",
+  bob sees her sign, and the keys do not move her. The lobby then takes its
+  place and has the focus. Do it again and press Esc before it comes:
   the window closes, nothing opens later, and she is still in the group. Her
   sign, "Groups here" and the mark each open the lobby.
 - [ ] **F3 Blocked, then a retry.** Block the file and have alice open a group.

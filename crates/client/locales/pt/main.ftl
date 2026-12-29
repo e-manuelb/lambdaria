@@ -845,6 +845,7 @@ group-sign-fighting = Grupo de { $name } · lutando
 group-sign-own = Seu grupo · { $n } de 4
 group-signs-button = Grupos aqui · { $count }
 group-signs-title = Grupos nesta arena
+group-own-title = Grupo
 group-lost-lobby = A conexão caiu e você saiu do grupo.
 group-refused-sign-in = Entre com GitHub para lutar contra este chefe.
 group-refused-not-in-arena = Entre na arena desta ilha para formar um grupo.
@@ -857,7 +858,7 @@ group-refused-cannot-help = Agora não dá para ajudar.
 group-refused-invalid-pick = Essa opção não vale. Escolha outra.
 group-refused-no-group = Esse grupo já não existe.
 group-removed-by-leader = Quem lidera tirou você deste grupo.
-group-out-for-missed-turns = Você saiu do grupo: perdeu dois turnos seguidos.
+group-out-for-missed-turns = Você saiu do grupo: ficou duas vezes seguidas sem responder.
 
 # The appearance editor (M5 Task 2).
 look-section = Sua aparência

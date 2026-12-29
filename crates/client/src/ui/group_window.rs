@@ -18,7 +18,7 @@ use crate::group_door::{Act, GroupDoor};
 use crate::group_link::{self, Face, Press, ToPanel};
 use crate::i18n::Lang;
 use crate::panel_load::{self, Program};
-use crate::study::group::{Groups, Notice};
+use crate::study::group::{Groups, Notice, Screen};
 use crate::ui::catalog::Drawer;
 use crate::ui::chat::page_now_ms;
 use crate::ui::group::{OutlineSignal, request, view_of, with_outline};
@@ -33,6 +33,15 @@ pub const LOOK: Look = Look {
     title_id: "group-load-title",
     state_id: "group-load-state",
 };
+
+/// The key of the title: the player's own group is on its way, or the signs of
+/// the arena.
+fn title_of(screen: Option<&Screen>) -> &'static str {
+    match screen {
+        Some(Screen::Lobby | Screen::Removing(_) | Screen::Lost(_)) => "group-own-title",
+        Some(Screen::List | Screen::Card(_)) | None => LOOK.title,
+    }
+}
 
 /// What the page has and the windows need.
 #[derive(Clone, Copy)]
@@ -221,9 +230,32 @@ pub fn GroupLoadWindow(
     #[prop(into)] unsent: Signal<bool>,
 ) -> impl IntoView {
     let state = Signal::derive(move || panel.door.with(GroupDoor::window));
+    let title = Signal::derive(move || panel.page.groups.with(|g| title_of(g.screen())));
     view! {
-        <LoadWindow lang=lang look=LOOK state=state unsent=unsent
+        <LoadWindow lang=lang look=LOOK title=title state=state unsent=unsent
             on_close=Callback::new(move |()| panel.cancel())
             on_retry=Callback::new(move |()| panel.retry()) />
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lambdaria_shared::protocol::{GroupId, PlayerId};
+
+    use super::*;
+    use crate::i18n::t;
+
+    #[test]
+    fn the_players_own_group_has_a_title_of_its_own() {
+        for screen in [Screen::Lobby, Screen::Removing(PlayerId(2))] {
+            let title = title_of(Some(&screen));
+            assert_eq!(t(Lang::Pt, title), "Grupo");
+            assert_eq!(t(Lang::En, title), "Group");
+        }
+        for screen in [Some(Screen::List), Some(Screen::Card(GroupId(1))), None] {
+            let title = title_of(screen.as_ref());
+            assert_eq!(t(Lang::Pt, title), "Grupos nesta arena");
+            assert_eq!(t(Lang::En, title), "Groups in this arena");
+        }
     }
 }

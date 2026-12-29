@@ -49,11 +49,18 @@ impl Look {
 pub fn LoadWindow(
     lang: RwSignal<Lang>,
     look: Look,
+    /// The key of the title, where it changes with what is on its way; else
+    /// it is the look's.
+    #[prop(optional)]
+    title: Option<Signal<&'static str>>,
     #[prop(into)] state: Signal<Window>,
     #[prop(into)] unsent: Signal<bool>,
     on_close: Callback<()>,
     on_retry: Callback<()>,
 ) -> impl IntoView {
+    // Book ch. 13 (closures): `unwrap_or_else` runs its closure only when there
+    // is no title of its own.
+    let title = title.unwrap_or_else(|| Signal::derive(move || look.title));
     // Rebuilt only when it opens or closes: what it says changes inside it,
     // so the focus stays where it is.
     let drawn = Memo::new(move |_| state.get().is_the_pages());
@@ -83,8 +90,8 @@ pub fn LoadWindow(
                         aria-describedby=look.state_id tabindex="-1"
                         node_ref=dialog on:keydown=move |e| window_keys(dialog, &e)>
                         <Panel>
-                            <Inside lang=lang look=look why=why unsent=unsent on_close=on_close
-                                on_retry=on_retry on_reload=on_reload />
+                            <Inside lang=lang look=look title=title why=why unsent=unsent
+                                on_close=on_close on_retry=on_retry on_reload=on_reload />
                         </Panel>
                     </div>
                 </div>
@@ -98,6 +105,7 @@ pub fn LoadWindow(
 fn Inside(
     lang: RwSignal<Lang>,
     look: Look,
+    title: Signal<&'static str>,
     #[prop(into)] why: Signal<Option<Why>>,
     unsent: Signal<bool>,
     on_close: Callback<()>,
@@ -137,7 +145,7 @@ fn Inside(
         })
     };
     view! {
-        <TitleBar title=label(look.title) icon=look.icon id=look.title_id
+        <TitleBar title=Signal::derive(move || t(lang.get(), title.get())) icon=look.icon id=look.title_id
             close_label=label("dialog-close") on_close=on_close />
         <div class="ui-scroll report-body">
             // Always on the page: a screen reader reads a change inside a
@@ -162,7 +170,8 @@ mod tests {
         owner.set();
         let nothing = Callback::new(|()| ());
         view! {
-            <Inside lang=RwSignal::new(lang) look=look why=Signal::derive(move || why)
+            <Inside lang=RwSignal::new(lang) look=look title=Signal::derive(move || look.title)
+                why=Signal::derive(move || why)
                 unsent=Signal::derive(move || unsent) on_close=nothing on_retry=nothing
                 on_reload=nothing />
         }

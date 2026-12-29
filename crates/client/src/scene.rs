@@ -2608,12 +2608,8 @@ impl Scene {
             })
             .collect();
         ctx.set_font(NAME_FONT);
-        let taken: Vec<Rect> = tags
-            .iter()
-            .map(|(tag, _)| head(tag))
-            .chain(hud.iter().copied())
-            .collect();
-        let placed = group_signs::place(&spots, view, &taken);
+        let heads: Vec<Rect> = tags.iter().map(|(tag, _)| head(tag)).collect();
+        let placed = group_signs::place(&spots, view, &heads, hud);
         for (s, rect) in signed.iter_mut().zip(placed) {
             s.rect = rect;
             if let Some(rect) = rect {
