@@ -51,6 +51,11 @@ track = "php"
 name = "inicio_lento.php"
 command = "php inicio_lento.php"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "inicio_lento.rb"
+command = "ruby inicio_lento.rb"
+
 [[chapters.files]]
 name = "incidente-relatorio.log"
 role = "incident"
@@ -96,6 +101,11 @@ command = "kotlinc cabeca_de_fila.kt -include-runtime -d cabeca_de_fila.jar && j
 track = "php"
 name = "cabeca_de_fila.php"
 command = "php cabeca_de_fila.php"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "cabeca_de_fila.rb"
+command = "ruby cabeca_de_fila.rb"
 
 [[chapters.files]]
 name = "incidente-celular.log"
@@ -179,6 +189,11 @@ command = "kotlinc janela.kt -include-runtime -d janela.jar && java -jar janela.
 track = "php"
 name = "janela.php"
 command = "php janela.php"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "janela.rb"
+command = "ruby janela.rb"
 
 [[chapters.files]]
 name = "incidente-replicacao.log"

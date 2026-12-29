@@ -52,6 +52,11 @@ track = "csharp"
 name = "Tokens.cs"
 command = "dotnet run Tokens.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "tokens.rb"
+command = "ruby tokens.rb"
+
 [[chapters.files]]
 name = "trap-budget.java"
 role = "trap"
@@ -103,6 +108,11 @@ track = "csharp"
 name = "Atencao.cs"
 command = "dotnet run Atencao.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "atencao.rb"
+command = "ruby atencao.rb"
+
 [[chapters.files]]
 name = "incident-slow-start.log"
 role = "incident"
@@ -147,6 +157,11 @@ command = "kotlinc amostrador.kt -include-runtime -d amostrador.jar && java -jar
 track = "csharp"
 name = "Amostrador.cs"
 command = "dotnet run Amostrador.cs"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "amostrador.rb"
+command = "ruby amostrador.rb"
 
 [[chapters.files]]
 name = "incident-invented-flag.txt"
@@ -193,6 +208,11 @@ track = "csharp"
 name = "CacheKv.cs"
 command = "dotnet run CacheKv.cs"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "cache_kv.rb"
+command = "ruby cache_kv.rb"
+
 [[chapters.files]]
 name = "incident-oom.log"
 role = "incident"
@@ -238,6 +258,11 @@ command = "kotlinc servindo.kt -include-runtime -d servindo.jar && java -jar ser
 track = "csharp"
 name = "Servindo.cs"
 command = "dotnet run Servindo.cs"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "servindo.rb"
+command = "ruby servindo.rb"
 
 [[chapters.files]]
 name = "trap-prompt.java"

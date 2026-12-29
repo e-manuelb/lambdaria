@@ -394,6 +394,55 @@ wandering: stopped: step cap
 26 = "The key is tool plus arguments: other arguments make a new call."
 ```
 
+```ruby name=run_budget.rb
+Call = Data.define(:tool, :arg, :tokens)
+
+MAX_STEPS = 5
+MAX_TOKENS = 900
+
+def run(script)
+  seen = Set[]
+  spent = 0
+  script.each.with_index(1) do |call, step|
+    return "stopped: step cap" if step > MAX_STEPS
+
+    key = [call.tool, call.arg]
+    return "stopped at step #{step}: repeated call" unless seen.add?(key)
+
+    spent += call.tokens
+    return over_budget(step, spent) if spent > MAX_TOKENS
+  end
+  "finished, spent #{spent}"
+end
+
+def over_budget(step, spent)
+  "stopped at step #{step}: token budget, spent #{spent}"
+end
+
+def calls(*triples) = triples.map { Call.new(*it) }
+
+steady = calls(["search", "warranty", 200], ["read", "doc-7", 300])
+looping = calls(*[["search", "part", 150]] * 3)
+heavy = calls(["search", "terms", 300], ["read", "doc-1", 400],
+              ["read", "doc-2", 500])
+wandering = calls(*(1..6).map { ["a", it.to_s, 50] })
+puts "steady:    #{run(steady)}"
+puts "looping:   #{run(looping)}"
+puts "heavy:     #{run(heavy)}"
+puts "wandering: #{run(wandering)}"
+```
+
+```output
+steady:    finished, spent 500
+looping:   stopped at step 2: repeated call
+heavy:     stopped at step 3: token budget, spent 1200
+wandering: stopped: step cap
+```
+
+```notes
+12 = "The key is tool plus arguments: other arguments make a new call."
+```
+
 ## incidente-passos.log
 
 {{quiz:c1-incident-1}}
@@ -687,6 +736,47 @@ ana, post: []
 16 = "The owner filter runs on every read, not only on write."
 ```
 
+```ruby name=memory.rb
+Note = Data.define(:owner, :text, :day)
+
+class Memory
+  TTL_DAYS = 30
+
+  def initialize
+    @notes = []
+  end
+
+  def remember(owner, text, day)
+    @notes << Note.new(owner:, text:, day:)
+  end
+
+  def recall(owner, word, today)
+    fresh = @notes.select do |note|
+      note.owner == owner && today - note.day <= TTL_DAYS
+    end
+    fresh.map(&:text).select { it.include?(word) }
+  end
+end
+
+memory = Memory.new
+memory.remember("ana", "prefers invoices by email", 10)
+memory.remember("ana", "prefers short answers", 70)
+memory.remember("bia", "prefers invoices by post", 75)
+puts "ana, prefers: #{memory.recall("ana", "prefers", 80)}"
+puts "bia, invoices: #{memory.recall("bia", "invoices", 80)}"
+puts "ana, post: #{memory.recall("ana", "post", 80)}"
+```
+
+```output
+ana, prefers: ["prefers short answers"]
+bia, invoices: ["prefers invoices by post"]
+ana, post: []
+```
+
+```notes
+16 = "The owner filter runs on every read, not only on write."
+```
+
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
@@ -955,6 +1045,39 @@ var fused = new[] { vector, keyword }
 
 foreach (var (id, score) in fused)
     Console.WriteLine(string.Create(culture, $"{id} {score:F4}"));
+```
+
+```output
+vector first:  kb-02
+keyword first: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+15 = "kb-17 wins by being high in both lists, not by topping one."
+```
+
+```ruby name=fusion.rb
+K = 60
+
+def fuse(lists)
+  lists.each_with_object(Hash.new(0.0)) do |list, score|
+    list.each.with_index(1) do |id, rank|
+      score[id] += 1.0 / (K + rank)
+    end
+  end
+end
+
+vector = %w[kb-02 kb-17 kb-05]
+keyword = %w[kb-17 kb-31 kb-02]
+puts "vector first:  #{vector.first}"
+puts "keyword first: #{keyword.first}"
+fuse([vector, keyword]).sort_by { |_, score| -score }.each do |id, score|
+  puts format("%<id>s %<score>.4f", id:, score:)
+end
 ```
 
 ```output
@@ -1360,6 +1483,52 @@ new prompt version: miss
 7 = "Different intent, similar words: the vectors sit close, as real ones can."
 ```
 
+```ruby name=semantic_cache.rb
+Entry = Data.define(:tenant, :version, :vec, :answer)
+
+CACHE = [
+  Entry.new("acme", 3, [0.90, 0.40, 0.10], "cancel an order")
+].freeze
+
+def cos(left, right)
+  dot = left.zip(right).sum { |x, y| x * y }
+  norms = left.sum { it * it } * right.sum { it * it }
+  dot / Math.sqrt(norms)
+end
+
+def lookup(tenant, version, query, threshold)
+  found = CACHE.any? do |e|
+    e.tenant == tenant && e.version == version &&
+      cos(e.vec, query) >= threshold
+  end
+  found ? "hit" : "miss"
+end
+
+same = [0.88, 0.42, 0.12] # cancel an order
+other = [0.90, 0.10, 0.40] # cancel a plan
+puts format("similarity same=%<same>.3f other=%<other>.3f",
+            same: cos(CACHE.first.vec, same),
+            other: cos(CACHE.first.vec, other))
+[0.85, 0.95].each do |t|
+  puts "threshold #{t}: same #{lookup("acme", 3, same, t)}, " \
+       "other #{lookup("acme", 3, other, t)}"
+end
+puts "another tenant: #{lookup("zeta", 3, same, 0.95)}"
+puts "new prompt version: #{lookup("acme", 4, same, 0.95)}"
+```
+
+```output
+similarity same=0.999 other=0.908
+threshold 0.85: same hit, other hit
+threshold 0.95: same hit, other miss
+another tenant: miss
+new prompt version: miss
+```
+
+```notes
+22 = "Different intent, similar words: the vectors sit close, as real ones can."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -1659,6 +1828,36 @@ eval case from t4: change delivery address
 
 ```notes
 16 = "Normalizing merges one complaint written two ways into one case."
+```
+
+```ruby name=feedback_cases.rb
+Trace = Data.define(:id, :question, :thumbs_down, :re_asked, :escalated) do
+  def bad? = thumbs_down || re_asked || escalated
+
+  def key = question.downcase.gsub(/[^a-z0-9]+/, " ").strip
+end
+
+traces = [
+  ["t1", "Where is my invoice?", false, false, false],
+  ["t2", "How do I export the report?", true, false, false],
+  ["t3", "how do I export the report ?", false, true, false],
+  ["t4", "Change delivery address", false, false, true],
+  ["t5", "Opening hours?", false, false, false]
+].map { Trace.new(*it) }
+
+cases = traces.select(&:bad?).uniq(&:key)
+cases.each { puts "eval case from #{it.id}: #{it.key}" }
+puts "#{cases.size} new cases from #{traces.size} traces"
+```
+
+```output
+eval case from t2: how do i export the report
+eval case from t4: change delivery address
+2 new cases from 5 traces
+```
+
+```notes
+4 = "Normalizing merges one complaint written two ways into one case."
 ```
 
 ## incidente-painel.log
