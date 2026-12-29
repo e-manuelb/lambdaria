@@ -138,9 +138,9 @@
 //!   another version, also with a text waiting in the chat. In the plaza, also
 //!   without a server (`?map=plaza`).
 //! - `?social&account` (M2 Task 18): the page downloads the profile, which
-//!   opens, its lists filled in here (Gabi and Caio muted, Duda blocked) instead of by
-//!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD
-//!   button (login "lia-dev"). `tab=look`, `tab=safety` or `tab=data` opens
+//!   opens, its lists filled in here (Gabi and Caio muted, Duda blocked),
+//!   instead of by `GET /me/blocks`; a guest gets the made-up name "Lia" on
+//!   the HUD button (login "lia-dev"). `tab=look`, `tab=safety` or `tab=data` opens
 //!   it on that tab, `blocks=empty` shows the empty lists,
 //!   `delete=confirm` the delete window with its box not ticked and
 //!   `delete=checked` with it ticked. `reports=` (M9 Task 14) opens "My

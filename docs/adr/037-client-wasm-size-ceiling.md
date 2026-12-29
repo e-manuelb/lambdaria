@@ -70,7 +70,7 @@ chose one fixed limit instead.
   268,065 B.
 - **2026-12-29: the third** is the profile with the appearance editor, in
   `/profile/`, with the same limit. The game's file went from 1,018,548 B to
-  @GAME@ B, and the profile's is @PROF@ B.
+  997,820 B, and the profile's is 229,959 B.
 
 ## Links
 

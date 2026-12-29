@@ -95,8 +95,8 @@ The profile, with its appearance editor, is a fourth program,
   the game, the moderation and the way to the entry screen.
 - **Two copies of the character:** both programs draw it with the same code
   (`render/topdown/shot.rs`), each with its own pictures.
-- The game's file went from 1,018,548 B to @GAME@ B, and the profile's is
-  @PROF@ B.
+- The game's file went from 1,018,548 B to 997,820 B, and the profile's is
+  229,959 B.
 
 ## Links
 
