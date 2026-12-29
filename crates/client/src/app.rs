@@ -108,7 +108,11 @@ use crate::visited;
 pub fn minimap_title(room: RoomKind) -> &'static str {
     match room {
         RoomKind::StudyRoom => "minimap-study-room",
-        RoomKind::Plaza | RoomKind::Island | RoomKind::Arena => "minimap-plaza",
+        // Nobody reaches the Duel Arena before the client half of M6 Task
+        // 11, which gives it a title of its own.
+        RoomKind::Plaza | RoomKind::Island | RoomKind::Arena | RoomKind::DuelArena => {
+            "minimap-plaza"
+        }
     }
 }
 
@@ -126,7 +130,9 @@ pub fn place_label(lang: Lang, room: RoomKind, island: Option<&str>) -> String {
             t_args(lang, "place-arena", &[("place", Arg::Text(&place))])
         }
         (RoomKind::Island | RoomKind::Arena, None) => String::new(),
-        (RoomKind::Plaza | RoomKind::StudyRoom, _) => t(lang, minimap_title(room)),
+        (RoomKind::Plaza | RoomKind::StudyRoom | RoomKind::DuelArena, _) => {
+            t(lang, minimap_title(room))
+        }
     }
 }
 

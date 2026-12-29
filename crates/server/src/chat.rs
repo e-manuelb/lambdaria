@@ -34,6 +34,7 @@ pub(crate) fn room_key(room: &RoomName) -> String {
         RoomKind::StudyRoom => "study",
         RoomKind::Island => "island",
         RoomKind::Arena => "arena",
+        RoomKind::DuelArena => "duel_arena",
     };
     // Book ch. 6 (Option): only the island and the arena name a place.
     match &room.place {
@@ -213,6 +214,11 @@ mod tests {
         };
         assert_eq!(room_key(&plaza), "plaza:pt:1");
         assert_eq!(room_key(&study), "study:en:2");
+        let duels = RoomName {
+            key: RoomKind::DuelArena,
+            ..study.clone()
+        };
+        assert_eq!(room_key(&duels), "duel_arena:en:2");
         let island = RoomName {
             key: RoomKind::Island,
             n: 1,
@@ -238,11 +244,12 @@ mod tests {
             RoomKind::StudyRoom,
             RoomKind::Island,
             RoomKind::Arena,
+            RoomKind::DuelArena,
         ] {
             // Book ch. 6 (match): a new kind of room does not compile until
             // it is added here, and so to the list above.
             let place = match key {
-                RoomKind::Plaza | RoomKind::StudyRoom => None,
+                RoomKind::Plaza | RoomKind::StudyRoom | RoomKind::DuelArena => None,
                 RoomKind::Island | RoomKind::Arena => {
                     Some(IslandRef::try_from("java/jvm".to_string()).unwrap())
                 }

@@ -256,6 +256,7 @@ pub fn place_text(
     let room = match key {
         RoomKind::Plaza => t_with(lang, "room-plaza", &[("n", number)]),
         RoomKind::StudyRoom => t_with(lang, "room-study", &[("n", number)]),
+        RoomKind::DuelArena => t_with(lang, "room-duel-arena", &[("n", number)]),
         RoomKind::Island => island(),
         RoomKind::Arena => t_args(lang, "place-arena", &[("place", Arg::Text(&island()))]),
     };

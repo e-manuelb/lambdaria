@@ -26,7 +26,7 @@ mod build_texts;
 /// The messages of `main.ftl` that the moderation panel shows too. It is a
 /// program of its own, without the rest of that file. The ones these name
 /// come with them. A test of `src/i18n.rs` finds what is missing here.
-const PANEL_SHARED: [&str; 31] = [
+const PANEL_SHARED: [&str; 32] = [
     "account-hidden-loading",
     "account-no-name",
     "appeal-error-already",
@@ -54,6 +54,7 @@ const PANEL_SHARED: [&str; 31] = [
     "question-typo",
     "question-unclear",
     "question-wrong-answer",
+    "room-duel-arena",
     "room-plaza",
     "room-study",
     "sanction-date",

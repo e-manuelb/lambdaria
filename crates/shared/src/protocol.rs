@@ -68,7 +68,8 @@ pub use crate::world::{Barred, Place};
 /// report.
 /// M6 adds the duel: [`ClientMsg::JoinDuelQueue`] and the other duel
 /// messages, and [`ServerMsg::DuelQueue`] and the rest, all of them new
-/// messages with `duel` in their type, so again with no bump.
+/// messages with `duel` in their type, so again with no bump. So is
+/// [`RoomKind::DuelArena`]: no door of an older client's plaza leads there.
 /// M7 adds the lesson circle: [`ClientMsg::JoinCircle`] and the other circle
 /// messages, [`ServerMsg::Circle`] and the rest, and an optional `studying`
 /// in [`PlayerView`], left out of the JSON when empty.
@@ -267,6 +268,12 @@ pub enum RoomKind {
     /// like `Island`.
     #[serde(rename = "room-arena")]
     Arena,
+    /// The Duel Arena of a plaza instance (M6), an interior like the study
+    /// room. An older client cannot decode a `Welcome` naming it, so nothing
+    /// may move one there: its own plaza map has no link on the arena's
+    /// door, and so it never asks to go through it.
+    #[serde(rename = "room-duel-arena")]
+    DuelArena,
 }
 
 impl RoomKind {
@@ -274,7 +281,7 @@ impl RoomKind {
     /// each one has a translation. The island and the arena are not here
     /// yet: the client names them after their island, from the content,
     /// and their keys come with the client in M4 Task 9.
-    pub const ALL: [RoomKind; 2] = [RoomKind::Plaza, RoomKind::StudyRoom];
+    pub const ALL: [RoomKind; 3] = [RoomKind::Plaza, RoomKind::StudyRoom, RoomKind::DuelArena];
 
     /// The Fluent key of the room's name, as written on the wire.
     pub fn key(self) -> &'static str {
@@ -283,15 +290,17 @@ impl RoomKind {
             RoomKind::StudyRoom => "room-study",
             RoomKind::Island => "room-island",
             RoomKind::Arena => "room-arena",
+            RoomKind::DuelArena => "room-duel-arena",
         }
     }
 
-    /// The kind of room a map id (`map::PLAZA`, `map::STUDY_ROOM`) is
-    /// played in, or `None` for a map no room is made for.
+    /// The kind of room a map id (`map::PLAZA`, `map::STUDY_ROOM`,
+    /// `map::DUEL_ARENA`) is played in, or `None` for a map no room is made for.
     pub fn of_map(id: &str) -> Option<RoomKind> {
         match id {
             crate::map::PLAZA => Some(RoomKind::Plaza),
             crate::map::STUDY_ROOM => Some(RoomKind::StudyRoom),
+            crate::map::DUEL_ARENA => Some(RoomKind::DuelArena),
             _ => None,
         }
     }
@@ -1637,6 +1646,8 @@ mod tests {
     /// skips it, as it skips any unknown message (ADR 020). It never gets
     /// one in practice, since only a `Sail` (which it cannot send) leads
     /// there. Replayed here with the M3 shapes of `RoomKind` and `RoomName`.
+    /// The Duel Arena (M6) is unreadable to it in the same way, and to every
+    /// client from before M6.
     #[test]
     fn unknown_room_kind_is_skipped_by_old_decoder() {
         // Book ch. 6 (enums): the old enum simply has no `Island` variant.
@@ -1684,6 +1695,10 @@ mod tests {
                 Err(DecodeError::Malformed)
             ));
         }
+        assert!(matches!(
+            decode::<OldServerMsg>(&welcome(RoomKind::DuelArena, None)),
+            Err(DecodeError::Malformed)
+        ));
         // The plaza's `Welcome` still decodes, exactly as before.
         assert!(decode::<OldServerMsg>(&welcome(RoomKind::Plaza, None)).is_ok());
     }
@@ -1697,13 +1712,16 @@ mod tests {
             RoomKind::StudyRoom,
             RoomKind::Island,
             RoomKind::Arena,
+            RoomKind::DuelArena,
         ] {
             let wire = serde_json::to_string(&kind).unwrap();
             assert_eq!(wire, format!("\"{}\"", kind.key()));
             // Stops compiling when a kind is added, as a reminder to add it
             // to this list and, once the client names it, to `ALL`.
             match kind {
-                RoomKind::Plaza | RoomKind::StudyRoom => assert!(RoomKind::ALL.contains(&kind)),
+                RoomKind::Plaza | RoomKind::StudyRoom | RoomKind::DuelArena => {
+                    assert!(RoomKind::ALL.contains(&kind));
+                }
                 RoomKind::Island | RoomKind::Arena => {}
             }
         }
@@ -1924,6 +1942,10 @@ mod tests {
         assert_eq!(
             RoomKind::of_map(crate::map::STUDY_ROOM),
             Some(RoomKind::StudyRoom)
+        );
+        assert_eq!(
+            RoomKind::of_map(crate::map::DUEL_ARENA),
+            Some(RoomKind::DuelArena)
         );
         assert_eq!(RoomKind::of_map("moon"), None);
     }

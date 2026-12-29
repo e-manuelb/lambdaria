@@ -11,6 +11,7 @@ replaced-play-here = Jogar aqui
 # Rooms. The server sends the key and the number $n.
 room-plaza = Praça { $n }
 room-study = Sala de estudo { $n }
+room-duel-arena = Arena de Duelos { $n }
 
 # The minimap in the corner: its title in each room, and the label of its
 # button (what a tap does).

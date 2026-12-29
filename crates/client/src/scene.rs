@@ -365,6 +365,7 @@ fn map_of(room: &RoomName) -> &'static str {
     let place = match room.key {
         RoomKind::Plaza => return map::PLAZA,
         RoomKind::StudyRoom => return map::STUDY_ROOM,
+        RoomKind::DuelArena => return map::DUEL_ARENA,
         RoomKind::Island => room.place.clone().map(Place::Island),
         RoomKind::Arena => room.place.clone().map(Place::Arena),
     };

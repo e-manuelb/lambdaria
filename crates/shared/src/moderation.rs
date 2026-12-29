@@ -444,6 +444,7 @@ fn room_from_key(key: &str) -> Option<RoomName> {
     let (kind, place, lang, n) = match parts.as_slice() {
         ["plaza", lang, n] => (RoomKind::Plaza, None, lang, n),
         ["study", lang, n] => (RoomKind::StudyRoom, None, lang, n),
+        ["duel_arena", lang, n] => (RoomKind::DuelArena, None, lang, n),
         ["island", place, lang, n] => (RoomKind::Island, Some(place), lang, n),
         ["arena", place, lang, n] => (RoomKind::Arena, Some(place), lang, n),
         _ => return None,
