@@ -45,6 +45,11 @@ track = "kotlin"
 name = "troca_imposto.kt"
 command = "kotlinc troca_imposto.kt -include-runtime -d troca_imposto.jar && java -jar troca_imposto.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "troca_imposto.cs"
+command = "dotnet run troca_imposto.cs"
+
 [[chapters.files]]
 name = "armadilha-ramo.txt"
 role = "trap"
@@ -85,6 +90,11 @@ track = "kotlin"
 name = "gancho_fidelidade.kt"
 command = "kotlinc gancho_fidelidade.kt -include-runtime -d gancho_fidelidade.jar && java -jar gancho_fidelidade.jar"
 
+[[chapters.files.variants]]
+track = "csharp"
+name = "gancho_fidelidade.cs"
+command = "dotnet run gancho_fidelidade.cs"
+
 [[chapters.files]]
 name = "incidente-notificacao.txt"
 role = "incident"
@@ -124,6 +134,11 @@ command = "node compara-sombra.ts"
 track = "kotlin"
 name = "compara_sombra.kt"
 command = "kotlinc compara_sombra.kt -include-runtime -d compara_sombra.jar && java -jar compara_sombra.jar"
+
+[[chapters.files.variants]]
+track = "csharp"
+name = "compara_sombra.cs"
+command = "dotnet run compara_sombra.cs"
 
 [[chapters.files]]
 name = "armadilha-sombra.txt"

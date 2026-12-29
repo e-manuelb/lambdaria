@@ -452,6 +452,75 @@ new name:      +   create
 11 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
 ```
 
+```cpp name=plan.cpp
+#include <map>
+#include <optional>
+#include <print>
+#include <set>
+#include <string>
+#include <string_view>
+
+using Resource = std::map<std::string, std::string>;
+
+// attributes that can't change in place (ForceNew)
+const std::set<std::string> force_new{"availability_zone", "bucket"};
+
+// compares the state (have) with the code (want)
+std::string action(const std::optional<Resource>& have, const std::optional<Resource>& want) {
+    if (!have) {
+        return "+   create";
+    }
+    if (!want) {
+        return "-   destroy";
+    }
+    std::string result = "    nothing to do";
+    for (const auto& [key, value] : *want) {
+        if (have->contains(key) && have->at(key) == value) {
+            continue;
+        }
+        if (force_new.contains(key)) {
+            return "-/+ replace (" + key + ")";
+        }
+        result = "~   change " + key;
+    }
+    return result;
+}
+
+Resource db(const std::string& size, const std::string& zone) {
+    return {{"instance_class", size}, {"availability_zone", zone}};
+}
+
+void scenario(std::string_view name, const std::optional<Resource>& have,
+              const std::optional<Resource>& want) {
+    std::println("{:<14} {}", name, action(have, want));
+}
+
+int main() {
+    auto state = db("db.t3.medium", "eu-west-1a");
+    scenario("same:", state, db("db.t3.medium", "eu-west-1a"));
+    scenario("bigger class:", state, db("db.r6g.large", "eu-west-1a"));
+    scenario("other zone:", state, db("db.t3.medium", "eu-west-1b"));
+    // renamed in the code, without a moved block:
+    scenario("old name:", state, std::nullopt);
+    scenario("new name:", std::nullopt, state);
+}
+```
+
+```output
+same:              nothing to do
+bigger class:  ~   change instance_class
+other zone:    -/+ replace (availability_zone)
+old name:      -   destroy
+new name:      +   create
+```
+
+```notes
+11 = "An attribute that can't change on an existing resource, such as a database's zone. The provider marks \"forces replacement\"."
+14 = "An empty `optional` means create or destroy."
+47 = "Same kind of code change, opposite effect to the class one: a new database starts empty."
+49 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
+```
+
 ```panel
 kind = "table"
 title = "The symbols on a database"
@@ -978,6 +1047,87 @@ with lock: [db, api, queue, bucket] orphans: []
 9 = "Last write wins: a lost update, like two EF Core saves without a concurrency token."
 16 = "Terraform doesn't queue by default either: it fails, and the loser reruns with the new state."
 44 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
+```
+
+```cpp name=lock.cpp
+#include <algorithm>
+#include <atomic>
+#include <print>
+#include <string>
+#include <string_view>
+#include <vector>
+
+struct State {
+    int version;
+    std::vector<std::string> items;
+};
+
+State state;
+std::vector<std::string> cloud;
+std::atomic<bool> locked;
+
+void reset() {
+    state = {1, {"db", "api"}};
+    cloud = state.items;
+    locked = false;
+}
+
+bool try_lock() {
+    bool expected = false;
+    return locked.compare_exchange_strong(expected, true);
+}
+
+// apply: creates in the cloud and writes a new state
+void apply(const State& seen, const std::string& added) {
+    cloud.push_back(added);
+    State next{seen.version + 1, seen.items};
+    next.items.push_back(added);
+    state = next;
+}
+
+void show(std::string_view title) {
+    std::vector<std::string> orphans;
+    for (const auto& item : cloud) {
+        if (!std::ranges::contains(state.items, item)) {
+            orphans.push_back(item);
+        }
+    }
+    std::println("{}[{:n:}] orphans: [{:n:}]", title, state.items, orphans);
+}
+
+int main() {
+    reset(); // no lock: both read v1
+    State ana = state;
+    State bruno = state;
+    apply(ana, "queue");
+    apply(bruno, "bucket"); // writes over it
+    show("no lock: ");
+
+    reset(); // with lock: Ana gets it first
+    try_lock();
+    ana = state;
+    if (!try_lock()) {
+        std::println("Bruno: Error acquiring the state lock");
+    }
+    apply(ana, "queue");
+    locked = false; // Ana released it
+    try_lock();
+    apply(state, "bucket"); // reads v2 again
+    show("with lock: ");
+}
+```
+
+```output
+no lock: [db, api, bucket] orphans: [queue]
+Bruno: Error acquiring the state lock
+with lock: [db, api, queue, bucket] orphans: []
+```
+
+```notes
+25 = "Takes the lock only if free; never waits."
+30 = "Orphan: in the cloud, not in the state. An import block adopts it."
+51 = "The last write wins: a lost update, like two transactions without a version column."
+57 = "By default Terraform doesn't queue either: it fails, and you run it again, now on the new state."
 ```
 
 ## incidente-orfao.log
