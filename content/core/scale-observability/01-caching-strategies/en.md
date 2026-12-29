@@ -822,7 +822,7 @@ single-flight: database trips = 1
 ```
 
 ```notes
-21 = "Only the first creates the Thread. Concurrent::Map#compute_if_absent does likewise."
+21 = "Only the first creates the Thread; the rest wait on value."
 24 = "ensure removes it: no permanent cache."
 13 = "sleep releases the GVL (Global VM Lock): others miss meanwhile."
 ```

@@ -1250,7 +1250,6 @@ int main() {
 - stale? and fresh_when build the ETag from what you pass and answer 304 before rendering.
 - Rack::ETag, on by default in Rails, hashes the finished body: it saves bandwidth, not database or CPU.
 - The ETag must come out the same in every process and instance, and change when the response changes.
-- Ruby's own `hash` changes from one process to the next: it can't be the ETag.
 - The Rails default is `max-age=0, private, must-revalidate`: a public route declares its own policy.
 
 ## idea.md
