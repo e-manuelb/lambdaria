@@ -587,7 +587,7 @@ items = [
 ```notes
 2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
 4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
-6 = "PHP has no Kafka client built in: the usual one is the php-rdkafka extension, over librdkafka. Under PHP-FPM, fastcgi_finish_request() hands the response to the client and the script keeps running, with the worker still busy."
+6 = "PHP has no built-in Kafka client; the usual extension is php-rdkafka, over librdkafka. Under PHP-FPM, fastcgi_finish_request() sends the response, but the script keeps running, worker still busy."
 ```
 
 ```panel

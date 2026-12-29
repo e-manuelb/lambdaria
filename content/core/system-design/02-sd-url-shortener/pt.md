@@ -587,7 +587,7 @@ items = [
 ```notes
 2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
 4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
-6 = "O PHP não traz cliente Kafka: o usual é a extensão php-rdkafka, sobre a librdkafka. No PHP-FPM, fastcgi_finish_request() entrega a resposta ao cliente e o script continua rodando, com o worker ainda ocupado."
+6 = "PHP não traz cliente Kafka; usa-se a extensão php-rdkafka, sobre a librdkafka. No PHP-FPM, fastcgi_finish_request() entrega a resposta, mas o script segue rodando e o worker continua ocupado."
 ```
 
 ```panel
