@@ -52,6 +52,11 @@ track = "c-cpp"
 name = "little.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app little.cpp && ./app"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "little.rb"
+command = "ruby little.rb"
+
 [[chapters.files]]
 name = "incidente-black-friday.log"
 role = "incident"
@@ -96,6 +101,11 @@ command = "kotlinc podsNoBanco.kt -include-runtime -d podsNoBanco.jar && java -j
 track = "c-cpp"
 name = "pods_no_banco.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app pods_no_banco.cpp && ./app"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "pods_no_banco.rb"
+command = "ruby pods_no_banco.rb"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -148,6 +158,11 @@ track = "c-cpp"
 name = "carrinho.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app carrinho.cpp && ./app"
 
+[[chapters.files.variants]]
+track = "ruby"
+name = "carrinho.rb"
+command = "ruby carrinho.rb"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -198,6 +213,11 @@ command = "kotlinc amdahl.kt -include-runtime -d amdahl.jar && java -jar amdahl.
 track = "c-cpp"
 name = "amdahl.cpp"
 command = "clang++ -std=c++23 -stdlib=libc++ -Wall -Wextra -g -fsanitize=address,undefined -o app amdahl.cpp && ./app"
+
+[[chapters.files.variants]]
+track = "ruby"
+name = "amdahl.rb"
+command = "ruby amdahl.rb"
 
 [[chapters.files]]
 name = "incidente-linha-quente.log"

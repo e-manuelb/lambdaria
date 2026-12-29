@@ -364,6 +364,54 @@ t=70s  18.90 (banco)  <- invalidado
 34 = "Invalidação: o próximo leitor erra o cache e busca o valor novo."
 ```
 
+```ruby name=cache_ao_lado.rb
+Entrada = Struct.new(:valor, :vence_em)
+
+class Precos
+  attr_reader :cache, :banco
+
+  def initialize
+    @cache = {}
+    @banco = { "42" => "19.90" }
+  end
+
+  def ler(id, agora, ttl: 60)
+    entrada = cache[id]
+    return "#{entrada.valor} (cache)" if entrada && agora < entrada.vence_em
+
+    cache[id] = Entrada.new(banco[id], agora + ttl)
+    "#{banco[id]} (banco)"
+  end
+
+  def passo(agora, nota = "")
+    puts "t=#{agora}s  #{ler("42", agora)}#{nota}"
+  end
+end
+
+precos = Precos.new
+precos.passo(0)
+precos.passo(10)
+precos.banco["42"] = "21.90" # ninguém apagou a chave
+precos.passo(30, "  <- dado velho")
+precos.passo(61)
+precos.banco["42"] = "18.90"
+precos.cache.delete("42") # a escrita apaga a chave
+precos.passo(70, "  <- invalidado")
+```
+
+```output
+t=0s  19.90 (banco)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- dado velho
+t=61s  21.90 (banco)
+t=70s  18.90 (banco)  <- invalidado
+```
+
+```notes
+27 = "Mudou o banco e ninguém apagou a chave: o TTL é o único limite do dado velho."
+31 = "Invalidação: o próximo leitor dá miss e busca o valor novo."
+```
+
 ```panel
 kind = "table"
 title = "Onde mora o cache"
@@ -726,6 +774,57 @@ single-flight: idas ao banco = 1
 ```notes
 23 = "O operator[] deixa um future vazio para chave nova; o mutex faz conferir e disparar virarem um passo só."
 41 = "Os 100 pedidos chegam antes de o banco responder."
+```
+
+```ruby name=estampida.rb
+class Vitrine
+  attr_reader :consultas
+
+  def initialize(single_flight)
+    @single_flight = single_flight
+    @consultas = 0
+    @trava = Mutex.new
+    @em_voo = {}
+  end
+
+  def consultar
+    @trava.synchronize { @consultas += 1 }
+    sleep 0.5 # o banco está lento
+    "9.90"
+  end
+
+  def ler(chave)
+    return consultar unless @single_flight
+
+    voo = @trava.synchronize do
+      @em_voo[chave] ||= Thread.new do
+        consultar
+      ensure
+        @trava.synchronize { @em_voo.delete(chave) }
+      end
+    end
+    voo.value
+  end
+end
+
+[false, true].each do |single_flight|
+  vitrine = Vitrine.new(single_flight)
+  # a chave quente venceu: 100 requisições antes da recarga
+  100.times.map { Thread.new { vitrine.ler("vitrine") } }.each(&:join)
+  modo = single_flight ? "single-flight" : "sem proteção"
+  puts "#{modo}: idas ao banco = #{vitrine.consultas}"
+end
+```
+
+```output
+sem proteção: idas ao banco = 100
+single-flight: idas ao banco = 1
+```
+
+```notes
+21 = "Só o primeiro cria a Thread. O Concurrent::Map#compute_if_absent faz igual."
+24 = "O ensure tira a entrada: sem cache eterno."
+13 = "sleep solta o GVL (Global VM Lock): as outras dão miss enquanto isso."
 ```
 
 ## incidente-jitter.log
@@ -1206,6 +1305,89 @@ items = [
 
 {{quiz:c4-incident-6}}
 
+# Quem passa pelo cache {track=ruby}
+
+- Um SimpleDelegator é outro objeto na frente: só quem chama por ele passa pelo que ele redefine.
+- Um módulo com prepend entra antes da classe na busca do método: a chamada em self também passa por ele, e super chega ao original.
+- O `||=` recalcula quando o valor guardado é nil ou false.
+- O cache vive num @ivar: dura o que o objeto dura, e cada processo tem o seu.
+
+## cache_delegado.rb
+
+```ruby
+require "delegate"
+
+class Catalogo
+  attr_accessor :idas
+
+  def initialize
+    @idas = 0
+  end
+
+  def preco(id)
+    @idas += 1 # a parte cara: SELECT no banco
+    "R$ #{10 + id},90"
+  end
+
+  def carrinho(*ids) = ids.map { preco(it) }
+end
+
+class ComCache < SimpleDelegator
+  def preco(id)
+    @precos ||= {}
+    @precos[id] ||= __getobj__.preco(id)
+  end
+end
+
+module CacheDePreco
+  def preco(id)
+    @precos ||= {}
+    @precos[id] ||= super
+  end
+end
+
+class CatalogoComModulo < Catalogo
+  prepend CacheDePreco
+end
+
+[ComCache.new(Catalogo.new), CatalogoComModulo.new].each do |catalogo|
+  puts catalogo.class.name
+  3.times { catalogo.preco(1) }
+  puts "  3 chamadas de fora: idas = #{catalogo.idas}"
+  catalogo.idas = 0
+  catalogo.carrinho(2, 2, 2)
+  puts "  carrinho(2, 2, 2): idas = #{catalogo.idas}"
+end
+```
+
+```output
+ComCache
+  3 chamadas de fora: idas = 1
+  carrinho(2, 2, 2): idas = 3
+CatalogoComModulo
+  3 chamadas de fora: idas = 1
+  carrinho(2, 2, 2): idas = 1
+```
+
+```notes
+15 = "Dentro do Catalogo, self é o próprio Catalogo: o SimpleDelegator não fica no caminho."
+33 = "Em CatalogoComModulo.ancestors, CacheDePreco vem antes de CatalogoComModulo e de Catalogo."
+```
+
+```panel
+kind = "list"
+title = "Zero acertos: o que conferir"
+items = [
+  "Quem chama: de fora, pelo wrapper, ou de dentro, em `self`.",
+  "Quanto tempo vive o objeto que guarda o `@precos`.",
+  "O tipo da chave: `1` e `\"1\"` são chaves diferentes num Hash.",
+]
+```
+
+## incidente-acertos.log
+
+{{quiz:c4-incident-7}}
+
 # Memória cheia e a thread única
 
 - O Redis vem sem limite e com noeviction: para cache, defino maxmemory e allkeys-lru ou allkeys-lfu, e ponho TTL em toda chave.
@@ -1632,6 +1814,64 @@ LFU: 6 acertos; removidos ['C', 'D']
 ```notes
 17 = "O splice leva o nó para a frente sem copiar, e o iterator guardado continua válido."
 47 = "O min_element devolve o primeiro menor: entre contagens iguais, sai a chegada mais antiga."
+```
+
+```ruby name=remocao_lru_lfu.rb
+class Lru
+  attr_reader :saiu
+
+  def initialize(cap)
+    @cap = cap
+    @dados = {} # o Hash guarda a ordem de inserção
+    @saiu = []
+  end
+
+  def acessar(chave)
+    achou = @dados.delete(chave)
+    @dados[chave] = true # volta para o fim
+    @saiu << @dados.shift.first if @dados.size > @cap
+    achou
+  end
+end
+
+# LFU ingênuo: tira a menos usada
+class Lfu
+  attr_reader :saiu
+
+  def initialize(cap)
+    @cap = cap
+    @usos = {}
+    @saiu = []
+  end
+
+  def acessar(chave)
+    achou = @usos.key?(chave)
+    if !achou && @usos.size == @cap
+      vitima, = @usos.min_by { |_, vezes| vezes }
+      @usos.delete(vitima)
+      @saiu << vitima
+    end
+    @usos[chave] = @usos.fetch(chave, 0) + 1
+    achou
+  end
+end
+
+# A e B vendem mais; um relatório lê C, D, E, F
+sequencia = "A B A B A B C D E F A B".split
+{ "LRU" => Lru.new(4), "LFU" => Lfu.new(4) }.each do |nome, cache|
+  acertos = sequencia.count { cache.acessar(it) }
+  puts "#{nome}: #{acertos} acertos; saíram #{cache.saiu.join(", ")}"
+end
+```
+
+```output
+LRU: 4 acertos; saíram A, B, C, D
+LFU: 6 acertos; saíram C, D
+```
+
+```notes
+11 = "Apagar e inserir de novo leva a chave lida para o fim da ordem do Hash."
+13 = "shift tira o par mais antigo: LRU com o que o Hash já garante."
 ```
 
 ```panel

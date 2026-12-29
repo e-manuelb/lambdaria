@@ -357,6 +357,61 @@ t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
 34 = "O preço mudou em 120 s, mas a cópia está fresca: ninguém pergunta. max-age = atraso máximo."
 ```
 
+```ruby name=revalida.rb
+class Origem
+  attr_accessor :versao # o lock_version da linha
+
+  def initialize(versao)
+    @versao = versao
+  end
+
+  def responder(if_none_match)
+    etag = %("42-v#{versao}")
+    return [304, etag] if if_none_match == etag # sem corpo
+
+    [200, etag] # corpo inteiro
+  end
+end
+
+class Navegador
+  def initialize(origem)
+    @origem = origem
+    @etag = nil
+    @fresca_ate = -1 # max-age=60
+  end
+
+  def get(agora)
+    marca = "t=#{agora.to_s.rjust(3)}s  "
+    return puts "#{marca}fresca, usa #{@etag}" if agora < @fresca_ate
+
+    pedido = @etag ? "If-None-Match: #{@etag}" : "GET"
+    status, @etag = @origem.responder(@etag)
+    @fresca_ate = agora + 60 # 200 e 304 renovam
+    puts "#{marca}#{pedido} -> #{status} #{@etag}"
+  end
+end
+
+origem = Origem.new(7)
+navegador = Navegador.new(origem)
+[0, 30, 90].each { navegador.get(it) }
+origem.versao = 8 # preço muda na origem
+navegador.get(120) # ainda fresca: preço velho
+navegador.get(160)
+```
+
+```output
+t=  0s  GET -> 200 "42-v7"
+t= 30s  fresca, usa "42-v7"
+t= 90s  If-None-Match: "42-v7" -> 304 "42-v7"
+t=120s  fresca, usa "42-v7"
+t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
+```
+
+```notes
+29 = "O 304 também renova o prazo: a cópia ganha mais 60 s sem baixar nada."
+37 = "O preço mudou aos 120 s, mas a cópia está fresca: ninguém pergunta. max-age é o atraso máximo."
+```
+
 ## incidente-catalogo.log
 
 {{quiz:c1-incident-1}}
@@ -671,6 +726,52 @@ int main() {
 ```notes
 17 = "no-cache guarda a cópia, mas pergunta antes de usar; no-store não guarda nada."
 19 = "O hash no nome do arquivo muda quando o conteúdo muda, então esta URL pode ficar um ano."
+```
+
+```ruby name=politicas.rb
+require "action_controller"
+require "rack/mock"
+
+class PoliticasController < ActionController::Base
+  def catalogo
+    expires_in 60, public: true, "s-maxage": 300,
+                   stale_while_revalidate: 30
+    head :ok
+  end
+
+  def pedidos
+    expires_now # sozinho, escreve só no-cache
+    response.cache_control[:extras] = ["private"]
+    head :ok
+  end
+
+  def extrato
+    no_store
+    head :ok
+  end
+
+  def app_js
+    expires_in 365.days, public: true, immutable: true
+    head :ok
+  end
+end
+
+%i[catalogo pedidos extrato app_js].each do |rota|
+  app = Rack::MockRequest.new(PoliticasController.action(rota))
+  puts "#{rota.to_s.ljust(9)} #{app.get("/")["cache-control"]}"
+end
+```
+
+```output
+catalogo  max-age=60, public, stale-while-revalidate=30, s-maxage=300
+pedidos   no-cache, private
+extrato   no-store
+app_js    max-age=31536000, public, immutable
+```
+
+```notes
+7 = "Pode servir a cópia velha por mais 30 s enquanto revalida em segundo plano (RFC 5861)."
+23 = "Só com hash no nome do arquivo: o navegador nem revalida."
 ```
 
 ## incidente-cdn.log
@@ -1143,6 +1244,116 @@ int main() {
 ## incidente-app.log
 
 {{quiz:c3-incident-6}}
+
+# ETag no Rails sem enganar ninguém {track=ruby}
+
+- O stale? e o fresh_when montam o ETag do que você passa e respondem 304 antes de renderizar.
+- O Rack::ETag, ligado por padrão no Rails, faz o hash do corpo pronto: poupa banda, não banco nem CPU.
+- O ETag precisa sair igual em todo processo e instância, e mudar quando a resposta muda.
+- O `hash` do próprio Ruby muda de um processo para outro: não serve de ETag.
+- O padrão do Rails é `max-age=0, private, must-revalidate`: a rota pública declara a sua política.
+
+## ideia.md
+
+```md
+# Quem monta o ETag no Rails
+- **stale?** recebe um registro ou um valor, compara com o If-None-Match e, se casar, já responde **304**: o render não roda.
+- **Rack::ETag** (middleware): a action roda inteira, depois o hash do corpo decide. Poupa só banda.
+- Com um registro, o Rails usa a chave e o `updated_at` dele; com `lock_version`, você pode montar a tag à mão.
+```
+
+```notes
+2 = "O 304 deve repetir o Cache-Control do 200 (RFC 9110, 15.4.5)."
+```
+
+```panel
+kind = "table"
+title = "O que cada ETag poupa no 304"
+header = ["ETag de onde", "Poupa"]
+rows = [
+  ["Rack::ETag (hash do corpo)", "só banda"],
+  ["stale? com o registro", "serialização e banda"],
+  ["stale? com a versão lida sozinha", "carga, serialização e banda"],
+]
+```
+
+## rota_etag.rb
+
+```ruby
+require "rails"
+require "action_controller/railtie"
+require "rack/test"
+
+Produto = Struct.new(:id, :lock_version, :nome)
+CAFETEIRA = Produto.new(42, 7, "Cafeteira")
+CARGAS = Hash.new(0)
+
+class App < Rails::Application
+  config.eager_load = false
+  config.logger = Logger.new(nil)
+  config.hosts.clear
+  config.secret_key_base = "x" * 64
+  routes.append do
+    get "/catalogo/42" => "catalogo#show"
+    get "/catalogo/42/hash" => "catalogo#sem_checar"
+  end
+end
+
+class CatalogoController < ActionController::API
+  def show
+    expires_in 60, public: true
+    etag = "42-v#{CAFETEIRA.lock_version}"
+    return unless stale?(strong_etag: etag)
+
+    render json: carregar
+  end
+
+  def sem_checar = render(json: carregar)
+
+  private
+
+  def carregar
+    CARGAS[action_name] += 1 # a carga cara
+    CAFETEIRA.to_h
+  end
+end
+
+App.initialize!
+cliente = Rack::Test::Session.new(Rails.application)
+
+["/catalogo/42", "/catalogo/42/hash"].each do |caminho|
+  primeira = cliente.get(caminho)
+  etag = primeira.headers["etag"]
+  de_novo = cliente.get(caminho, {}, "HTTP_IF_NONE_MATCH" => etag)
+  acao = caminho.end_with?("hash") ? "sem_checar" : "show"
+  puts caminho
+  puts "  #{primeira.status} depois #{de_novo.status}, " \
+       "corpo=#{de_novo.body.bytesize} bytes, cargas=#{CARGAS[acao]}"
+  puts "  #{de_novo.headers["cache-control"]}"
+end
+```
+
+```output
+/catalogo/42
+  200 depois 304, corpo=0 bytes, cargas=1
+  max-age=60, public
+/catalogo/42/hash
+  200 depois 304, corpo=0 bytes, cargas=2
+  max-age=0, private, must-revalidate
+```
+
+```notes
+24 = "stale? devolve false quando o If-None-Match casa: a resposta 304 já está montada."
+29 = "Sem stale?, o 304 ainda sai, pelo Rack::ETag, mas a carga cara rodou de novo."
+```
+
+## armadilha.rb
+
+{{quiz:c3-trap-7}}
+
+## incidente-categoria.log
+
+{{quiz:c3-incident-7}}
 
 # Mais fundo: o que o entrevistador cava
 

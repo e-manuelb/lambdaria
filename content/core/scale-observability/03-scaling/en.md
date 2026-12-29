@@ -262,6 +262,35 @@ the instance delivers: 100 req/s (limit: CPU)
 13 = "L ÷ W: a pool of 10 at 50 ms handles at most 200 req/s. The instance delivers the smaller number."
 ```
 
+```ruby name=little.rb
+rate = 800 # req/s
+hold = 0.050 # s holding the connection
+puts "connections in use: #{(rate * hold).round}"
+
+workers = 2 # Puma processes, one per core
+cpu_per_req = 0.020 # 20 ms of CPU
+pool = 10 # 2 workers x 5 connections
+cpu = workers / cpu_per_req
+connections = pool / hold
+puts "instance CPU: #{cpu.round} req/s"
+puts "instance pool: #{connections.round} req/s"
+limit = cpu < connections ? "CPU" : "pool"
+delivers = [cpu, connections].min.round
+puts "the instance delivers: #{delivers} req/s (limit: #{limit})"
+```
+
+```output
+connections in use: 40
+instance CPU: 100 req/s
+instance pool: 200 req/s
+the instance delivers: 100 req/s (limit: CPU)
+```
+
+```notes
+3 = "L = λ × W: items in flight = arrival rate × time each one takes."
+9 = "L ÷ W: a pool of 10 at 50 ms takes at most 200 req/s. The instance delivers the lower number."
+```
+
 ## incidente-black-friday.log
 
 {{quiz:c1-incident-1}}
@@ -477,6 +506,32 @@ int main() {
 
 ```notes
 7 = "The 10th instance gets 7 of the pool's 10 connections (3 missing); from the 11th on, none at all."
+```
+
+```ruby name=pods_on_database.rb
+FREE = 100 - 3 # 3 belong to the superuser
+
+def check(pods, workers, pool)
+  wanted = pods * workers * pool
+  missing = [0, wanted - FREE].max
+  puts "#{pods} pods x #{workers} worker#{"s" if workers > 1} x pool #{pool} " \
+       "want #{wanted}, missing #{missing}"
+end
+
+[8, 10, 12].each { check(it, 2, 5) } # pool 5: the default
+check(12, 1, 5) # one worker per pod
+```
+
+```output
+8 pods x 2 workers x pool 5 want 80, missing 0
+10 pods x 2 workers x pool 5 want 100, missing 3
+12 pods x 2 workers x pool 5 want 120, missing 23
+12 pods x 1 worker x pool 5 want 60, missing 0
+```
+
+```notes
+4 = "In Puma each worker is a process with its own pool: multiply pods, workers and max_connections."
+11 = "With one worker per pod, the same 12 pods fit."
 ```
 
 ## armadilha.java
@@ -1004,6 +1059,83 @@ POST grinder -> app-2  cart: ["coffee", "filter", "mug", "grinder"]
 34 = "In Redis mode they all read the same place: the cart survives the failure."
 ```
 
+```ruby name=cart.rb
+class Balancer
+  APPS = %w[app-1 app-2 app-3].freeze
+
+  def initialize(mode)
+    @mode = mode # :memory, :sticky or :redis
+    @local = Array.new(3) { {} }
+    @redis = {}
+    @up = [true, true, true]
+    @next = 0
+    @pinned = nil
+  end
+
+  def add(item)
+    i = choose
+    store = @mode == :redis ? @redis : @local[i]
+    cart = store["session:8f3a"] ||= []
+    cart << item
+    puts "POST #{item} -> #{APPS[i]}  cart: #{cart.join(", ")}"
+  end
+
+  def kill(index)
+    @up[index] = false
+    puts "   #{APPS[index]} went down"
+  end
+
+  private
+
+  def choose
+    # sticky only picks the destination
+    return @pinned if @mode == :sticky && @pinned && @up[@pinned]
+
+    i = @next
+    i = (i + 1) % 3 until @up[i]
+    @next = (i + 1) % 3
+    @pinned = i if @mode == :sticky
+    i
+  end
+end
+
+{ memory: "in memory, round robin",
+  sticky: "in memory, sticky session",
+  redis: "external (Redis), round robin" }.each do |mode, name|
+  puts "== session #{name}"
+  balancer = Balancer.new(mode)
+  %w[coffee filter mug].each { balancer.add(it) }
+  balancer.kill(0)
+  balancer.add("grinder")
+end
+```
+
+```output
+== session in memory, round robin
+POST coffee -> app-1  cart: coffee
+POST filter -> app-2  cart: filter
+POST mug -> app-3  cart: mug
+   app-1 went down
+POST grinder -> app-2  cart: filter, grinder
+== session in memory, sticky session
+POST coffee -> app-1  cart: coffee
+POST filter -> app-1  cart: coffee, filter
+POST mug -> app-1  cart: coffee, filter, mug
+   app-1 went down
+POST grinder -> app-2  cart: grinder
+== session external (Redis), round robin
+POST coffee -> app-1  cart: coffee
+POST filter -> app-2  cart: coffee, filter
+POST mug -> app-3  cart: coffee, filter, mug
+   app-1 went down
+POST grinder -> app-2  cart: coffee, filter, mug, grinder
+```
+
+```notes
+30 = "Sticky only picks the destination; it does not copy the session."
+15 = "In Redis mode they all read the same place: the cart survives the crash."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -1182,6 +1314,26 @@ ceiling: 20x
 
 ```notes
 6 = "64 times more machines than 16 yield only double: the serial part rules."
+```
+
+```ruby name=amdahl.rb
+p = 0.95 # 95% runs in parallel, 5% is serial
+
+[16, 1024].each do |n|
+  gain = 1 / ((1 - p) + (p / n))
+  puts "N=#{n}: #{format("%.2f", gain)}x"
+end
+puts "ceiling: #{(1 / (1 - p)).round}x"
+```
+
+```output
+N=16: 9.14x
+N=1024: 19.64x
+ceiling: 20x
+```
+
+```notes
+3 = "64 times more machines than 16 only double the gain: the serial part rules."
 ```
 
 ## incidente-linha-quente.log
