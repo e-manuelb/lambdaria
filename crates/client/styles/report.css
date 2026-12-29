@@ -264,3 +264,11 @@
     font-size: 16px;
   }
 }
+/* On a phone the window that loads a group's panel fills the page but for a
+   thin edge, where the place panel would show. `opacity` and not `display`:
+   the button that opened the window is in there, and gets the focus back. */
+@media (max-width: 699px) {
+  main:has(#group-load) .hud-top {
+    opacity: 0;
+  }
+}
