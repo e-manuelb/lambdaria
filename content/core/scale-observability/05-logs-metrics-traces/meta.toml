@@ -24,6 +24,10 @@ lang = "md"
 track = "js-ts"
 name = "ideia.md"
 
+[[chapters.files.variants]]
+track = "php"
+name = "ideia.md"
+
 [[chapters.files]]
 name = "incidente-checkout.log"
 role = "incident"
@@ -40,6 +44,10 @@ lang = "md"
 
 [[chapters.files.variants]]
 track = "js-ts"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "php"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -68,6 +76,11 @@ track = "js-ts"
 name = "traceparent.ts"
 command = "node traceparent.ts"
 
+[[chapters.files.variants]]
+track = "php"
+name = "traceparent.php"
+command = "php traceparent.php"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -84,6 +97,10 @@ lang = "md"
 
 [[chapters.files.variants]]
 track = "js-ts"
+name = "ideia.md"
+
+[[chapters.files.variants]]
+track = "php"
 name = "ideia.md"
 
 [[chapters.files]]
@@ -111,6 +128,11 @@ command = "go run medidor.go"
 track = "js-ts"
 name = "medidor.ts"
 command = "node medidor.ts"
+
+[[chapters.files.variants]]
+track = "php"
+name = "medidor.php"
+command = "php medidor.php"
 
 [[chapters.files]]
 name = "incidente-prometheus.log"
@@ -243,6 +265,33 @@ name = "incidente-trace-trocado.log"
 role = "incident"
 lang = "log"
 slot = "c4-incident-5"
+
+[[chapters.variants]]
+track = "php"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "observacao.php"
+role = "example"
+lang = "php"
+command = "php observacao.php"
+deps = ["log"]
+
+[[chapters.variants.files]]
+name = "armadilha.php"
+role = "trap"
+lang = "php"
+slot = "c4-trap-6"
+
+[[chapters.variants.files]]
+name = "incidente-p99.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-6"
 
 [[chapters]]
 index = 5

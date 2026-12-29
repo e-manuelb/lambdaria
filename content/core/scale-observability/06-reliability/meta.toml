@@ -48,6 +48,11 @@ track = "js-ts"
 name = "orcamento.ts"
 command = "node orcamento.ts"
 
+[[chapters.files.variants]]
+track = "php"
+name = "orcamento.php"
+command = "php orcamento.php"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -87,6 +92,11 @@ command = "go run queima.go"
 track = "js-ts"
 name = "queima.ts"
 command = "node queima.ts"
+
+[[chapters.files.variants]]
+track = "php"
+name = "queima.php"
+command = "php queima.php"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -154,6 +164,11 @@ track = "js-ts"
 name = "experimento.ts"
 command = "node experimento.ts"
 
+[[chapters.files.variants]]
+track = "php"
+name = "experimento.php"
+command = "php experimento.php"
+
 [[chapters.files]]
 name = "incidente-experimento.log"
 role = "incident"
@@ -193,6 +208,11 @@ command = "go run capacidade.go"
 track = "js-ts"
 name = "capacidade.ts"
 command = "node capacidade.ts"
+
+[[chapters.files.variants]]
+track = "php"
+name = "capacidade.php"
+command = "php capacidade.php"
 
 [[chapters.files]]
 name = "armadilha-previsao.java"

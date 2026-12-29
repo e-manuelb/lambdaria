@@ -291,6 +291,45 @@ n=5 aguenta 400 após uma perda
 7 = "Acima da capacidade, as sobreviventes caem juntas, não uma a uma."
 ```
 
+```php name=cadeia.php
+<?php
+
+declare(strict_types=1);
+
+const LIMITE = 100; // req/s por instância
+
+function perde(int $n, int $pico): void
+{
+    $parte = intdiv($pico, $n - 1);
+    printf("%d instâncias, pico %d: %d cada\n", $n, $pico, $parte);
+    echo $parte <= LIMITE
+        ? "  sobreviventes aguentam\n"
+        : "  sobreviventes caem: nenhuma sobra\n";
+}
+
+perde(4, 280);
+perde(4, 340);
+for ($n = 2; $n <= 5; $n++) {
+    printf("n=%d aguenta %d após uma perda\n", $n, ($n - 1) * LIMITE);
+}
+```
+
+```output
+4 instâncias, pico 280: 93 cada
+  sobreviventes aguentam
+4 instâncias, pico 340: 113 cada
+  sobreviventes caem: nenhuma sobra
+n=2 aguenta 100 após uma perda
+n=3 aguenta 200 após uma perda
+n=4 aguenta 300 após uma perda
+n=5 aguenta 400 após uma perda
+```
+
+```notes
+9 = "Sem uma, n - 1 dividem o pico."
+13 = "Acima disso, caem juntas."
+```
+
 
 ## trap-sizing.java
 
@@ -541,6 +580,45 @@ tabela 5.000.000: aberta 10.000.000 KB
 
 ```notes
 7 = "MAXIMO + 1: a linha extra só prova que há mais. Não é mostrada."
+```
+
+```php name=pagina.php
+<?php
+
+declare(strict_types=1);
+
+const MAXIMO = 100;
+const LINHA = 2_000; // bytes, ilustrativo
+
+function buscadas(int $tabela, bool $limitado): int
+{
+    return $limitado ? min($tabela, MAXIMO + 1) : $tabela;
+}
+
+function kbs(int $linhas): string
+{
+    return number_format(intdiv($linhas * LINHA, 1000), 0, ',', '.');
+}
+
+foreach ([50, 20_000, 5_000_000] as $t) {
+    printf("tabela %s: aberta %s KB\n",
+        number_format($t, 0, ',', '.'), kbs(buscadas($t, false)));
+    printf("  limitada %s KB, mais=%s\n",
+        kbs(buscadas($t, true)), $t > MAXIMO ? 'true' : 'false');
+}
+```
+
+```output
+tabela 50: aberta 100 KB
+  limitada 100 KB, mais=false
+tabela 20.000: aberta 40.000 KB
+  limitada 202 KB, mais=true
+tabela 5.000.000: aberta 10.000.000 KB
+  limitada 202 KB, mais=true
+```
+
+```notes
+10 = "A linha extra só prova que há mais."
 ```
 
 

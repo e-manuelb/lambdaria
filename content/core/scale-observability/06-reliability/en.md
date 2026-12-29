@@ -230,6 +230,39 @@ budget at 99.9%: 86,400 errors
 14 = "Without a fallback, checkout can't promise more than the product of its dependencies: 0.999³."
 ```
 
+```php name=budget.php
+<?php
+
+declare(strict_types=1);
+
+$minMonth = 30 * 24 * 60; // 43,200
+foreach ([99.0, 99.9, 99.99] as $slo) {
+    printf("SLO %s%%: %s min/month\n",
+        number_format($slo, 2),
+        number_format((100 - $slo) / 100 * $minMonth, 1));
+}
+
+$req = 2000 * $minMonth; // 2,000 req/min
+echo 'budget at 99.9%: ',
+    number_format($req * 0.001, 0), " errors\n";
+
+$chain = 0.999 ** 3;
+echo '3 dependencies: ',
+    number_format($chain * 100, 2), "%\n";
+```
+
+```output
+SLO 99.00%: 432.0 min/month
+SLO 99.90%: 43.2 min/month
+SLO 99.99%: 4.3 min/month
+budget at 99.9%: 86,400 errors
+3 dependencies: 99.70%
+```
+
+```notes
+16 = "Without a fallback, checkout can't promise more than the product of its dependencies: 0.999³."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -497,6 +530,59 @@ budget: 43.2 min/month
 ```notes
 7 = "Both windows must agree."
 15 = "The hour still carries the peak, the 5 min are already back: nobody is woken for nothing."
+```
+
+```php name=burn.php
+<?php
+
+declare(strict_types=1);
+
+const BUDGET = 1 - 0.999; // 0.1%
+
+function burn(float $error): float
+{
+    return $error / BUDGET;
+}
+
+function decide(float $h1, float $m5): string
+{
+    $now = burn($h1) >= 14.4
+        && burn($m5) >= 14.4;
+    return $now ? 'wakes the on-call' : 'wakes nobody';
+}
+
+function times(float $x): string
+{
+    return str_pad(number_format($x, 1), 4, ' ', STR_PAD_LEFT);
+}
+
+echo 'budget: ',
+    number_format(BUDGET * 30 * 24 * 60, 1), " min/month\n";
+// error in the last 1 h and in the last 5 min
+$cases = [
+    [0.020, 0.030],  // outage happening
+    [0.020, 0.0005], // outage already over
+    [0.004, 0.004],  // slow burn: becomes a ticket
+];
+foreach ($cases as [$h1, $m5]) {
+    echo '1h ', times(burn($h1)), 'x, 5min ',
+        times(burn($m5)), 'x: ', decide($h1, $m5), PHP_EOL;
+}
+// share of the month's budget spent in 1 h
+printf("1 h at 14.4x spends %.0f%%\n", 14.4 / (30 * 24) * 100);
+```
+
+```output
+budget: 43.2 min/month
+1h 20.0x, 5min 30.0x: wakes the on-call
+1h 20.0x, 5min  0.5x: wakes nobody
+1h  4.0x, 5min  4.0x: wakes nobody
+1 h at 14.4x spends 2%
+```
+
+```notes
+14 = "Both windows must agree."
+29 = "The hour still carries the peak, the 5 min are already back: nobody is woken for nothing."
 ```
 
 ## armadilha.java
@@ -873,6 +959,64 @@ fallback=true
 25 = "The stop rule was written before the run: under 99% of checkouts, remove the delay."
 ```
 
+```php name=experiment.php
+<?php
+
+declare(strict_types=1);
+
+const LIMIT_MS = 200;
+const STOCK_MS = 40 + 300; // 300 injected
+
+// one checkout with the stock service slow
+function checkout(bool $planB, int $stockMs): bool
+{
+    if ($stockMs <= LIMIT_MS) {
+        return true;
+    }
+    return $planB; // the cached stock answers instead
+}
+
+function run(bool $planB): void
+{
+    echo 'planB=', $planB ? 'true' : 'false', PHP_EOL;
+    foreach ([1, 5, 25] as $percent) {
+        $users = intdiv(1000 * $percent, 100);
+        $ok = 0;
+        for ($u = 0; $u < $users; $u++) {
+            if (checkout($planB, STOCK_MS)) {
+                $ok++;
+            }
+        }
+        $rate = intdiv(100 * $ok, $users);
+        printf("  %d users: %d%% ok\n", $users, $rate);
+        if ($rate < 99) {
+            echo "  stop: remove the delay\n";
+            return;
+        }
+    }
+    echo "  hypothesis held\n";
+}
+
+run(false);
+run(true);
+```
+
+```output
+planB=false
+  10 users: 0% ok
+  stop: remove the delay
+planB=true
+  10 users: 100% ok
+  50 users: 100% ok
+  250 users: 100% ok
+  hypothesis held
+```
+
+```notes
+20 = "1%, then 5%, then 25% of 1,000 users: each step only runs after the previous one passed."
+30 = "The stop rule was written beforehand: below 99% of checkouts, remove the delay."
+```
+
 ## incidente-experimento.log
 
 {{quiz:c4-incident-2}}
@@ -1106,6 +1250,54 @@ usable per app: 300
 ```notes
 5 = "The 400 req/s step still answers, but at 900 ms: past the SLO, so it is not usable capacity."
 16 = "The database was measured in the same test. Past 1,400, more application copies change nothing."
+```
+
+```php name=capacity.php
+<?php
+
+declare(strict_types=1);
+
+// one step of the load test of a single instance
+final readonly class Step
+{
+    public function __construct(
+        public int $rps,
+        public int $p99Ms,
+    ) {}
+}
+
+/** @param list<Step> $test */
+function usable(array $test, int $sloMs): int
+{
+    $passing = array_filter($test, fn (Step $s) => $s->p99Ms <= $sloMs);
+    return max([0, ...array_map(fn (Step $s) => $s->rps, $passing)]);
+}
+
+$app = [
+    new Step(100, 80), new Step(200, 95),
+    new Step(300, 140), new Step(400, 900),
+];
+$perApp = usable($app, 300);
+$database = 1400; // req/s it handles, same test
+echo 'usable per app: ', $perApp, PHP_EOL;
+foreach ([4, 6, 12] as $n) {
+    $apps = $n * $perApp;
+    printf("%2d apps: system %d (%s)\n",
+        $n, min($apps, $database),
+        $apps < $database ? 'apps' : 'database');
+}
+```
+
+```output
+usable per app: 300
+ 4 apps: system 1200 (apps)
+ 6 apps: system 1400 (database)
+12 apps: system 1400 (database)
+```
+
+```notes
+17 = "The 400 req/s step still answers, but in 900 ms: past the SLO, so it is not usable capacity."
+26 = "The database was measured in the same test. Above 1,400, more copies of the application change nothing."
 ```
 
 ## armadilha-previsao.java
